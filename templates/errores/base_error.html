@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% comment %}
+  Base de las páginas de error (403, 404, 500).
+  Ojo: la página 500 se dibuja sin sesión ni usuario (ver usuarios/views.py, error_500),
+  así que aquí no se usa {{ user }}.
+{% endcomment %}
+
+{% block clase_body %}pagina-error{% endblock %}
+
+{% block cabecera %}
+  <header class="error-cabecera">
+    <a class="error-marca" href="{% url 'inicio' %}">{% include 'includes/marca.html' %}</a>
+  </header>
+{% endblock %}
+
+{% block contenido %}
+  <div class="error">
+    <p class="error-codigo">{% block codigo %}{% endblock %}</p>
+    <h1>{% block mensaje %}{% endblock %}</h1>
+    <p class="error-detalle">{% block detalle %}{% endblock %}</p>
+  </div>
+
+  <div class="error-acciones">
+    {% block acciones %}
+      <a class="boton boton-blanco" href="{% url 'inicio' %}">Ir al inicio</a>
+    {% endblock %}
+    <p><a class="enlace-ayuda" href="{% url 'ayuda' %}">¿Necesitas ayuda?</a></p>
+  </div>
+{% endblock %}

@@ -1,0 +1,7 @@
+{# Dibuja un campo de formulario: etiqueta, caja, ayuda y errores. #}
+<div class="campo">
+  <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+  {{ campo }}
+  {% if campo.help_text %}<small class="ayuda" id="{{ campo.auto_id }}_helptext">{{ campo.help_text }}</small>{% endif %}
+  {% for error in campo.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+</div>

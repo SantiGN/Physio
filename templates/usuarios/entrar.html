@@ -1,0 +1,33 @@
+{% extends 'base_acceso.html' %}
+{% load static %}
+
+{% block titulo %}Entrar{% endblock %}
+
+{% block contenido %}
+  <h1>Accede a tu cuenta</h1>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    {% include 'includes/campo.html' with campo=form.username %}
+    {% include 'includes/campo_contrasena.html' with campo=form.password %}
+    <a class="enlace-olvido" href="{% url 'recuperar_contrasena' %}">¿Olvidaste tu contraseña?</a>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="boton boton-principal">Entrar</button>
+  </form>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p>¿No tienes cuenta? <a href="{% url 'registro' %}">Quiero registrarme</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='inicio' %}{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+{% endblock %}

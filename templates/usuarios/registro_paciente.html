@@ -1,0 +1,49 @@
+{% extends 'base_acceso.html' %}
+{% load static %}
+
+{% block titulo %}Registro de paciente{% endblock %}
+
+{% block contenido %}
+  <h1>Crear cuenta de paciente</h1>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+
+    {% include 'includes/campo.html' with campo=form.email %}
+    {% include 'includes/campo.html' with campo=form.first_name %}
+    {% include 'includes/campo.html' with campo=form.last_name %}
+    {% include 'includes/campo.html' with campo=form.username %}
+    {% include 'includes/campo_contrasena.html' with campo=form.password %}
+
+    {# Casilla obligatoria de términos, antes del botón #}
+    <div class="campo">
+      <div class="casilla">
+        {{ form.terminos }}
+        <label for="{{ form.terminos.id_for_label }}">
+          Acepto los <a href="{% url 'terminos' %}" target="_blank">Términos y condiciones</a>
+          y he leído la <a href="{% url 'privacidad' %}" target="_blank">Política de privacidad</a>
+        </label>
+      </div>
+      {% for error in form.terminos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+    </div>
+
+    <button type="submit" class="boton boton-principal">Crear cuenta</button>
+  </form>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p>¿Ya tienes cuenta? <a href="{% url 'entrar' %}">Inicia sesión</a></p>
+  <p>¿Quieres usar {{ NOMBRE_APP }} como profesionista? <a href="{% url 'registro_especialista' %}">Regístrate aquí</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='registro' %}{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends 'base_acceso.html' %}
+
+{% block titulo %}{{ titulo }}{% endblock %}
+
+{% block contenido %}
+  <h1>{{ titulo }}</h1>
+  <div class="aviso">
+    <p><strong>Próximamente.</strong> Estamos trabajando en esta sección.</p>
+  </div>
+{% endblock %}
+
+{# "regresar" viene de urls.py: a qué pantalla vuelve cada página #}
+{% block regresar %}{% include 'includes/regresar.html' with destino=regresar %}{% endblock %}
+
+{# En la propia página de Ayuda no tiene sentido el enlace "Ayuda" #}
+{% block ayuda %}{% if request.resolver_match.url_name != 'ayuda' %}{{ block.super }}{% endif %}{% endblock %}
