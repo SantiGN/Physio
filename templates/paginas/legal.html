@@ -1,0 +1,28 @@
+{% extends 'base_acceso.html' %}
+
+{% block titulo %}{{ titulo }}{% endblock %}
+
+{% block contenido %}
+  {# Pestañas: cada una es un enlace a su propia dirección #}
+  <nav class="pestanas" aria-label="Documentos legales">
+    <a class="pestana" href="{% url 'terminos' %}"
+       {% if pestana == 'terminos' %}aria-current="page"{% endif %}>Términos y condiciones</a>
+    <a class="pestana" href="{% url 'privacidad' %}"
+       {% if pestana == 'privacidad' %}aria-current="page"{% endif %}>Política de privacidad</a>
+  </nav>
+
+  <h1 class="legal-titulo">{{ titulo }}</h1>
+  <p class="etiqueta-fecha">Última actualización: {{ ultima_actualizacion }}</p>
+
+  {# Caja blanca con desplazamiento interno; tabindex permite moverla con el teclado #}
+  <section class="caja-legal" tabindex="0" aria-label="Texto de {{ titulo }}">
+    {% for clausula in clausulas %}
+      <h2>{{ forloop.counter }}. {{ clausula }}</h2>
+      <p>[Texto legal por redactar]</p>
+    {% endfor %}
+  </section>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='registro_paciente' %}{% endblock %}
+
+{% block ayuda %}{% endblock %}

@@ -1,0 +1,1 @@
+{# Logo si LOGO_APP tiene valor; si no, el texto de NOMBRE_APP. #}{% load static %}{% if LOGO_APP %}<img src="{% static LOGO_APP %}" alt="{{ NOMBRE_APP }}">{% else %}{{ NOMBRE_APP }}{% endif %}

@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% comment %}
+  Plantilla para las pantallas de acceso (entrar, registro, términos, etc.).
+  Sin barra superior: caja crema grande con el nombre o logo y una línea debajo.
+
+  Bloques que llena cada pantalla:
+    contenido       -> lo principal de la pantalla
+    enlaces_cuenta  -> enlaces como "¿Ya tienes cuenta? Inicia sesión"
+    regresar        -> {% include 'includes/regresar.html' with destino='nombre_de_ruta' %}
+    ayuda           -> por defecto el enlace "Ayuda"; se deja vacío para quitarlo
+{% endcomment %}
+
+{% block clase_body %}acceso{% endblock %}
+
+{% block cabecera %}
+  <header class="acceso-cabecera">
+    <a class="acceso-marca" href="{% url 'inicio' %}">{% include 'includes/marca.html' %}</a>
+  </header>
+  <hr class="divisor">
+{% endblock %}
+
+{% block pie %}
+  <footer class="pie-acceso">
+    {% block enlaces_cuenta %}{% endblock %}
+    {% block regresar %}{% endblock %}
+    {% block ayuda %}<p><a href="{% url 'ayuda' %}">Ayuda</a></p>{% endblock %}
+  </footer>
+{% endblock %}

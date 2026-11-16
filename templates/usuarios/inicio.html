@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Inicio{% endblock %}
+
+{% block contenido %}
+  {% if user.is_authenticated %}
+    <h1>Hola, {{ user.first_name|default:user.username }}</h1>
+    <p>Tu tipo de cuenta: <strong>{{ user.get_rol_display }}</strong></p>
+
+    {# Cerrar sesión se hace con POST por seguridad (así lo pide Django). #}
+    <form method="post" action="{% url 'salir' %}">
+      {% csrf_token %}
+      <button type="submit" class="boton boton-principal">Salir</button>
+    </form>
+  {% else %}
+    <h1>Te damos la bienvenida</h1>
+    <p>Entra a tu cuenta o crea una nueva.</p>
+    <div class="acciones">
+      <a class="boton boton-principal" href="{% url 'entrar' %}">Entrar</a>
+      <a class="boton boton-secundario" href="{% url 'registro' %}">Registrarme</a>
+    </div>
+  {% endif %}
+{% endblock %}

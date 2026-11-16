@@ -1,0 +1,12 @@
+{% extends 'errores/base_error.html' %}
+
+{% block titulo %}Error 500{% endblock %}
+{% block codigo %}500{% endblock %}
+{% block mensaje %}Algo falló de nuestro lado{% endblock %}
+{% block detalle %}No fue tu culpa. Intenta de nuevo en unos minutos; si sigue pasando, cuéntanos qué ocurrió.{% endblock %}
+
+{% block acciones %}
+  {# href vacío = vuelve a cargar la misma dirección #}
+  <a class="boton boton-blanco" href="">Reintentar</a>
+  <a class="boton boton-principal" href="{% url 'inicio' %}">Ir al inicio</a>
+{% endblock %}

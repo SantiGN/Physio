@@ -1,0 +1,36 @@
+{% extends 'base_acceso.html' %}
+
+{% block titulo %}Crear cuenta{% endblock %}
+
+{% block contenido %}
+  <h1>¿Qué tipo de cuenta quieres crear?</h1>
+
+  <div class="tarjetas">
+    <a class="tarjeta" href="{% url 'registro_paciente' %}">
+      {# Icono: persona #}
+      <svg viewBox="0 0 24 24" width="84" height="84" fill="currentColor"
+           aria-hidden="true" focusable="false">
+        <circle cx="12" cy="7" r="4"/>
+        <path d="M3.5 21c0-5 4-8 8.5-8s8.5 3 8.5 8z"/>
+      </svg>
+      Paciente
+    </a>
+    <a class="tarjeta" href="{% url 'registro_especialista' %}">
+      {# Icono: persona con cruz médica en el pecho #}
+      <svg viewBox="0 0 24 24" width="84" height="84" fill="currentColor"
+           aria-hidden="true" focusable="false">
+        <circle cx="12" cy="7" r="4"/>
+        <path d="M3.5 21c0-5 4-8 8.5-8s8.5 3 8.5 8z"/>
+        <path class="icono-cruz" d="M12 14.6v4.8M9.6 17h4.8" fill="none" stroke-width="1.8"
+              stroke-linecap="round"/>
+      </svg>
+      Especialista
+    </a>
+  </div>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p>¿Ya tienes cuenta? <a href="{% url 'entrar' %}">Inicia sesión</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='inicio' %}{% endblock %}
