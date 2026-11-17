@@ -26,8 +26,8 @@
       <div class="casilla">
         {{ form.terminos }}
         <label for="{{ form.terminos.id_for_label }}">
-          Acepto los <a href="{% url 'terminos' %}" target="_blank">Términos y condiciones</a>
-          y he leído la <a href="{% url 'privacidad' %}" target="_blank">Política de privacidad</a>
+          Acepto los <a href="{% url 'terminos' %}?desde=registro_paciente" target="_blank">Términos y condiciones</a>
+          y he leído la <a href="{% url 'privacidad' %}?desde=registro_paciente" target="_blank">Política de privacidad</a>
         </label>
       </div>
       {% for error in form.terminos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}

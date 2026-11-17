@@ -1,17 +1,22 @@
 from django import forms
 from django.contrib.auth import password_validation
 from django.contrib.auth.forms import AuthenticationForm
+from django.db import transaction
 from django.utils import timezone
 
-from .models import Usuario
+from .models import PerfilEspecialista, Usuario
 
 
 USUARIO_MIN = 4
 USUARIO_MAX = 30
 
 
-class RegistroPacienteForm(forms.ModelForm):
-    """Formulario de alta para pacientes. La contraseña se pide una sola vez."""
+class RegistroBaseForm(forms.ModelForm):
+    """Base del registro (paciente y especialista). La contraseña se pide una sola vez.
+
+    Cada formulario hijo define el rol que se asigna a la cuenta nueva."""
+
+    rol = None
 
     password = forms.CharField(
         label='Contraseña',
@@ -88,10 +93,69 @@ class RegistroPacienteForm(forms.ModelForm):
     def save(self, commit=True):
         usuario = super().save(commit=False)
         usuario.set_password(self.cleaned_data['password'])  # se guarda cifrada
-        usuario.rol = Usuario.Rol.PACIENTE
+        usuario.rol = self.rol
         usuario.terminos_aceptados_en = timezone.now()
         if commit:
             usuario.save()
+        return usuario
+
+
+class RegistroPacienteForm(RegistroBaseForm):
+    rol = Usuario.Rol.PACIENTE
+
+
+class RegistroEspecialistaForm(RegistroBaseForm):
+    """Alta de especialistas: crea el usuario (rol doctor) y su perfil en pendiente."""
+
+    rol = Usuario.Rol.DOCTOR
+
+    especialidad = forms.CharField(label='Especialidad', max_length=100)
+    ciudad = forms.CharField(label='Ciudad', max_length=100)
+    estado = forms.CharField(label='Estado', max_length=100)
+    direccion = forms.CharField(label='Dirección', max_length=255)
+
+    field_order = [
+        'email', 'first_name', 'last_name', 'especialidad', 'ciudad', 'estado',
+        'direccion', 'username', 'password', 'telefono', 'terminos',
+    ]
+
+    class Meta(RegistroBaseForm.Meta):
+        fields = RegistroBaseForm.Meta.fields + ['telefono']
+        labels = {**RegistroBaseForm.Meta.labels, 'telefono': 'Teléfono'}
+        widgets = {
+            **RegistroBaseForm.Meta.widgets,
+            'telefono': forms.TextInput(attrs={'type': 'tel', 'autocomplete': 'tel'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['telefono'].required = True
+        self.fields['especialidad'].widget.attrs['autocomplete'] = 'off'
+        self.fields['estado'].widget.attrs['autocomplete'] = 'address-level1'
+        self.fields['ciudad'].widget.attrs['autocomplete'] = 'address-level2'
+        self.fields['direccion'].widget.attrs['autocomplete'] = 'street-address'
+
+    def clean_telefono(self):
+        telefono = self.cleaned_data['telefono'].strip()
+        digitos = [c for c in telefono if c.isdigit()]
+        if len(digitos) < 10 or any(not (c.isdigit() or c in '+ -()') for c in telefono):
+            raise forms.ValidationError('Escribe un teléfono válido de al menos 10 dígitos.')
+        return telefono
+
+    def save(self, commit=True):
+        usuario = super().save(commit=False)
+        if not commit:
+            return usuario
+        # Usuario y perfil se guardan juntos: si uno falla, no se guarda ninguno.
+        with transaction.atomic():
+            usuario.save()
+            PerfilEspecialista.objects.create(
+                usuario=usuario,
+                especialidad=self.cleaned_data['especialidad'],
+                ciudad=self.cleaned_data['ciudad'],
+                estado=self.cleaned_data['estado'],
+                direccion=self.cleaned_data['direccion'],
+            )
         return usuario
 
 

@@ -5,9 +5,9 @@
 {% block contenido %}
   {# Pestañas: cada una es un enlace a su propia dirección #}
   <nav class="pestanas" aria-label="Documentos legales">
-    <a class="pestana" href="{% url 'terminos' %}"
+    <a class="pestana" href="{% url 'terminos' %}?desde={{ desde }}"
        {% if pestana == 'terminos' %}aria-current="page"{% endif %}>Términos y condiciones</a>
-    <a class="pestana" href="{% url 'privacidad' %}"
+    <a class="pestana" href="{% url 'privacidad' %}?desde={{ desde }}"
        {% if pestana == 'privacidad' %}aria-current="page"{% endif %}>Política de privacidad</a>
   </nav>
 
@@ -23,6 +23,6 @@
   </section>
 {% endblock %}
 
-{% block regresar %}{% include 'includes/regresar.html' with destino='registro_paciente' %}{% endblock %}
+{% block regresar %}{% include 'includes/regresar.html' with destino=desde %}{% endblock %}
 
 {% block ayuda %}{% endblock %}

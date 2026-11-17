@@ -437,3 +437,20 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 @media (min-width: 600px) {
   .contenedor { padding-top: 48px; }
 }
+
+/* ===== Registro de especialista (formulario largo) ===== */
+/* Flecha de regresar arriba: solo el icono, pero con área tocable de 44 px */
+.flecha-regresar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px 0 8px -8px;
+  color: var(--blanco);
+  border-radius: var(--radio);
+}
+.flecha-regresar:active { transform: translateY(1px); }
+
+/* Texto de ayuda suelto entre campos del formulario */
+.nota { margin: 0; color: var(--azul-claro); font-size: 0.875rem; }

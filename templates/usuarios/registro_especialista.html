@@ -1,0 +1,67 @@
+{% extends 'base_acceso.html' %}
+{% load static %}
+
+{% block titulo %}Registro de especialista{% endblock %}
+
+{% block contenido %}
+  {# Flecha de regresar arriba: el formulario es largo y el botón Regresar queda muy abajo #}
+  <a class="flecha-regresar" href="{% url 'registro' %}" aria-label="Regresar a elegir el tipo de cuenta">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+         stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+         aria-hidden="true" focusable="false">
+      <path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>
+    </svg>
+  </a>
+
+  <h1>Crear cuenta de especialista</h1>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+
+    {% include 'includes/campo.html' with campo=form.email %}
+    {% include 'includes/campo.html' with campo=form.first_name %}
+    {% include 'includes/campo.html' with campo=form.last_name %}
+    {% include 'includes/campo.html' with campo=form.especialidad %}
+    {% include 'includes/campo.html' with campo=form.ciudad %}
+    {% include 'includes/campo.html' with campo=form.estado %}
+    {% include 'includes/campo.html' with campo=form.direccion %}
+    {% include 'includes/campo.html' with campo=form.username %}
+    {% include 'includes/campo_contrasena.html' with campo=form.password %}
+    {% include 'includes/campo.html' with campo=form.telefono %}
+
+    <p class="nota">Tu teléfono no aparecerá en tu perfil a menos que lo actives. Tu correo nunca se muestra.</p>
+
+    {# Casilla obligatoria de términos, antes del botón #}
+    <div class="campo">
+      <div class="casilla">
+        {{ form.terminos }}
+        <label for="{{ form.terminos.id_for_label }}">
+          Acepto los <a href="{% url 'terminos' %}?desde=registro_especialista" target="_blank">Términos y condiciones</a>
+          y he leído la <a href="{% url 'privacidad' %}?desde=registro_especialista" target="_blank">Política de privacidad</a>
+        </label>
+      </div>
+      {% for error in form.terminos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+    </div>
+
+    <p class="nota">Podrás crear tu cuenta, pero no recibirás citas hasta enviar tu documentación para verificarla.</p>
+
+    <button type="submit" class="boton boton-principal">Crear cuenta de especialista</button>
+  </form>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p>¿Ya tienes cuenta? <a href="{% url 'entrar' %}">Inicia sesión</a></p>
+  <p>¿Quieres usar {{ NOMBRE_APP }} como paciente? <a href="{% url 'registro_paciente' %}">Regístrate aquí</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='registro' %}{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+{% endblock %}

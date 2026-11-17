@@ -2,7 +2,7 @@ from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.views.defaults import permission_denied
 
-from .models import Usuario
+from .models import PerfilEspecialista, Usuario
 from .views import error_500
 
 CONTRASENA = 'Fisio-2026-segura'
@@ -104,6 +104,124 @@ class RegistroPacienteTests(TestCase):
         self.assertIn('last_name', form.errors)
 
 
+def datos_especialista(**cambios):
+    datos = datos_registro(
+        email='luis@example.com', first_name='Luis', last_name='Pérez',
+        username='luis_perez', especialidad='Fisioterapia deportiva',
+        ciudad='Guadalajara', estado='Jalisco', direccion='Av. Vallarta 123',
+        telefono='33 1234 5678',
+    )
+    datos.update(cambios)
+    return datos
+
+
+class RegistroEspecialistaTests(TestCase):
+    url = reverse('registro_especialista')
+
+    def test_registro_correcto_crea_doctor_y_perfil_pendiente(self):
+        respuesta = self.client.post(self.url, datos_especialista())
+
+        self.assertRedirects(respuesta, reverse('inicio'))
+        usuario = Usuario.objects.get(username='luis_perez')
+        self.assertEqual(usuario.rol, Usuario.Rol.DOCTOR)
+        self.assertIsNotNone(usuario.terminos_aceptados_en)
+        self.assertEqual(usuario.telefono, '33 1234 5678')
+        self.assertFalse(usuario.mostrar_telefono)
+        self.assertFalse(usuario.is_staff)
+        perfil = usuario.perfil_especialista
+        self.assertEqual(perfil.especialidad, 'Fisioterapia deportiva')
+        self.assertEqual(perfil.ciudad, 'Guadalajara')
+        self.assertEqual(perfil.estado, 'Jalisco')
+        self.assertEqual(perfil.direccion, 'Av. Vallarta 123')
+        self.assertEqual(perfil.estado_verificacion, PerfilEspecialista.Verificacion.PENDIENTE)
+        # Quedó con la sesión iniciada
+        self.assertEqual(int(self.client.session['_auth_user_id']), usuario.pk)
+
+    def test_inicio_muestra_aviso_de_cuenta_pendiente(self):
+        self.client.post(self.url, datos_especialista())
+        respuesta = self.client.get(reverse('inicio'))
+        self.assertContains(respuesta, 'Tu cuenta está pendiente de verificación')
+
+    def test_aviso_no_aparece_si_esta_verificado_ni_a_pacientes(self):
+        self.client.post(self.url, datos_especialista())
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
+        self.assertNotContains(self.client.get(reverse('inicio')), 'pendiente de verificación')
+
+        self.client.logout()
+        self.client.post(reverse('registro_paciente'), datos_registro())
+        self.assertNotContains(self.client.get(reverse('inicio')), 'pendiente de verificación')
+
+    def test_sin_terminos_no_crea_nada(self):
+        datos = datos_especialista()
+        del datos['terminos']
+        self.client.post(self.url, datos)
+        self.assertFalse(Usuario.objects.exists())
+        self.assertFalse(PerfilEspecialista.objects.exists())
+
+    def test_campos_profesionales_y_telefono_obligatorios(self):
+        campos = ['especialidad', 'ciudad', 'estado', 'direccion', 'telefono']
+        respuesta = self.client.post(self.url, datos_especialista(**{c: '' for c in campos}))
+
+        self.assertFalse(Usuario.objects.exists())
+        for campo in campos:
+            self.assertIn(campo, respuesta.context['form'].errors)
+
+    def test_telefono_invalido(self):
+        respuesta = self.client.post(self.url, datos_especialista(telefono='12345'))
+        self.assertFalse(Usuario.objects.exists())
+        self.assertIn('telefono', respuesta.context['form'].errors)
+
+    def test_correo_repetido_no_crea_perfil(self):
+        Usuario.objects.create_user('otra', 'luis@example.com', CONTRASENA)
+        self.client.post(self.url, datos_especialista())
+        self.assertFalse(PerfilEspecialista.objects.exists())
+
+    def test_campos_en_el_orden_pedido(self):
+        form = self.client.get(self.url).context['form']
+        self.assertEqual(list(form.fields), [
+            'email', 'first_name', 'last_name', 'especialidad', 'ciudad', 'estado',
+            'direccion', 'username', 'password', 'telefono', 'terminos',
+        ])
+
+    def test_pantalla_tiene_textos_y_enlaces(self):
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Crear cuenta de especialista')
+        self.assertContains(respuesta, 'Tu teléfono no aparecerá en tu perfil a menos que lo actives.')
+        self.assertContains(respuesta, 'Tu correo nunca se muestra.')
+        self.assertContains(respuesta, 'no recibirás citas hasta enviar tu documentación')
+        self.assertContains(respuesta, 'como paciente?')
+        self.assertContains(respuesta, 'class="flecha-regresar"')
+
+    def test_tarjeta_y_enlace_del_registro_apuntan_aqui(self):
+        self.assertContains(self.client.get(reverse('registro')), f'href="{self.url}"')
+        self.assertContains(self.client.get(reverse('registro_paciente')), f'href="{self.url}"')
+
+
+class RegresarDeTerminosTests(TestCase):
+    def test_regresa_a_la_pantalla_de_origen(self):
+        for origen in ['registro_paciente', 'registro_especialista']:
+            for ruta in ['terminos', 'privacidad']:
+                with self.subTest(origen=origen, ruta=ruta):
+                    respuesta = self.client.get(reverse(ruta), {'desde': origen})
+                    self.assertContains(
+                        respuesta, f'class="boton-regresar" href="{reverse(origen)}"')
+                    # Las pestañas conservan el origen
+                    self.assertContains(respuesta, f'?desde={origen}"', count=2)
+
+    def test_origen_desconocido_vuelve_al_registro_de_paciente(self):
+        respuesta = self.client.get(reverse('terminos'), {'desde': 'https://malo.example'})
+        self.assertContains(
+            respuesta, f'class="boton-regresar" href="{reverse("registro_paciente")}"')
+
+    def test_pantallas_de_registro_enlazan_con_su_origen(self):
+        for origen in ['registro_paciente', 'registro_especialista']:
+            with self.subTest(origen=origen):
+                respuesta = self.client.get(reverse(origen))
+                self.assertContains(respuesta, f'{reverse("terminos")}?desde={origen}')
+                self.assertContains(respuesta, f'{reverse("privacidad")}?desde={origen}')
+
+
 class EntrarTests(TestCase):
     url = reverse('entrar')
 
@@ -137,6 +255,7 @@ class PantallasDeAccesoTests(TestCase):
         'entrar': ('inicio', True),
         'registro': ('inicio', True),
         'registro_paciente': ('registro', True),
+        'registro_especialista': ('registro', True),
         'terminos': ('registro_paciente', False),
         'privacidad': ('registro_paciente', False),
     }
