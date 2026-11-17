@@ -7,6 +7,13 @@
     <h1>Hola, {{ user.first_name|default:user.username }}</h1>
     <p>Tu tipo de cuenta: <strong>{{ user.get_rol_display }}</strong></p>
 
+    {% if user.perfil_especialista.estado_verificacion == 'pendiente' %}
+      <div class="aviso" role="status">
+        <p><strong>Tu cuenta está pendiente de verificación</strong></p>
+        <p>No recibirás citas hasta enviar tu documentación y que sea verificada.</p>
+      </div>
+    {% endif %}
+
     {# Cerrar sesión se hace con POST por seguridad (así lo pide Django). #}
     <form method="post" action="{% url 'salir' %}">
       {% csrf_token %}

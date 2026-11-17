@@ -17,14 +17,11 @@ def proximamente(titulo, regresar):
 
 def legal(pestana, titulo, clausulas):
     """Términos y Privacidad usan la misma plantilla con dos pestañas."""
-    return TemplateView.as_view(
-        template_name='paginas/legal.html',
-        extra_context={
-            'pestana': pestana,
-            'titulo': titulo,
-            'clausulas': clausulas,
-            'ultima_actualizacion': textos_legales.ULTIMA_ACTUALIZACION,
-        },
+    return views.LegalView.as_view(
+        pestana=pestana,
+        titulo=titulo,
+        clausulas=clausulas,
+        ultima_actualizacion=textos_legales.ULTIMA_ACTUALIZACION,
     )
 
 
@@ -34,7 +31,7 @@ urlpatterns = [
     # Registro
     path('registro/', TemplateView.as_view(template_name='usuarios/registro.html'), name='registro'),
     path('registro/paciente/', views.RegistroPacienteView.as_view(), name='registro_paciente'),
-    path('registro/especialista/', proximamente('Registro de especialistas', 'registro'), name='registro_especialista'),
+    path('registro/especialista/', views.RegistroEspecialistaView.as_view(), name='registro_especialista'),
 
     # Sesión
     path('entrar/', views.EntrarView.as_view(), name='entrar'),

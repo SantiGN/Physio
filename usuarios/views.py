@@ -4,9 +4,9 @@ from django.contrib.auth.views import LoginView
 from django.http import HttpResponseServerError
 from django.shortcuts import redirect
 from django.template import loader
-from django.views.generic import CreateView
+from django.views.generic import CreateView, TemplateView
 
-from .forms import EntrarForm, RegistroPacienteForm
+from .forms import EntrarForm, RegistroEspecialistaForm, RegistroPacienteForm
 
 
 class RegistroPacienteView(CreateView):
@@ -17,6 +17,40 @@ class RegistroPacienteView(CreateView):
         usuario = form.save()
         login(self.request, usuario)  # inicia sesión de inmediato
         return redirect('inicio')
+
+
+class RegistroEspecialistaView(RegistroPacienteView):
+    form_class = RegistroEspecialistaForm
+    template_name = 'usuarios/registro_especialista.html'
+
+
+# Pantallas desde las que se puede llegar a Términos/Privacidad.
+# Es una lista cerrada para que nadie pueda mandar al usuario a otra ruta.
+ORIGENES_LEGALES = ('registro_paciente', 'registro_especialista')
+
+
+class LegalView(TemplateView):
+    """Términos y Privacidad. "Regresar" vuelve a la pantalla de origen (?desde=...)."""
+
+    template_name = 'paginas/legal.html'
+    pestana = ''
+    titulo = ''
+    clausulas = ()
+    ultima_actualizacion = ''
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        desde = self.request.GET.get('desde')
+        if desde not in ORIGENES_LEGALES:
+            desde = 'registro_paciente'
+        contexto.update(
+            pestana=self.pestana,
+            titulo=self.titulo,
+            clausulas=self.clausulas,
+            ultima_actualizacion=self.ultima_actualizacion,
+            desde=desde,
+        )
+        return contexto
 
 
 class EntrarView(LoginView):
