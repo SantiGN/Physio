@@ -1,0 +1,30 @@
+{% extends 'base_acceso.html' %}
+{% load static %}
+
+{% block titulo %}Nueva contraseña{% endblock %}
+
+{% block contenido %}
+  {% if validlink %}
+    <h1>Crea tu nueva contraseña</h1>
+    <form method="post" class="formulario" novalidate>
+      {% csrf_token %}
+      {% include 'includes/campo_contrasena.html' with campo=form.new_password1 %}
+      {% include 'includes/campo_contrasena.html' with campo=form.new_password2 %}
+      <button type="submit" class="boton boton-principal">Guardar contraseña</button>
+    </form>
+  {% else %}
+    <h1>El enlace venció</h1>
+    <p>Este enlace ya se usó o caducó. Solicita uno nuevo.</p>
+    <a class="boton boton-principal" href="{% url 'recuperar_contrasena' %}">Solicitar otro enlace</a>
+  {% endif %}
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p><a href="{% url 'entrar' %}">Volver a iniciar sesión</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='entrar' %}{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+{% endblock %}
