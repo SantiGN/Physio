@@ -1,5 +1,11 @@
-from django.contrib.auth.views import LogoutView
-from django.urls import path
+from django.contrib.auth.views import (
+    LogoutView,
+    PasswordResetView,
+    PasswordResetDoneView,
+    PasswordResetConfirmView,
+    PasswordResetCompleteView,
+)
+from django.urls import path, reverse_lazy
 from django.views.generic import TemplateView
 
 from . import legal as textos_legales
@@ -36,7 +42,22 @@ urlpatterns = [
     # Sesión
     path('entrar/', views.EntrarView.as_view(), name='entrar'),
     path('salir/', LogoutView.as_view(), name='salir'),
-    path('recuperar-contrasena/', proximamente('Recuperar contraseña', 'entrar'), name='recuperar_contrasena'),
+    path('recuperar-contrasena/', PasswordResetView.as_view(
+        template_name='usuarios/recuperar.html',
+        email_template_name='usuarios/recuperar_correo.txt',
+        subject_template_name='usuarios/recuperar_asunto.txt',
+        success_url=reverse_lazy('recuperar_enviado'),
+    ), name='recuperar_contrasena'),
+    path('recuperar-contrasena/enviado/', PasswordResetDoneView.as_view(
+        template_name='usuarios/recuperar_enviado.html',
+    ), name='recuperar_enviado'),
+    path('recuperar-contrasena/<uidb64>/<token>/', PasswordResetConfirmView.as_view(
+        template_name='usuarios/recuperar_nueva.html',
+        success_url=reverse_lazy('recuperar_listo'),
+    ), name='recuperar_confirmar'),
+    path('recuperar-contrasena/listo/', PasswordResetCompleteView.as_view(
+        template_name='usuarios/recuperar_listo.html',
+    ), name='recuperar_listo'),
     path('ayuda/', proximamente('Ayuda', 'inicio'), name='ayuda'),
 
     # Legales
