@@ -1,0 +1,8 @@
+Hola {{ user.first_name|default:user.username }}:
+
+Recibimos una solicitud para restablecer tu contraseña.
+Abre este enlace para elegir una nueva:
+
+{{ protocol }}://{{ domain }}{% url 'recuperar_confirmar' uidb64=uid token=token %}
+
+Si no fuiste tú, ignora este mensaje. Tu contraseña seguirá igual.

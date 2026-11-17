@@ -1,0 +1,11 @@
+{% extends 'base_acceso.html' %}
+
+{% block titulo %}Contraseña actualizada{% endblock %}
+
+{% block contenido %}
+  <h1>Tu contraseña se cambió</h1>
+  <p>Ya puedes entrar con tu nueva contraseña.</p>
+  <a class="boton boton-principal" href="{% url 'entrar' %}">Iniciar sesión</a>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='inicio' %}{% endblock %}

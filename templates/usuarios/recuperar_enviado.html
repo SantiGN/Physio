@@ -1,0 +1,14 @@
+{% extends 'base_acceso.html' %}
+
+{% block titulo %}Revisa tu correo{% endblock %}
+
+{% block contenido %}
+  <h1>Revisa tu correo</h1>
+  <p>Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Revisa también tu carpeta de spam.</p>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p><a href="{% url 'entrar' %}">Volver a iniciar sesión</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='recuperar_contrasena' %}{% endblock %}
