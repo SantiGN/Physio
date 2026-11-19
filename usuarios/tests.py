@@ -1,5 +1,7 @@
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
 from django.test import Client, RequestFactory, TestCase, override_settings
-from django.urls import reverse
+from django.urls import include, path, reverse
 from django.views.defaults import permission_denied
 
 from .models import PerfilEspecialista, Usuario
@@ -493,6 +495,71 @@ class LimiteRecuperarContrasenaTests(TestCase):
         for _ in range(6):
             self.solicitar('10.0.0.1')
         self.assertRedirects(self.solicitar('10.0.0.2'), reverse('recuperar_enviado'))
+
+
+# --- Los errores 403, 404 y 500 usan NUESTRAS plantillas, no las de Django ---
+
+def _vista_prohibida(request):
+    raise PermissionDenied
+
+
+def _vista_que_falla(request):
+    raise RuntimeError('Fallo de prueba')
+
+
+# Rutas extra solo para estas pruebas: una que da 403 y otra que da 500
+urlpatterns = [
+    path('prueba/403/', _vista_prohibida),
+    path('prueba/500/', _vista_que_falla),
+    path('', include('config.urls')),
+]
+handler500 = 'usuarios.views.error_500'
+
+# Textos que Django pone en SUS páginas de error por defecto
+TEXTOS_DE_DJANGO = ['Forbidden', 'Not Found', 'Server Error', 'The requested resource']
+
+
+@override_settings(ROOT_URLCONF=__name__, DEBUG=False)
+class PlantillasDeErrorTests(TestCase):
+    """Con DEBUG=False, las páginas de error deben ser las de templates/."""
+
+    def setUp(self):
+        # El 500 hace que el cliente de pruebas lance la excepción, salvo que se le diga que no
+        self.client.raise_request_exception = False
+
+    def comprobar(self, respuesta, codigo, plantilla, mensaje):
+        self.assertEqual(respuesta.status_code, codigo)
+        self.assertTemplateUsed(respuesta, plantilla)
+        self.assertTemplateUsed(respuesta, 'errores/base_error.html')
+        contenido = respuesta.content.decode()
+        self.assertIn(mensaje, contenido)
+        self.assertIn('Physio', contenido)
+        for texto in TEXTOS_DE_DJANGO:
+            self.assertNotIn(texto, contenido)
+
+    def test_403_usa_nuestra_plantilla(self):
+        self.comprobar(self.client.get('/prueba/403/'), 403, '403.html',
+                       'No tienes permiso para ver esta página')
+
+    def test_404_usa_nuestra_plantilla(self):
+        self.comprobar(self.client.get('/no-existe/'), 404, '404.html',
+                       'No encontramos esta página')
+
+    def test_500_usa_nuestra_plantilla(self):
+        self.comprobar(self.client.get('/prueba/500/'), 500, '500.html',
+                       'Algo falló de nuestro lado')
+
+    def test_500_no_filtra_detalles_del_error(self):
+        contenido = self.client.get('/prueba/500/').content.decode()
+        self.assertNotIn('RuntimeError', contenido)
+        self.assertNotIn('Fallo de prueba', contenido)
+        self.assertNotIn('Traceback', contenido)
+
+    def test_404_no_muestra_las_rutas_del_sitio(self):
+        # La página 404 de Django con DEBUG=True lista las rutas; la nuestra no
+        contenido = self.client.get('/no-existe/').content.decode()
+        self.assertNotIn('URLconf', contenido)
+        self.assertNotIn('panel-interno', contenido)
 
 
 @override_settings(DEBUG=False)
