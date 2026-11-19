@@ -1,0 +1,10 @@
+{% extends 'errores/base_error.html' %}
+
+{% block titulo %}Error 403{% endblock %}
+{% block codigo %}403{% endblock %}
+{% block mensaje %}Tu sesión expiró{% endblock %}
+{% block detalle %}Tu sesión expiró o la página estuvo abierta mucho tiempo. Vuelve a intentarlo.{% endblock %}
+
+{% block acciones %}
+  <a class="boton boton-principal" href="{% url 'entrar' %}">Ir a iniciar sesión</a>
+{% endblock %}
