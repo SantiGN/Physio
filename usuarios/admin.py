@@ -25,3 +25,18 @@ class PerfilEspecialistaAdmin(admin.ModelAdmin):
     list_filter = ('estado_verificacion', 'estado')
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad')
+
+
+# --- Desbloquear cuentas (django-axes) ---
+# Para desbloquear: Intentos de acceso -> marcar la fila -> acción "Eliminar".
+# Se quita date_hierarchy del admin original: necesita las tablas de zonas horarias
+# de MariaDB y, sin ellas, la pantalla se rompe.
+from axes.admin import AccessAttemptAdmin as AxesAccessAttemptAdmin  # noqa: E402
+from axes.models import AccessAttempt  # noqa: E402
+
+admin.site.unregister(AccessAttempt)
+
+
+@admin.register(AccessAttempt)
+class AccessAttemptAdmin(AxesAccessAttemptAdmin):
+    date_hierarchy = None

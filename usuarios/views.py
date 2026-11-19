@@ -1,9 +1,12 @@
+from axes.helpers import get_client_ip_address
 from django.conf import settings
+from django.core.cache import cache
 from django.contrib.auth import login
-from django.contrib.auth.views import LoginView
+from django.contrib.auth.views import LoginView, PasswordResetView
 from django.http import HttpResponseServerError
 from django.shortcuts import redirect
 from django.template import loader
+from django.urls import reverse_lazy
 from django.views.generic import CreateView, TemplateView
 
 from .forms import EntrarForm, RegistroEspecialistaForm, RegistroPacienteForm
@@ -15,7 +18,8 @@ class RegistroPacienteView(CreateView):
 
     def form_valid(self, form):
         usuario = form.save()
-        login(self.request, usuario)  # inicia sesión de inmediato
+        # Con varios backends (axes + Django) hay que decir cuál se usó
+        login(self.request, usuario, backend='django.contrib.auth.backends.ModelBackend')  # inicia sesión de inmediato
         return redirect('inicio')
 
 
@@ -57,6 +61,31 @@ class EntrarView(LoginView):
     template_name = 'usuarios/entrar.html'
     authentication_form = EntrarForm
     redirect_authenticated_user = True  # si ya hay sesión, manda al inicio
+
+
+class RecuperarContrasenaView(PasswordResetView):
+    """Recuperar contraseña con límite: máximo RECUPERAR_MAX_POR_HORA solicitudes por IP.
+
+    Cuenta cada envío del formulario (exista o no el correo), así no revela nada.
+    """
+
+    template_name = 'usuarios/recuperar.html'
+    email_template_name = 'usuarios/recuperar_correo.txt'
+    subject_template_name = 'usuarios/recuperar_asunto.txt'
+    success_url = reverse_lazy('recuperar_enviado')
+
+    def post(self, request, *args, **kwargs):
+        clave = f'recuperar:{get_client_ip_address(request)}'
+        # add() crea el contador con vencimiento de 1 hora solo la primera vez
+        cache.add(clave, 0, timeout=3600)
+        if cache.incr(clave) > settings.RECUPERAR_MAX_POR_HORA:
+            formulario = self.get_form()
+            formulario.add_error(
+                None, 'Hiciste demasiadas solicitudes. Intenta de nuevo en una hora.')
+            respuesta = self.render_to_response(self.get_context_data(form=formulario))
+            respuesta.status_code = 429
+            return respuesta
+        return super().post(request, *args, **kwargs)
 
 
 def error_500(request):

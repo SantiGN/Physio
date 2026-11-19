@@ -1,6 +1,5 @@
 from django.contrib.auth.views import (
     LogoutView,
-    PasswordResetView,
     PasswordResetDoneView,
     PasswordResetConfirmView,
     PasswordResetCompleteView,
@@ -42,12 +41,7 @@ urlpatterns = [
     # Sesión
     path('entrar/', views.EntrarView.as_view(), name='entrar'),
     path('salir/', LogoutView.as_view(), name='salir'),
-    path('recuperar-contrasena/', PasswordResetView.as_view(
-        template_name='usuarios/recuperar.html',
-        email_template_name='usuarios/recuperar_correo.txt',
-        subject_template_name='usuarios/recuperar_asunto.txt',
-        success_url=reverse_lazy('recuperar_enviado'),
-    ), name='recuperar_contrasena'),
+    path('recuperar-contrasena/', views.RecuperarContrasenaView.as_view(), name='recuperar_contrasena'),
     path('recuperar-contrasena/enviado/', PasswordResetDoneView.as_view(
         template_name='usuarios/recuperar_enviado.html',
     ), name='recuperar_enviado'),

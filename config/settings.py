@@ -42,7 +42,9 @@ INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
-    'django.contrib.staticfiles','usuarios',
+    'django.contrib.staticfiles',
+    'axes',
+    'usuarios',
 ]
 AUTH_USER_MODEL = 'usuarios.Usuario'
 
@@ -54,6 +56,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'axes.middleware.AxesMiddleware',  # siempre al final
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -152,3 +155,21 @@ MAILERS = {
     },
 }
 DEFAULT_FROM_EMAIL = 'no-responder@physio.local'
+
+
+# --- Bloqueo por intentos fallidos (django-axes, RNF-16) ---
+from datetime import timedelta  # noqa: E402
+
+AUTHENTICATION_BACKENDS = [
+    'axes.backends.AxesStandaloneBackend',  # debe ir primero
+    'django.contrib.auth.backends.ModelBackend',
+]
+AXES_FAILURE_LIMIT = 5                      # 5 intentos fallidos...
+AXES_COOLOFF_TIME = timedelta(minutes=15)   # ...bloquean 15 minutos
+# Se bloquea la pareja usuario + IP: nadie puede bloquear la cuenta de otra persona
+AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
+AXES_RESET_ON_SUCCESS = True                # un acceso correcto reinicia el contador
+AXES_LOCKOUT_TEMPLATE = 'usuarios/bloqueado.html'
+
+# Recuperar contraseña: solicitudes máximas por IP en una hora
+RECUPERAR_MAX_POR_HORA = 5
