@@ -302,3 +302,70 @@ class PaginasDeErrorTests(TestCase):
         contenido = respuesta.content.decode()
         self.assertIn('Algo falló de nuestro lado', contenido)
         self.assertIn('Physio', contenido)
+
+
+class SeguridadRegistroTests(TestCase):
+    """El registro no debe dejar que el usuario se asigne privilegios."""
+
+    CAMPOS_EXTRA = {
+        'rol': 'admin',
+        'is_staff': '1',
+        'is_superuser': '1',
+        'is_active': '1',
+        'estado_verificacion': 'verificado',
+    }
+
+    def test_paciente_ignora_campos_extra(self):
+        self.client.post(reverse('registro_paciente'), datos_registro(**self.CAMPOS_EXTRA))
+
+        usuario = Usuario.objects.get(username='ana_lopez')
+        self.assertEqual(usuario.rol, Usuario.Rol.PACIENTE)
+        self.assertFalse(usuario.is_staff)
+        self.assertFalse(usuario.is_superuser)
+
+    def test_especialista_ignora_campos_extra(self):
+        self.client.post(reverse('registro_especialista'),
+                         datos_especialista(**self.CAMPOS_EXTRA))
+
+        usuario = Usuario.objects.get(username='luis_perez')
+        self.assertEqual(usuario.rol, Usuario.Rol.DOCTOR)
+        self.assertFalse(usuario.is_staff)
+        self.assertFalse(usuario.is_superuser)
+        self.assertEqual(usuario.perfil_especialista.estado_verificacion,
+                         PerfilEspecialista.Verificacion.PENDIENTE)
+
+
+class SeguridadAdminTests(TestCase):
+    """Solo un administrador (is_staff) puede abrir el panel de administración."""
+
+    def setUp(self):
+        self.url_admin = reverse('admin:index')
+
+    def _comprobar_bloqueado(self, usuario):
+        self.client.force_login(usuario)
+        respuesta = self.client.get(self.url_admin)
+        # El admin redirige al login del admin; nunca muestra el panel (200)
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertIn('login', respuesta['Location'])
+
+    def test_paciente_no_puede_abrir_el_admin(self):
+        paciente = Usuario.objects.create_user(
+            'paciente', 'p@example.com', CONTRASENA, rol=Usuario.Rol.PACIENTE)
+        self._comprobar_bloqueado(paciente)
+
+    def test_especialista_no_puede_abrir_el_admin(self):
+        doctor = Usuario.objects.create_user(
+            'doctor', 'd@example.com', CONTRASENA, rol=Usuario.Rol.DOCTOR)
+        self._comprobar_bloqueado(doctor)
+
+    def test_anonimo_no_puede_abrir_el_admin(self):
+        respuesta = self.client.get(self.url_admin)
+        self.assertEqual(respuesta.status_code, 302)
+
+    def test_admin_ya_no_esta_en_la_ruta_tipica(self):
+        self.assertEqual(self.client.get('/admin/').status_code, 404)
+
+    def test_administrador_si_puede_abrir_el_admin(self):
+        admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(self.url_admin).status_code, 200)

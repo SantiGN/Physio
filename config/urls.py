@@ -14,11 +14,16 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from decouple import config
 from django.contrib import admin
 from django.urls import include, path
 
+# La ruta del panel de administración sale del .env para que no sea la típica /admin/.
+# Debe terminar en "/" (por ejemplo: panel-interno/).
+ADMIN_URL = config('ADMIN_URL', default='panel-interno/')
+
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    path(ADMIN_URL, admin.site.urls),
     path('', include('usuarios.urls')),
 ]
 
