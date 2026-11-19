@@ -29,6 +29,8 @@ DEBUG = config('DEBUG', default=True, cast=bool)
 SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
 SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
 CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
+# Página propia cuando falla la comprobación CSRF (en vez de la de Django)
+CSRF_FAILURE_VIEW = 'usuarios.views.error_csrf'
 
 # Lista separada por comas en .env, por ejemplo: ALLOWED_HOSTS=127.0.0.1,localhost
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=Csv())

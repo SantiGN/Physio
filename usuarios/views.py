@@ -4,7 +4,7 @@ from django.core.cache import cache
 from django.contrib.auth import login
 from django.contrib.auth.views import LoginView, PasswordResetView
 from django.http import HttpResponseServerError
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.template import loader
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, TemplateView
@@ -86,6 +86,15 @@ class RecuperarContrasenaView(PasswordResetView):
             respuesta.status_code = 429
             return respuesta
         return super().post(request, *args, **kwargs)
+
+
+def error_csrf(request, reason=''):
+    """Página para cuando falla la comprobación CSRF (formulario viejo o sesión vencida).
+
+    Se configura en settings.CSRF_FAILURE_VIEW. No se muestra "reason" al usuario
+    porque son detalles técnicos internos.
+    """
+    return render(request, '403_csrf.html', status=403)
 
 
 def error_500(request):

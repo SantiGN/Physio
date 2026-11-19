@@ -1,6 +1,6 @@
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import include, path, reverse
 from django.views.defaults import permission_denied
 
@@ -560,3 +560,29 @@ class PlantillasDeErrorTests(TestCase):
         contenido = self.client.get('/no-existe/').content.decode()
         self.assertNotIn('URLconf', contenido)
         self.assertNotIn('panel-interno', contenido)
+
+
+@override_settings(DEBUG=False)
+class ErrorCsrfTests(TestCase):
+    """Si falla la comprobación CSRF se ve nuestra página, no la de Django."""
+
+    def test_formulario_sin_token_muestra_nuestra_pagina(self):
+        cliente = Client(enforce_csrf_checks=True)
+        respuesta = cliente.post(reverse('entrar'), {'username': 'ana', 'password': 'x'})
+
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertTemplateUsed(respuesta, '403_csrf.html')
+        self.assertTemplateUsed(respuesta, 'errores/base_error.html')
+        contenido = respuesta.content.decode()
+        self.assertIn(
+            'Tu sesión expiró o la página estuvo abierta mucho tiempo. Vuelve a intentarlo.',
+            contenido)
+        self.assertIn('Physio', contenido)
+        self.assertNotIn('Forbidden', contenido)
+        self.assertNotIn('CSRF', contenido)
+
+    def test_tiene_boton_para_iniciar_sesion(self):
+        cliente = Client(enforce_csrf_checks=True)
+        respuesta = cliente.post(reverse('entrar'), {})
+        self.assertContains(respuesta, f'href="{reverse("entrar")}"', status_code=403)
+        self.assertContains(respuesta, 'Ir a iniciar sesión', status_code=403)
