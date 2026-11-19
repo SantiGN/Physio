@@ -1,0 +1,13 @@
+{% extends 'base_acceso.html' %}
+
+{% block titulo %}Demasiados intentos{% endblock %}
+
+{% block contenido %}
+  <h1>Demasiados intentos</h1>
+  <div class="aviso" role="alert">
+    <p>Demasiados intentos. Intenta de nuevo en 15 minutos o restablece tu contraseña.</p>
+  </div>
+  <a class="boton boton-principal" href="{% url 'recuperar_contrasena' %}">Restablecer mi contraseña</a>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='inicio' %}{% endblock %}

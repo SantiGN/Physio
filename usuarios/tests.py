@@ -369,3 +369,127 @@ class SeguridadAdminTests(TestCase):
         admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
         self.client.force_login(admin)
         self.assertEqual(self.client.get(self.url_admin).status_code, 200)
+
+
+class BloqueoLoginTests(TestCase):
+    """RNF-16: 5 intentos fallidos bloquean 15 minutos, por usuario + IP."""
+
+    url = reverse('entrar')
+
+    def setUp(self):
+        self.ana = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        Usuario.objects.create_user('beto', 'beto@example.com', CONTRASENA)
+
+    def fallar(self, usuario='ana', veces=1, ip='10.0.0.1'):
+        for _ in range(veces):
+            respuesta = self.client.post(
+                self.url, {'username': usuario, 'password': 'mala'}, REMOTE_ADDR=ip)
+        return respuesta
+
+    def entrar(self, usuario='ana', ip='10.0.0.1'):
+        return self.client.post(
+            self.url, {'username': usuario, 'password': CONTRASENA}, REMOTE_ADDR=ip)
+
+    def test_cuatro_fallos_no_bloquean(self):
+        respuesta = self.fallar(veces=4)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Usuario o contraseña incorrectos')
+        self.assertRedirects(self.entrar(), reverse('inicio'))
+
+    def test_el_quinto_fallo_bloquea(self):
+        respuesta = self.fallar(veces=5)
+        self.assertEqual(respuesta.status_code, 429)
+        self.assertContains(
+            respuesta, 'Demasiados intentos. Intenta de nuevo en 15 minutos o restablece tu contraseña',
+            status_code=429)
+        self.assertContains(respuesta, reverse('recuperar_contrasena'), status_code=429)
+
+    def test_con_contrasena_correcta_sigue_bloqueado(self):
+        self.fallar(veces=5)
+        respuesta = self.entrar()
+        self.assertEqual(respuesta.status_code, 429)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_otro_usuario_desde_la_misma_ip_no_queda_bloqueado(self):
+        self.fallar('ana', veces=5)
+        self.assertRedirects(self.entrar('beto'), reverse('inicio'))
+
+    def test_misma_cuenta_desde_otra_ip_no_queda_bloqueada(self):
+        self.fallar('ana', veces=5, ip='10.0.0.1')
+        self.assertRedirects(self.entrar('ana', ip='10.0.0.2'), reverse('inicio'))
+
+    def test_usuario_inexistente_se_bloquea_igual_sin_revelar_nada(self):
+        existente = self.fallar('ana', veces=5)
+        inexistente = self.fallar('nadie', veces=5)
+        self.assertEqual(existente.status_code, inexistente.status_code)
+        self.assertEqual(existente.content, inexistente.content)
+
+    def test_acceso_correcto_reinicia_el_contador(self):
+        self.fallar(veces=4)
+        self.entrar()
+        self.client.logout()
+        # Si no se hubiera reiniciado, el siguiente fallo (5.º en total) bloquearía
+        respuesta = self.fallar(veces=4)
+        self.assertEqual(respuesta.status_code, 200)
+
+    def test_el_bloqueo_termina_a_los_15_minutos(self):
+        from datetime import timedelta
+        from axes.models import AccessAttempt
+
+        self.fallar(veces=5)
+        AccessAttempt.objects.update(
+            attempt_time=AccessAttempt.objects.first().attempt_time - timedelta(minutes=16))
+        self.assertRedirects(self.entrar(), reverse('inicio'))
+
+    def test_el_admin_tambien_bloquea(self):
+        admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
+        url = reverse('admin:login')
+        for _ in range(5):
+            respuesta = self.client.post(
+                url, {'username': 'jefe', 'password': 'mala'}, REMOTE_ADDR='10.0.0.9')
+        self.assertEqual(respuesta.status_code, 429)
+        respuesta = self.client.post(
+            url, {'username': 'jefe', 'password': CONTRASENA}, REMOTE_ADDR='10.0.0.9')
+        self.assertEqual(respuesta.status_code, 429)
+
+    def test_administrador_puede_desbloquear_desde_el_admin(self):
+        from axes.models import AccessAttempt
+
+        self.fallar(veces=5)
+        self.assertTrue(AccessAttempt.objects.exists())
+        admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
+        self.client.force_login(admin)
+        url = reverse('admin:axes_accessattempt_changelist')
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.post(url, {
+            'action': 'delete_selected',
+            '_selected_action': list(AccessAttempt.objects.values_list('pk', flat=True)),
+            'post': 'yes',
+        })
+        self.assertFalse(AccessAttempt.objects.exists())
+        self.client.logout()
+        self.assertRedirects(self.entrar(), reverse('inicio'))
+
+
+class LimiteRecuperarContrasenaTests(TestCase):
+    url = reverse('recuperar_contrasena')
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def solicitar(self, ip='10.0.0.1'):
+        return self.client.post(self.url, {'email': 'alguien@example.com'}, REMOTE_ADDR=ip)
+
+    def test_cinco_solicitudes_por_hora_pasan_y_la_sexta_no(self):
+        for _ in range(5):
+            self.assertRedirects(self.solicitar(), reverse('recuperar_enviado'))
+        respuesta = self.solicitar()
+        self.assertEqual(respuesta.status_code, 429)
+        self.assertContains(respuesta, 'demasiadas solicitudes', status_code=429)
+
+    def test_el_limite_es_por_ip(self):
+        for _ in range(6):
+            self.solicitar('10.0.0.1')
+        self.assertRedirects(self.solicitar('10.0.0.2'), reverse('recuperar_enviado'))

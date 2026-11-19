@@ -6,6 +6,12 @@
   <h1>Restablecer tu contraseña</h1>
   <p>Escribe el correo con el que te registraste y te enviaremos un enlace para crear una contraseña nueva.</p>
 
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
   <form method="post" class="formulario" novalidate>
     {% csrf_token %}
     {% include 'includes/campo.html' with campo=form.email %}
