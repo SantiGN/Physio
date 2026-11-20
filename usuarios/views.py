@@ -9,7 +9,7 @@ from django.template import loader
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, TemplateView
 
-from .forms import EntrarForm, RegistroEspecialistaForm, RegistroPacienteForm
+from .forms import EntrarForm, RecuperarContrasenaForm, RegistroEspecialistaForm, RegistroPacienteForm
 
 
 class RegistroPacienteView(CreateView):
@@ -70,6 +70,7 @@ class RecuperarContrasenaView(PasswordResetView):
     """
 
     template_name = 'usuarios/recuperar.html'
+    form_class = RecuperarContrasenaForm
     email_template_name = 'usuarios/recuperar_correo.txt'
     subject_template_name = 'usuarios/recuperar_asunto.txt'
     success_url = reverse_lazy('recuperar_enviado')

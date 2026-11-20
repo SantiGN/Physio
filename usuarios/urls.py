@@ -9,6 +9,7 @@ from django.views.generic import TemplateView
 
 from . import legal as textos_legales
 from . import views
+from .forms import NuevaContrasenaForm
 
 
 def proximamente(titulo, regresar):
@@ -47,6 +48,7 @@ urlpatterns = [
     ), name='recuperar_enviado'),
     path('recuperar-contrasena/<uidb64>/<token>/', PasswordResetConfirmView.as_view(
         template_name='usuarios/recuperar_nueva.html',
+        form_class=NuevaContrasenaForm,
         success_url=reverse_lazy('recuperar_listo'),
     ), name='recuperar_confirmar'),
     path('recuperar-contrasena/listo/', PasswordResetCompleteView.as_view(
