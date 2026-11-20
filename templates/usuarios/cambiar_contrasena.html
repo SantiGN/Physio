@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Cambiar contraseña{% endblock %}
+
+{% block contenido %}
+  <h1>Cambiar contraseña</h1>
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    {% include 'includes/campo_contrasena.html' with campo=form.old_password %}
+    {% include 'includes/campo_contrasena.html' with campo=form.new_password1 %}
+    {% include 'includes/campo_contrasena.html' with campo=form.new_password2 %}
+    <button type="submit" class="boton boton-principal">Guardar contraseña</button>
+  </form>
+{% endblock %}
+
+{% block pie %}
+  <div class="pie-acceso">
+    {% include 'includes/regresar.html' with destino='mi_cuenta' %}
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+{% endblock %}
