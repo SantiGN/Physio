@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib.auth import password_validation
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm 
 from django.db import transaction
 from django.utils import timezone
 
@@ -171,3 +171,23 @@ class EntrarForm(AuthenticationForm):
         super().__init__(*args, **kwargs)
         self.fields['username'].label = 'Usuario'
         self.fields['password'].label = 'Contraseña'
+
+        
+class RecuperarContrasenaForm(PasswordResetForm):
+    """Pide el correo para enviar el enlace de recuperación."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['email'].label = 'Correo electrónico'
+
+
+class NuevaContrasenaForm(SetPasswordForm):
+    """Contraseña nueva con textos en "tú" (los de Django dicen "Su contraseña")."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['new_password1'].label = 'Contraseña nueva'
+        self.fields['new_password1'].help_text = (
+            'Al menos 8 caracteres. Evita contraseñas comunes o solo con números.')
+        self.fields['new_password2'].label = 'Confirma tu contraseña nueva'
+        self.fields['new_password2'].help_text = 'Escríbela otra vez, igual que arriba.'

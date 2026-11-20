@@ -1,3 +1,7 @@
+import re
+
+from django.core import mail
+
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.test import Client, RequestFactory, TestCase, override_settings
@@ -586,3 +590,54 @@ class ErrorCsrfTests(TestCase):
         respuesta = cliente.post(reverse('entrar'), {})
         self.assertContains(respuesta, f'href="{reverse("entrar")}"', status_code=403)
         self.assertContains(respuesta, 'Ir a iniciar sesión', status_code=403)
+
+        
+class RecuperarContrasenaTests(TestCase):
+    """Flujo completo: pedir el enlace, abrirlo, cambiar la contraseña y entrar."""
+
+    url = reverse('recuperar_contrasena')
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()  # el límite por hora usa la caché
+        self.addCleanup(cache.clear)
+        self.ana = Usuario.objects.create_user(
+            'ana', 'ana@example.com', CONTRASENA, first_name='Ana')
+
+    def test_pantalla_con_textos_correctos(self):
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Correo electrónico')
+        self.assertNotContains(respuesta, 'Correo Electrónico')
+        self.assertContains(respuesta, f'class="boton-regresar" href="{reverse("entrar")}"')
+
+    def test_flujo_completo(self):
+        respuesta = self.client.post(self.url, {'email': 'ana@example.com'})
+        self.assertRedirects(respuesta, reverse('recuperar_enviado'))
+
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertEqual(correo.subject, 'Restablece tu contraseña')
+        self.assertIn('Hola Ana:', correo.body)
+
+        enlace = re.search(r'http://testserver(\S+)', correo.body).group(1)
+        respuesta = self.client.get(enlace, follow=True)
+        self.assertContains(respuesta, 'Crea tu nueva contraseña')
+        self.assertContains(respuesta, 'Confirma tu contraseña nueva')
+        self.assertNotContains(respuesta, 'Su contraseña')
+
+        nueva = 'Otra-clave-2026'
+        url_nueva = respuesta.redirect_chain[-1][0]
+        respuesta = self.client.post(url_nueva, {'new_password1': nueva, 'new_password2': nueva})
+        self.assertRedirects(respuesta, reverse('recuperar_listo'))
+
+        respuesta = self.client.post(reverse('entrar'), {'username': 'ana', 'password': nueva})
+        self.assertRedirects(respuesta, reverse('inicio'))
+
+    def test_correo_inexistente_no_envia_ni_lo_revela(self):
+        respuesta = self.client.post(self.url, {'email': 'nadie@example.com'})
+        self.assertRedirects(respuesta, reverse('recuperar_enviado'))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_enlace_falso_muestra_enlace_vencido(self):
+        respuesta = self.client.get(reverse('recuperar_confirmar', args=['MQ', 'token-falso']))
+        self.assertContains(respuesta, 'El enlace venció')
