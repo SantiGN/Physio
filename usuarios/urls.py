@@ -56,6 +56,12 @@ urlpatterns = [
     ), name='recuperar_listo'),
     path('ayuda/', proximamente('Ayuda', 'inicio'), name='ayuda'),
 
+    
+    # Mi cuenta (RF-03)
+    path('mi-cuenta/', views.MiCuentaView.as_view(), name='mi_cuenta'),
+    path('mi-cuenta/contrasena/', views.CambiarContrasenaView.as_view(), name='cambiar_contrasena'),
+    path('mi-cuenta/eliminar/', views.EliminarCuentaView.as_view(), name='eliminar_cuenta'),
+    
     # Legales
     path('terminos/', legal('terminos', 'Términos y condiciones',
                             textos_legales.CLAUSULAS_TERMINOS), name='terminos'),

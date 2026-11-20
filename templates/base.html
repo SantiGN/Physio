@@ -18,9 +18,9 @@
 
         <nav class="barra-menu" aria-label="Cuenta">
           {% if user.is_authenticated %}
-            <span class="barra-usuario" title="{{ user.get_full_name|default:user.username }}">
+            <a class="barra-usuario" href="{% url 'mi_cuenta' %}" title="Ir a Mi cuenta">
               {{ user.first_name|default:user.username }}
-            </span>
+            </a>
             <form method="post" action="{% url 'salir' %}">
               {% csrf_token %}
               <button type="submit" class="barra-enlace">Salir</button>
@@ -35,9 +35,14 @@
   {% endblock %}
 
   <main class="contenedor">
+    {% if messages %}
+      <div class="aviso" role="status">
+        {% for mensaje in messages %}<p>{{ mensaje }}</p>{% endfor %}
+      </div>
+    {% endif %}
     {% block contenido %}{% endblock %}
     {% block pie %}{% endblock %}
   </main>
-  {% block scripts %}{% endblock %}
+    {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -14,11 +14,14 @@
       </div>
     {% endif %}
 
-    {# Cerrar sesión se hace con POST por seguridad (así lo pide Django). #}
-    <form method="post" action="{% url 'salir' %}">
-      {% csrf_token %}
-      <button type="submit" class="boton boton-principal">Salir</button>
-    </form>
+    <div class="acciones">
+      <a class="boton boton-secundario" href="{% url 'mi_cuenta' %}">Mi cuenta</a>
+      {# Cerrar sesión se hace con POST por seguridad (así lo pide Django). #}
+      <form method="post" action="{% url 'salir' %}">
+        {% csrf_token %}
+        <button type="submit" class="boton boton-principal">Salir</button>
+      </form>
+    </div>
   {% else %}
     <h1>Te damos la bienvenida</h1>
     <p>Entra a tu cuenta o crea una nueva.</p>

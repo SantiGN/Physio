@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Mi cuenta{% endblock %}
+
+{% block contenido %}
+  <h1>Mi cuenta</h1>
+  <p class="nota">Usuario: <strong>{{ user.username }}</strong> · {{ user.get_rol_display }}</p>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    <h2 class="subtitulo">Datos personales</h2>
+    {% include 'includes/campo.html' with campo=form.email %}
+    {% include 'includes/campo.html' with campo=form.first_name %}
+    {% include 'includes/campo.html' with campo=form.last_name %}
+    {% include 'includes/campo.html' with campo=form.telefono %}
+
+    {% if form.mostrar_telefono %}
+      <div class="campo">
+        <div class="casilla">
+          {{ form.mostrar_telefono }}
+          <label for="{{ form.mostrar_telefono.id_for_label }}">{{ form.mostrar_telefono.label }}</label>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if perfil_form %}
+      <h2 class="subtitulo">Datos profesionales</h2>
+      {% include 'includes/campo.html' with campo=perfil_form.especialidad %}
+      {% include 'includes/campo.html' with campo=perfil_form.ciudad %}
+      {% include 'includes/campo.html' with campo=perfil_form.estado %}
+      {% include 'includes/campo.html' with campo=perfil_form.direccion %}
+      <p class="nota">Si cambias tu nombre, tu cuenta vuelve a revisión, porque debe coincidir con tu cédula.</p>
+    {% endif %}
+
+    <button type="submit" class="boton boton-principal">Guardar cambios</button>
+  </form>
+
+  <h2 class="subtitulo">Seguridad</h2>
+  <div class="acciones">
+    <a class="boton boton-secundario" href="{% url 'cambiar_contrasena' %}">Cambiar contraseña</a>
+    <a class="boton boton-blanco" href="{% url 'eliminar_cuenta' %}">Eliminar mi cuenta</a>
+  </div>
+{% endblock %}

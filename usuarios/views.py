@@ -1,15 +1,28 @@
 from axes.helpers import get_client_ip_address
 from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import login, logout
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.views import LoginView, PasswordChangeView, PasswordResetView
 from django.core.cache import cache
-from django.contrib.auth import login
-from django.contrib.auth.views import LoginView, PasswordResetView
+from django.db import transaction
 from django.http import HttpResponseServerError
 from django.shortcuts import redirect, render
 from django.template import loader
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, TemplateView
+from django.views.generic import CreateView, FormView, TemplateView
 
-from .forms import EntrarForm, RecuperarContrasenaForm, RegistroEspecialistaForm, RegistroPacienteForm
+from .forms import (
+    CambiarContrasenaForm,
+    EliminarCuentaForm,
+    EntrarForm,
+    MiCuentaForm,
+    PerfilEspecialistaForm,
+    RecuperarContrasenaForm,
+    RegistroEspecialistaForm,
+    RegistroPacienteForm,
+)
+from .models import PerfilEspecialista, Usuario
 
 
 class RegistroPacienteView(CreateView):
@@ -108,3 +121,78 @@ def error_500(request):
     plantilla = loader.get_template('500.html')
     contexto = {'NOMBRE_APP': settings.NOMBRE_APP, 'LOGO_APP': settings.LOGO_APP}
     return HttpResponseServerError(plantilla.render(contexto))
+
+
+# ===== Mi cuenta (RF-03) =====
+# Las tres vistas trabajan solo con request.user: no hay id en la dirección,
+# así que nadie puede abrir ni cambiar la cuenta de otra persona.
+
+class MiCuentaView(LoginRequiredMixin, TemplateView):
+    template_name = 'usuarios/mi_cuenta.html'
+
+    def _formularios(self, datos=None):
+        # Copias frescas de la base: si hay errores, no se "ensucia" el usuario de la barra
+        usuario = Usuario.objects.get(pk=self.request.user.pk)
+        perfil = PerfilEspecialista.objects.filter(usuario=usuario).first()
+        form = MiCuentaForm(datos, instance=usuario)
+        perfil_form = PerfilEspecialistaForm(datos, instance=perfil) if perfil else None
+        return form, perfil_form
+
+    def get(self, request, *args, **kwargs):
+        form, perfil_form = self._formularios()
+        return self.render_to_response(
+            self.get_context_data(form=form, perfil_form=perfil_form))
+
+    def post(self, request, *args, **kwargs):
+        form, perfil_form = self._formularios(request.POST)
+        form_ok = form.is_valid()
+        perfil_ok = perfil_form is None or perfil_form.is_valid()
+        if not (form_ok and perfil_ok):
+            return self.render_to_response(
+                self.get_context_data(form=form, perfil_form=perfil_form))
+
+        cambio_nombre = bool({'first_name', 'last_name'} & set(form.changed_data))
+        with transaction.atomic():
+            form.save()
+            if perfil_form:
+                perfil = perfil_form.save(commit=False)
+                # El nombre debe coincidir con la cédula: si cambia, el admin revisa de nuevo
+                if cambio_nombre and perfil.estado_verificacion == PerfilEspecialista.Verificacion.VERIFICADO:
+                    perfil.estado_verificacion = PerfilEspecialista.Verificacion.PENDIENTE
+                    messages.warning(
+                        request,
+                        'Cambiaste tu nombre: tu cuenta vuelve a revisión porque '
+                        'debe coincidir con tu cédula.')
+                perfil.save()
+        messages.success(request, 'Tus cambios se guardaron.')
+        return redirect('mi_cuenta')
+
+
+class CambiarContrasenaView(PasswordChangeView):
+    """Ya exige sesión iniciada y mantiene la sesión abierta tras el cambio."""
+
+    template_name = 'usuarios/cambiar_contrasena.html'
+    form_class = CambiarContrasenaForm
+    success_url = reverse_lazy('mi_cuenta')
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        messages.success(self.request, 'Tu contraseña se cambió.')
+        return respuesta
+
+
+class EliminarCuentaView(LoginRequiredMixin, FormView):
+    template_name = 'usuarios/eliminar_cuenta.html'
+    form_class = EliminarCuentaForm
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['usuario'] = self.request.user
+        return kwargs
+
+    def form_valid(self, form):
+        usuario = self.request.user
+        logout(self.request)  # primero se cierra la sesión
+        usuario.delete()      # se borran la cuenta y su perfil al instante (RNF-15)
+        messages.success(self.request, 'Tu cuenta se eliminó.')
+        return redirect('inicio')

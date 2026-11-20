@@ -641,3 +641,123 @@ class RecuperarContrasenaTests(TestCase):
     def test_enlace_falso_muestra_enlace_vencido(self):
         respuesta = self.client.get(reverse('recuperar_confirmar', args=['MQ', 'token-falso']))
         self.assertContains(respuesta, 'El enlace venció')
+        
+
+class MiCuentaTests(TestCase):
+    """RF-03: cada quien edita o elimina SOLO su propia cuenta."""
+
+    url = reverse('mi_cuenta')
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user(
+            'ana', 'ana@example.com', CONTRASENA, first_name='Ana', last_name='López')
+        self.doctor = Usuario.objects.create_user(
+            'luis', 'luis@example.com', CONTRASENA, first_name='Luis', last_name='Pérez',
+            rol=Usuario.Rol.DOCTOR, telefono='33 1234 5678')
+        self.perfil = PerfilEspecialista.objects.create(
+            usuario=self.doctor, especialidad='Deportiva', ciudad='Guadalajara',
+            estado='Jalisco', direccion='Av. 1',
+            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
+
+    def datos_paciente(self, **cambios):
+        datos = {'email': 'ana@example.com', 'first_name': 'Ana',
+                 'last_name': 'López', 'telefono': ''}
+        datos.update(cambios)
+        return datos
+
+    def datos_doctor(self, **cambios):
+        datos = {'email': 'luis@example.com', 'first_name': 'Luis', 'last_name': 'Pérez',
+                 'telefono': '33 1234 5678', 'especialidad': 'Deportiva',
+                 'ciudad': 'Guadalajara', 'estado': 'Jalisco', 'direccion': 'Av. 1'}
+        datos.update(cambios)
+        return datos
+
+    def test_sin_sesion_manda_a_entrar(self):
+        respuesta = self.client.get(self.url)
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url}")
+
+    def test_paciente_edita_sus_datos(self):
+        self.client.force_login(self.paciente)
+        respuesta = self.client.post(
+            self.url, self.datos_paciente(first_name='Ana María'), follow=True)
+        self.assertContains(respuesta, 'Tus cambios se guardaron.')
+        self.paciente.refresh_from_db()
+        self.assertEqual(self.paciente.first_name, 'Ana María')
+
+    def test_paciente_no_ve_opciones_de_especialista(self):
+        self.client.force_login(self.paciente)
+        respuesta = self.client.get(self.url)
+        self.assertNotIn('mostrar_telefono', respuesta.context['form'].fields)
+        self.assertIsNone(respuesta.context['perfil_form'])
+
+    def test_correo_de_otra_cuenta_se_rechaza(self):
+        self.client.force_login(self.paciente)
+        respuesta = self.client.post(self.url, self.datos_paciente(email='LUIS@example.com'))
+        self.assertFormError(respuesta.context['form'], 'email',
+                             'Ya existe una cuenta con este correo electrónico.')
+
+    def test_no_puede_darse_privilegios(self):
+        self.client.force_login(self.paciente)
+        self.client.post(self.url, self.datos_paciente(
+            rol='admin', is_staff='1', is_superuser='1'))
+        self.paciente.refresh_from_db()
+        self.assertEqual(self.paciente.rol, Usuario.Rol.PACIENTE)
+        self.assertFalse(self.paciente.is_staff)
+        self.assertFalse(self.paciente.is_superuser)
+
+    def test_especialista_edita_perfil_sin_perder_verificacion(self):
+        self.client.force_login(self.doctor)
+        respuesta = self.client.post(
+            self.url, self.datos_doctor(ciudad='Zapopan', mostrar_telefono='on'))
+        self.assertRedirects(respuesta, self.url)
+        self.perfil.refresh_from_db()
+        self.doctor.refresh_from_db()
+        self.assertEqual(self.perfil.ciudad, 'Zapopan')
+        self.assertTrue(self.doctor.mostrar_telefono)
+        self.assertEqual(self.perfil.estado_verificacion,
+                         PerfilEspecialista.Verificacion.VERIFICADO)
+
+    def test_cambiar_nombre_regresa_a_revision(self):
+        self.client.force_login(self.doctor)
+        self.client.post(self.url, self.datos_doctor(last_name='Pérez Gómez'))
+        self.perfil.refresh_from_db()
+        self.assertEqual(self.perfil.estado_verificacion,
+                         PerfilEspecialista.Verificacion.PENDIENTE)
+
+    def test_especialista_no_puede_verificarse_solo(self):
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(self.doctor)
+        self.client.post(self.url, self.datos_doctor(estado_verificacion='verificado'))
+        self.perfil.refresh_from_db()
+        self.assertEqual(self.perfil.estado_verificacion,
+                         PerfilEspecialista.Verificacion.PENDIENTE)
+
+    def test_cambiar_contrasena(self):
+        self.client.force_login(self.paciente)
+        nueva = 'Nueva-clave-2026'
+        respuesta = self.client.post(reverse('cambiar_contrasena'), {
+            'old_password': CONTRASENA, 'new_password1': nueva, 'new_password2': nueva})
+        self.assertRedirects(respuesta, self.url)
+        self.paciente.refresh_from_db()
+        self.assertTrue(self.paciente.check_password(nueva))
+        self.assertIn('_auth_user_id', self.client.session)  # sigue con sesión
+
+    def test_eliminar_con_contrasena_incorrecta_no_borra(self):
+        self.client.force_login(self.paciente)
+        respuesta = self.client.post(reverse('eliminar_cuenta'), {'password': 'mala'})
+        self.assertTrue(Usuario.objects.filter(pk=self.paciente.pk).exists())
+        self.assertFormError(respuesta.context['form'], 'password',
+                             'La contraseña no es correcta.')
+
+    def test_eliminar_borra_cuenta_y_perfil(self):
+        self.client.force_login(self.doctor)
+        respuesta = self.client.post(reverse('eliminar_cuenta'), {'password': CONTRASENA})
+        self.assertRedirects(respuesta, reverse('inicio'))
+        self.assertFalse(Usuario.objects.filter(pk=self.doctor.pk).exists())
+        self.assertFalse(PerfilEspecialista.objects.exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_barra_enlaza_a_mi_cuenta(self):
+        self.client.force_login(self.paciente)
+        self.assertContains(self.client.get(reverse('inicio')), f'href="{self.url}"')

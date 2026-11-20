@@ -454,3 +454,15 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 
 /* Texto de ayuda suelto entre campos del formulario */
 .nota { margin: 0; color: var(--azul-claro); font-size: 0.875rem; }
+
+/* ===== Mi cuenta ===== */
+.subtitulo { margin: 24px 0 4px; font-size: 1.125rem; font-weight: 600; }
+
+/* El nombre en la barra es un enlace a Mi cuenta (44 px de alto para el dedo) */
+a.barra-usuario {
+  display: inline-block;
+  line-height: var(--alto-tocable);
+  color: var(--oscuro);
+  text-decoration: none;
+}
+a.barra-usuario:hover { text-decoration: underline; }

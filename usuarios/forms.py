@@ -1,6 +1,8 @@
 from django import forms
 from django.contrib.auth import password_validation
-from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm 
+from django.contrib.auth.forms import (
+    AuthenticationForm, PasswordChangeForm, PasswordResetForm, SetPasswordForm,
+)
 from django.db import transaction
 from django.utils import timezone
 
@@ -191,3 +193,96 @@ class NuevaContrasenaForm(SetPasswordForm):
             'Al menos 8 caracteres. Evita contraseñas comunes o solo con números.')
         self.fields['new_password2'].label = 'Confirma tu contraseña nueva'
         self.fields['new_password2'].help_text = 'Escríbela otra vez, igual que arriba.'
+        
+
+# ===== Mi cuenta (RF-03) =====
+
+class MiCuentaForm(forms.ModelForm):
+    """Datos personales. Rol, is_staff y verificación NO están aquí: solo los cambia el admin."""
+
+    class Meta:
+        model = Usuario
+        fields = ['email', 'first_name', 'last_name', 'telefono', 'mostrar_telefono']
+        labels = {
+            'email': 'Correo electrónico',
+            'first_name': 'Nombre(s)',
+            'last_name': 'Apellido(s)',
+            'telefono': 'Teléfono',
+            'mostrar_telefono': 'Mostrar mi teléfono en mi perfil',
+        }
+        widgets = {
+            'email': forms.EmailInput(attrs={'autocomplete': 'email'}),
+            'telefono': forms.TextInput(attrs={'type': 'tel', 'autocomplete': 'tel'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['first_name'].required = True
+        self.fields['last_name'].required = True
+        es_especialista = self.instance.rol == Usuario.Rol.DOCTOR
+        # El especialista necesita teléfono; el paciente no, y no tiene perfil público
+        self.fields['telefono'].required = es_especialista
+        if not es_especialista:
+            del self.fields['mostrar_telefono']
+
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip()
+        otros = Usuario.objects.filter(email__iexact=email).exclude(pk=self.instance.pk)
+        if otros.exists():
+            raise forms.ValidationError('Ya existe una cuenta con este correo electrónico.')
+        return email
+
+    def clean_telefono(self):
+        telefono = self.cleaned_data['telefono'].strip()
+        if telefono:
+            digitos = [c for c in telefono if c.isdigit()]
+            if len(digitos) < 10 or any(not (c.isdigit() or c in '+ -()') for c in telefono):
+                raise forms.ValidationError('Escribe un teléfono válido de al menos 10 dígitos.')
+        return telefono
+
+
+class PerfilEspecialistaForm(forms.ModelForm):
+    """Datos profesionales del especialista (sin estado_verificacion)."""
+
+    class Meta:
+        model = PerfilEspecialista
+        fields = ['especialidad', 'ciudad', 'estado', 'direccion']
+        labels = {
+            'especialidad': 'Especialidad',
+            'ciudad': 'Ciudad',
+            'estado': 'Estado',
+            'direccion': 'Dirección',
+        }
+
+
+class CambiarContrasenaForm(PasswordChangeForm):
+    """Cambiar contraseña con sesión iniciada, con textos en "tú"."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['old_password'].label = 'Contraseña actual'
+        self.fields['new_password1'].label = 'Contraseña nueva'
+        self.fields['new_password1'].help_text = (
+            'Al menos 8 caracteres. Evita contraseñas comunes o solo con números.')
+        self.fields['new_password2'].label = 'Confirma tu contraseña nueva'
+        self.fields['new_password2'].help_text = 'Escríbela otra vez, igual que arriba.'
+
+
+class EliminarCuentaForm(forms.Form):
+    """Pide la contraseña antes de borrar, por si alguien dejó la sesión abierta."""
+
+    password = forms.CharField(
+        label='Escribe tu contraseña para confirmar',
+        strip=False,
+        widget=forms.PasswordInput(attrs={'autocomplete': 'current-password'}),
+    )
+
+    def __init__(self, *args, usuario, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.usuario = usuario
+
+    def clean_password(self):
+        password = self.cleaned_data['password']
+        if not self.usuario.check_password(password):
+            raise forms.ValidationError('La contraseña no es correcta.')
+        return password
