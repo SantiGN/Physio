@@ -7,9 +7,12 @@ Uso:
 Solo funciona con DEBUG=True: crea cuentas con una contraseña conocida.
 """
 
+from datetime import date
+
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from usuarios.models import PerfilEspecialista, Usuario
@@ -39,6 +42,48 @@ ESPECIALISTAS = [
      '55 5678 9012', PENDIENTE),
 ]
 
+# Datos del perfil público (RF-06), por usuario. Todo inventado.
+DETALLES_PERFIL = {
+    'ejemplo_laura': {
+        'precio_min': 600, 'precio_max': 900,
+        'fecha_nacimiento': date(1988, 4, 12),
+        'credenciales': 'Licenciada en Fisioterapia (UNAM). '
+                        'Certificación en vendaje neuromuscular.',
+        'trayectoria': '10 años atendiendo a corredores y futbolistas amateur. '
+                       'Fisioterapeuta de un club deportivo en Coyoacán.',
+    },
+    'ejemplo_carlos': {
+        'precio_min': 700, 'precio_max': 1100,
+        'fecha_nacimiento': date(1982, 9, 3),
+        'credenciales': 'Licenciado en Terapia Física. '
+                        'Maestría en Neurorrehabilitación.',
+        'trayectoria': '15 años en rehabilitación tras infarto cerebral y lesión medular. '
+                       'Trabajó en un hospital público de la CDMX.',
+    },
+    'ejemplo_sofia': {
+        'precio_min': 500, 'precio_max': 800,
+        'fecha_nacimiento': date(1991, 1, 27),
+        'credenciales': 'Licenciada en Fisioterapia (UdeG). '
+                        'Diplomado en Gerontología.',
+        'trayectoria': '8 años trabajando con adultos mayores: equilibrio, '
+                       'prevención de caídas y artrosis. Atiende también a domicilio.',
+    },
+    'ejemplo_diego': {
+        'precio_min': 550, 'precio_max': 850,
+        'fecha_nacimiento': date(1993, 6, 18),
+        'credenciales': 'Licenciado en Terapia Física (UANL). '
+                        'Certificación en estimulación temprana.',
+        'trayectoria': '6 años con niñas y niños con retraso motor y parálisis cerebral.',
+    },
+    'ejemplo_marta': {
+        'precio_min': 650, 'precio_max': 950,
+        'fecha_nacimiento': date(1986, 11, 5),
+        'credenciales': 'Licenciada en Fisioterapia. '
+                        'Especialidad en Fisioterapia Cardiorrespiratoria.',
+        'trayectoria': '12 años en rehabilitación pulmonar, asma y recuperación post-COVID.',
+    },
+}
+
 # usuario, nombre, apellidos
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
@@ -67,6 +112,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f'Se borraron {total} cuentas de ejemplo.'))
             return
 
+        perfiles = {}  # usuario -> perfil, para imprimir la dirección de cada uno
         with transaction.atomic():  # todo o nada
             for usuario, nombre, apellidos in PACIENTES:
                 self._cuenta(usuario, nombre, apellidos, Usuario.Rol.PACIENTE)
@@ -75,7 +121,7 @@ class Command(BaseCommand):
                  direccion, telefono, verificacion) in ESPECIALISTAS:
                 cuenta = self._cuenta(usuario, nombre, apellidos, Usuario.Rol.DOCTOR,
                                       telefono=telefono)
-                PerfilEspecialista.objects.update_or_create(
+                perfiles[usuario], _ = PerfilEspecialista.objects.update_or_create(
                     usuario=cuenta,
                     defaults={
                         'especialidad': especialidad,
@@ -83,6 +129,7 @@ class Command(BaseCommand):
                         'estado': estado,
                         'direccion': direccion,
                         'estado_verificacion': verificacion,
+                        **DETALLES_PERFIL[usuario],
                     },
                 )
 
@@ -90,7 +137,11 @@ class Command(BaseCommand):
             f'Listo: {len(ESPECIALISTAS)} especialistas y {len(PACIENTES)} pacientes de ejemplo.'))
         self.stdout.write(f'Contraseña de todas las cuentas: {CONTRASENA_EJEMPLO}')
         for especialista in ESPECIALISTAS:
-            self.stdout.write(f'  {especialista[0]}  (especialista, {especialista[-1]})')
+            usuario, verificacion = especialista[0], especialista[-1]
+            linea = f'  {usuario}  (especialista, {verificacion})'
+            if verificacion == VERIFICADO:
+                linea += f'  perfil: {reverse("perfil_especialista", args=[perfiles[usuario].pk])}'
+            self.stdout.write(linea)
         for paciente in PACIENTES:
             self.stdout.write(f'  {paciente[0]}  (paciente)')
 

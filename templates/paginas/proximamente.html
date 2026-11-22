@@ -9,8 +9,9 @@
   </div>
 {% endblock %}
 
-{# "regresar" viene de urls.py: a qué pantalla vuelve cada página #}
-{% block regresar %}{% include 'includes/regresar.html' with destino=regresar %}{% endblock %}
+{# "regresar" viene de urls.py: a qué pantalla vuelve cada página.
+   "regresar_url" (opcional) es el perfil del que se llegó, armado en la vista. #}
+{% block regresar %}{% include 'includes/regresar.html' with destino=regresar url=regresar_url %}{% endblock %}
 
 {# En la propia página de Ayuda no tiene sentido el enlace "Ayuda" #}
 {% block ayuda %}{% if request.resolver_match.url_name != 'ayuda' %}{{ block.super }}{% endif %}{% endblock %}

@@ -1,5 +1,10 @@
+from urllib.parse import quote
+
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils import timezone
 
 
 class Usuario(AbstractUser):
@@ -45,9 +50,51 @@ class PerfilEspecialista(models.Model):
         choices=Verificacion.choices, default=Verificacion.PENDIENTE,
     )
 
+    # Datos del perfil público (RF-06). Todos opcionales.
+    precio_min = models.PositiveIntegerField(
+        'precio mínimo (MXN)', null=True, blank=True, validators=[MinValueValidator(1)])
+    precio_max = models.PositiveIntegerField(
+        'precio máximo (MXN)', null=True, blank=True, validators=[MinValueValidator(1)])
+    fecha_nacimiento = models.DateField('fecha de nacimiento', null=True, blank=True)
+    credenciales = models.TextField('credenciales', blank=True)
+    trayectoria = models.TextField('trayectoria', blank=True)
+
     class Meta:
         verbose_name = 'perfil de especialista'
         verbose_name_plural = 'perfiles de especialistas'
 
     def __str__(self):
         return f'{self.usuario.get_full_name() or self.usuario.username} ({self.especialidad})'
+
+    def clean(self):
+        """Reglas que revisa Django antes de guardar desde un formulario o el admin."""
+        super().clean()
+        errores = {}
+        if (self.precio_min is not None and self.precio_max is not None
+                and self.precio_min > self.precio_max):
+            errores['precio_min'] = 'El precio mínimo no puede ser mayor que el máximo.'
+        if self.fecha_nacimiento and self.fecha_nacimiento > timezone.localdate():
+            errores['fecha_nacimiento'] = 'La fecha de nacimiento no puede ser futura.'
+        if errores:
+            raise ValidationError(errores)
+
+    @property
+    def edad(self):
+        """Años cumplidos según la fecha de nacimiento (None si no hay fecha)."""
+        if not self.fecha_nacimiento:
+            return None
+        hoy = timezone.localdate()
+        nacimiento = self.fecha_nacimiento
+        # Resta 1 si este año todavía no llega su cumpleaños
+        ya_cumplio = (hoy.month, hoy.day) >= (nacimiento.month, nacimiento.day)
+        return hoy.year - nacimiento.year - (0 if ya_cumplio else 1)
+
+    @property
+    def enlace_maps(self):
+        """Búsqueda de Google Maps con la dirección del consultorio.
+
+        quote() codifica espacios, comas, # y acentos para que la URL sea válida
+        y nadie pueda "inyectar" otros parámetros con su dirección.
+        """
+        lugar = ', '.join(p for p in (self.direccion, self.ciudad, self.estado) if p)
+        return 'https://www.google.com/maps/search/?api=1&query=' + quote(lugar, safe='')

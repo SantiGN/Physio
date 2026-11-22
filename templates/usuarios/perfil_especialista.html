@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Perfil público del especialista (RF-06). Lo puede ver cualquiera, con o sin sesión.
+  NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
+{% endcomment %}
+
+{% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
+
+{% block contenido %}
+  {% with usuario=perfil.usuario %}
+
+  {# --- Cabecera: iniciales, nombre, especialidad e insignia --- #}
+  <section class="perfil-cabecera">
+    <div class="perfil-iniciales" aria-hidden="true">
+      {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
+    </div>
+    <h1 class="perfil-nombre">{{ usuario.get_full_name }}</h1>
+    <p class="perfil-especialidad">{{ perfil.especialidad }}</p>
+    <span class="insignia">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+           stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+           aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
+      Verificado
+    </span>
+  </section>
+
+  {# --- Botones: sin sesión pasan por Entrar y después llegan a la página (con ?perfil=) --- #}
+  <div class="acciones perfil-acciones">
+    {% if user.is_authenticated %}
+      <a class="boton boton-principal" href="{{ url_chat }}">¡Escríbeme!</a>
+      <a class="boton boton-secundario" href="{{ url_cita }}">Solicitar cita</a>
+    {% else %}
+      {# urlencode convierte "?" y "=" en %3F y %3D, así ?perfil= viaja dentro de next #}
+      <a class="boton boton-principal" href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">¡Escríbeme!</a>
+      <a class="boton boton-secundario" href="{% url 'entrar' %}?next={{ url_cita|urlencode }}">Solicitar cita</a>
+    {% endif %}
+  </div>
+
+  {# --- Datos generales --- #}
+  <section class="perfil-tarjeta">
+    {% if perfil.precio_min or perfil.precio_max %}
+      {# En una sola línea para que el texto quede sin espacios de más #}
+      <p class="perfil-precio">Precio aproximado: {% if perfil.precio_min and perfil.precio_max %}${{ perfil.precio_min|floatformat:"0g" }} – ${{ perfil.precio_max|floatformat:"0g" }}{% elif perfil.precio_min %}desde ${{ perfil.precio_min|floatformat:"0g" }}{% else %}hasta ${{ perfil.precio_max|floatformat:"0g" }}{% endif %} por sesión</p>
+    {% endif %}
+
+    <dl class="perfil-datos">
+      {% if perfil.edad is not None %}
+        <div><dt>Edad</dt><dd>{{ perfil.edad }} años</dd></div>
+      {% endif %}
+
+      <div><dt>Ubicación</dt><dd>{{ perfil.ciudad }}, {{ perfil.estado }}</dd></div>
+
+      <div><dt>Consultorio</dt>
+        <dd>
+          {{ perfil.direccion }}<br>
+          <a class="enlace-maps" href="{{ perfil.enlace_maps }}" target="_blank" rel="noopener noreferrer">
+            Ver en Maps <span class="solo-lector">(se abre en otra pestaña)</span>
+          </a>
+        </dd>
+      </div>
+
+      {% if usuario.mostrar_telefono and usuario.telefono %}
+        <div><dt>Teléfono</dt><dd><a href="tel:{{ usuario.telefono|cut:' ' }}">{{ usuario.telefono }}</a></dd></div>
+      {% endif %}
+    </dl>
+  </section>
+
+  {% if perfil.credenciales %}
+    <section class="perfil-tarjeta">
+      <h2 class="perfil-titulo">Credenciales</h2>
+      {# linebreaksbr respeta los saltos de línea y escapa el texto (seguro) #}
+      <p>{{ perfil.credenciales|linebreaksbr }}</p>
+    </section>
+  {% endif %}
+
+  {% if perfil.trayectoria %}
+    <section class="perfil-tarjeta">
+      <h2 class="perfil-titulo">Trayectoria</h2>
+      <p>{{ perfil.trayectoria|linebreaksbr }}</p>
+    </section>
+  {% endif %}
+
+  <section class="perfil-tarjeta">
+    <h2 class="perfil-titulo">Reseñas</h2>
+    <p class="perfil-vacio">Aún no hay reseñas.</p>
+  </section>
+
+  {% endwith %}
+{% endblock %}

@@ -35,11 +35,25 @@
       {% include 'includes/campo.html' with campo=perfil_form.ciudad %}
       {% include 'includes/campo.html' with campo=perfil_form.estado %}
       {% include 'includes/campo.html' with campo=perfil_form.direccion %}
+      {% include 'includes/campo.html' with campo=perfil_form.precio_min %}
+      {% include 'includes/campo.html' with campo=perfil_form.precio_max %}
+      {% include 'includes/campo.html' with campo=perfil_form.fecha_nacimiento %}
+      {% include 'includes/campo.html' with campo=perfil_form.credenciales %}
+      {% include 'includes/campo.html' with campo=perfil_form.trayectoria %}
       <p class="nota">Si cambias tu nombre, tu cuenta vuelve a revisión, porque debe coincidir con tu cédula.</p>
     {% endif %}
 
     <button type="submit" class="boton boton-principal">Guardar cambios</button>
   </form>
+
+  {% if perfil_form %}
+    <h2 class="subtitulo">Perfil público</h2>
+    {% if perfil_form.instance.estado_verificacion == 'verificado' %}
+      <a class="boton boton-secundario" href="{% url 'perfil_especialista' perfil_form.instance.pk %}">Ver mi perfil público</a>
+    {% else %}
+      <p class="nota">Tu perfil será público cuando se verifique tu cuenta.</p>
+    {% endif %}
+  {% endif %}
 
   <h2 class="subtitulo">Seguridad</h2>
   <div class="acciones">
