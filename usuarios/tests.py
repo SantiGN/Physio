@@ -761,3 +761,47 @@ class MiCuentaTests(TestCase):
     def test_barra_enlaza_a_mi_cuenta(self):
         self.client.force_login(self.paciente)
         self.assertContains(self.client.get(reverse('inicio')), f'href="{self.url}"')
+    
+
+class DatosEjemploTests(TestCase):
+    """El comando datos_ejemplo crea cuentas de prueba solo en desarrollo."""
+
+    def correr(self, *argumentos):
+        from io import StringIO
+        from django.core.management import call_command
+        call_command('datos_ejemplo', *argumentos, stdout=StringIO())
+
+    @override_settings(DEBUG=True)
+    def test_crea_especialistas_y_pacientes(self):
+        self.correr()
+        perfiles = PerfilEspecialista.objects.filter(usuario__username__startswith='ejemplo_')
+        self.assertEqual(perfiles.count(), 5)
+        self.assertEqual(perfiles.filter(
+            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO).count(), 4)
+        self.assertEqual(Usuario.objects.filter(
+            username__startswith='ejemplo_', rol=Usuario.Rol.PACIENTE).count(), 2)
+        laura = Usuario.objects.get(username='ejemplo_laura')
+        self.assertTrue(laura.check_password('Physio-Ejemplo-2026'))
+        self.assertFalse(laura.is_staff)
+
+    @override_settings(DEBUG=True)
+    def test_correrlo_dos_veces_no_duplica(self):
+        self.correr()
+        self.correr()
+        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 7)
+
+    @override_settings(DEBUG=True)
+    def test_borrar_solo_quita_las_cuentas_de_ejemplo(self):
+        Usuario.objects.create_user('real', 'real@example.com', CONTRASENA)
+        self.correr()
+        self.correr('--borrar')
+        self.assertFalse(Usuario.objects.filter(username__startswith='ejemplo_').exists())
+        self.assertFalse(PerfilEspecialista.objects.exists())
+        self.assertTrue(Usuario.objects.filter(username='real').exists())
+
+    @override_settings(DEBUG=False)
+    def test_no_funciona_en_produccion(self):
+        from django.core.management import CommandError
+        with self.assertRaises(CommandError):
+            self.correr()
+        self.assertFalse(Usuario.objects.exists())    
