@@ -246,12 +246,34 @@ class PerfilEspecialistaForm(forms.ModelForm):
 
     class Meta:
         model = PerfilEspecialista
-        fields = ['especialidad', 'ciudad', 'estado', 'direccion']
+        fields = [
+            'especialidad', 'ciudad', 'estado', 'direccion',
+            'precio_min', 'precio_max', 'fecha_nacimiento', 'credenciales', 'trayectoria',
+        ]
         labels = {
             'especialidad': 'Especialidad',
             'ciudad': 'Ciudad',
             'estado': 'Estado',
-            'direccion': 'Dirección',
+            'direccion': 'Dirección del consultorio',
+            'precio_min': 'Precio mínimo por sesión (pesos)',
+            'precio_max': 'Precio máximo por sesión (pesos)',
+            'fecha_nacimiento': 'Fecha de nacimiento',
+            'credenciales': 'Credenciales',
+            'trayectoria': 'Trayectoria',
+        }
+        help_texts = {
+            'precio_min': 'Opcional. Solo números, sin signo de pesos.',
+            'credenciales': 'Opcional. Por ejemplo: licenciatura, cédula, certificaciones.',
+            'trayectoria': 'Opcional. Tu experiencia en pocas líneas.',
+        }
+        widgets = {
+            # type="date" muestra el selector de fecha del navegador.
+            # El formato %Y-%m-%d es el que ese selector necesita para mostrar el valor guardado.
+            'fecha_nacimiento': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'precio_min': forms.NumberInput(attrs={'min': 1, 'inputmode': 'numeric'}),
+            'precio_max': forms.NumberInput(attrs={'min': 1, 'inputmode': 'numeric'}),
+            'credenciales': forms.Textarea(attrs={'rows': 3}),
+            'trayectoria': forms.Textarea(attrs={'rows': 4}),
         }
 
 

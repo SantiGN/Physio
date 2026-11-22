@@ -7,9 +7,9 @@ from django.contrib.auth.views import LoginView, PasswordChangeView, PasswordRes
 from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpResponseServerError
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, FormView, TemplateView
 
 from .forms import (
@@ -166,6 +166,62 @@ class MiCuentaView(LoginRequiredMixin, TemplateView):
                 perfil.save()
         messages.success(request, 'Tus cambios se guardaron.')
         return redirect('mi_cuenta')
+
+
+# ===== Perfil público del especialista (RF-06) =====
+
+def perfiles_publicos():
+    """Perfiles que se pueden ver en público: verificados, cuenta activa y rol doctor."""
+    return PerfilEspecialista.objects.select_related('usuario').filter(
+        estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
+        usuario__is_active=True,
+        usuario__rol=Usuario.Rol.DOCTOR,
+    )
+
+
+def perfil_especialista(request, pk):
+    """Perfil que cualquiera puede ver, aunque no tenga sesión.
+
+    Solo se muestran especialistas verificados y con la cuenta activa.
+    Si el perfil está pendiente, rechazado o no existe, respondemos 404
+    (igual en los tres casos, así no se revela cuáles existen).
+    """
+    perfil = get_object_or_404(perfiles_publicos(), pk=pk)
+    # Los botones llevan el número del perfil, para que "Regresar" vuelva aquí
+    return render(request, 'usuarios/perfil_especialista.html', {
+        'perfil': perfil,
+        'url_chat': f"{reverse('chat')}?perfil={perfil.pk}",
+        'url_cita': f"{reverse('solicitar_cita')}?perfil={perfil.pk}",
+    })
+
+
+class ProximamentePerfilView(LoginRequiredMixin, TemplateView):
+    """Página "Próximamente" del chat y de solicitar cita.
+
+    Recibe ?perfil=<número>. Si es un perfil público, "Regresar" vuelve a él;
+    si no (texto, número inexistente, perfil pendiente...), vuelve al inicio.
+    Solo usamos el NÚMERO y armamos la dirección con reverse(): nunca
+    redirigimos a una URL que escribió el usuario.
+    Pide sesión: sin ella, Django manda a Entrar y luego regresa aquí con ?perfil=.
+    """
+
+    template_name = 'paginas/proximamente.html'
+    titulo = ''
+
+    def url_perfil(self):
+        valor = self.request.GET.get('perfil', '')
+        # isascii() evita dígitos raros como "²"; el largo evita números gigantes
+        if not (valor.isascii() and valor.isdigit() and len(valor) <= 9):
+            return None
+        pk = int(valor)
+        if not perfiles_publicos().filter(pk=pk).exists():
+            return None
+        return reverse('perfil_especialista', args=[pk])
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        contexto.update(titulo=self.titulo, regresar='inicio', regresar_url=self.url_perfil())
+        return contexto
 
 
 class CambiarContrasenaView(PasswordChangeView):

@@ -61,7 +61,15 @@ urlpatterns = [
     path('mi-cuenta/', views.MiCuentaView.as_view(), name='mi_cuenta'),
     path('mi-cuenta/contrasena/', views.CambiarContrasenaView.as_view(), name='cambiar_contrasena'),
     path('mi-cuenta/eliminar/', views.EliminarCuentaView.as_view(), name='eliminar_cuenta'),
-    
+
+    # Perfil público del especialista (RF-06): no pide sesión
+    path('especialistas/<int:pk>/', views.perfil_especialista, name='perfil_especialista'),
+    # Botones del perfil: el chat y las citas todavía no existen.
+    # "Regresar" vuelve al perfil indicado en ?perfil=<número>.
+    path('chat/', views.ProximamentePerfilView.as_view(titulo='Chat'), name='chat'),
+    path('citas/solicitar/', views.ProximamentePerfilView.as_view(titulo='Solicitar cita'),
+         name='solicitar_cita'),
+
     # Legales
     path('terminos/', legal('terminos', 'Términos y condiciones',
                             textos_legales.CLAUSULAS_TERMINOS), name='terminos'),

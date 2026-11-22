@@ -2,8 +2,10 @@
   Botón "← Regresar". Siempre lleva a una pantalla concreta (no al historial).
   Uso: {% include 'includes/regresar.html' with destino='inicio' %}
   "destino" es el nombre de una ruta de urls.py.
+  Opcional: "url" es una dirección ya armada en la vista con reverse()
+  (nunca una que escribió el usuario). Si viene, se usa en lugar de "destino".
 {% endcomment %}
-<a class="boton-regresar" href="{% url destino %}">
+<a class="boton-regresar" href="{% if url %}{{ url }}{% else %}{% url destino %}{% endif %}">
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
        aria-hidden="true" focusable="false">

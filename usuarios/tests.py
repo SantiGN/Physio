@@ -1,4 +1,6 @@
 import re
+from datetime import date
+from unittest import mock
 
 from django.core import mail
 
@@ -761,7 +763,255 @@ class MiCuentaTests(TestCase):
     def test_barra_enlaza_a_mi_cuenta(self):
         self.client.force_login(self.paciente)
         self.assertContains(self.client.get(reverse('inicio')), f'href="{self.url}"')
-    
+
+    # --- Campos del perfil público (RF-06) ---
+
+    def test_especialista_guarda_datos_del_perfil_publico(self):
+        self.client.force_login(self.doctor)
+        respuesta = self.client.post(self.url, self.datos_doctor(
+            precio_min='500', precio_max='800', fecha_nacimiento='1990-05-10',
+            credenciales='Licenciatura', trayectoria='5 años'))
+        self.assertRedirects(respuesta, self.url)
+        self.perfil.refresh_from_db()
+        self.assertEqual((self.perfil.precio_min, self.perfil.precio_max), (500, 800))
+        self.assertEqual(self.perfil.fecha_nacimiento, date(1990, 5, 10))
+        self.assertEqual(self.perfil.trayectoria, '5 años')
+
+    def test_rechaza_precio_minimo_mayor_que_maximo(self):
+        self.client.force_login(self.doctor)
+        respuesta = self.client.post(
+            self.url, self.datos_doctor(precio_min='900', precio_max='500'))
+        self.assertEqual(respuesta.status_code, 200)  # no redirige: hay error
+        self.assertFormError(respuesta.context['perfil_form'], 'precio_min',
+                             'El precio mínimo no puede ser mayor que el máximo.')
+        self.perfil.refresh_from_db()
+        self.assertIsNone(self.perfil.precio_min)
+
+    def test_fecha_con_selector_y_textos_largos(self):
+        self.client.force_login(self.doctor)
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'type="date"')
+        self.assertContains(respuesta, '<textarea name="credenciales"')
+        self.assertContains(respuesta, '<textarea name="trayectoria"')
+
+    def test_verificado_ve_boton_de_perfil_publico(self):
+        self.client.force_login(self.doctor)
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Ver mi perfil público')
+        self.assertContains(
+            respuesta, reverse('perfil_especialista', args=[self.perfil.pk]))
+
+    def test_pendiente_ve_aviso_en_lugar_del_boton(self):
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(self.doctor)
+        respuesta = self.client.get(self.url)
+        self.assertNotContains(respuesta, 'Ver mi perfil público')
+        self.assertContains(respuesta, 'Tu perfil será público cuando se verifique tu cuenta.')
+
+    def test_paciente_no_ve_seccion_de_perfil_publico(self):
+        self.client.force_login(self.paciente)
+        self.assertNotContains(self.client.get(self.url), 'Perfil público')
+
+
+class PerfilPublicoTests(TestCase):
+    """RF-06: perfil público del especialista. Se ve sin sesión, solo si está verificado."""
+
+    def setUp(self):
+        self.doctor = Usuario.objects.create_user(
+            'luis_fisio', 'luis.privado@example.com', CONTRASENA,
+            first_name='Luis', last_name='Pérez', rol=Usuario.Rol.DOCTOR,
+            telefono='33 1234 5678', mostrar_telefono=False)
+        self.perfil = PerfilEspecialista.objects.create(
+            usuario=self.doctor, especialidad='Fisioterapia deportiva',
+            ciudad='Guadalajara', estado='Jalisco', direccion='Av. Vallarta 789',
+            precio_min=600, precio_max=900, fecha_nacimiento=date(1990, 5, 10),
+            credenciales='Licenciado en Fisioterapia', trayectoria='Diez años con atletas',
+            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
+        self.url = reverse('perfil_especialista', args=[self.perfil.pk])
+
+    def cambiar_estado(self, estado):
+        PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(estado_verificacion=estado)
+
+    def test_ruta(self):
+        self.assertEqual(self.url, f'/especialistas/{self.perfil.pk}/')
+
+    def test_verificado_se_ve_sin_sesion(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'usuarios/perfil_especialista.html')
+        for texto in ('LP', 'Luis Pérez', 'Fisioterapia deportiva', 'Verificado',
+                      'Guadalajara, Jalisco', 'Av. Vallarta 789', 'Ver en Maps',
+                      'Licenciado en Fisioterapia', 'Diez años con atletas',
+                      'Reseñas', 'Aún no hay reseñas'):
+            self.assertContains(respuesta, texto)
+        self.assertContains(respuesta, 'Precio aproximado: $600 – $900 por sesión')
+
+    def test_pendiente_da_404(self):
+        self.cambiar_estado(PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_rechazado_da_404(self):
+        self.cambiar_estado(PerfilEspecialista.Verificacion.RECHAZADO)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_inexistente_da_404(self):
+        url = reverse('perfil_especialista', args=[self.perfil.pk + 999])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_cuenta_desactivada_da_404(self):
+        Usuario.objects.filter(pk=self.doctor.pk).update(is_active=False)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_otro_usuario_con_sesion_tambien_recibe_404_si_no_esta_verificado(self):
+        self.cambiar_estado(PerfilEspecialista.Verificacion.PENDIENTE)
+        otro = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(otro)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_no_muestra_correo_ni_usuario(self):
+        html = self.client.get(self.url).content.decode()
+        self.assertNotIn('luis.privado@example.com', html)
+        self.assertNotIn('luis_fisio', html)
+
+    def test_telefono_oculto_si_no_quiere_mostrarlo(self):
+        self.assertNotContains(self.client.get(self.url), '33 1234 5678')
+
+    def test_telefono_visible_con_mostrar_telefono(self):
+        Usuario.objects.filter(pk=self.doctor.pk).update(mostrar_telefono=True)
+        self.assertContains(self.client.get(self.url), '33 1234 5678')
+
+    def test_enlace_a_maps(self):
+        respuesta = self.client.get(self.url)
+        self.assertIn('Guadalajara', self.perfil.enlace_maps)
+        self.assertTrue(self.perfil.enlace_maps.startswith(
+            'https://www.google.com/maps/search/?api=1&query='))
+        # Los espacios y comas van codificados en la URL
+        self.assertIn('Av.%20Vallarta%20789%2C%20Guadalajara%2C%20Jalisco',
+                      self.perfil.enlace_maps)
+        self.assertContains(respuesta, 'target="_blank" rel="noopener')
+
+    def test_botones_sin_sesion_llevan_a_entrar_con_next(self):
+        respuesta = self.client.get(self.url)
+        pk = self.perfil.pk
+        entrar = reverse('entrar')
+        # next lleva la página Próximamente con ?perfil= codificado (%3F = "?", %3D = "=")
+        self.assertContains(respuesta, f'href="{entrar}?next=/chat/%3Fperfil%3D{pk}"')
+        self.assertContains(respuesta, f'href="{entrar}?next=/citas/solicitar/%3Fperfil%3D{pk}"')
+        self.assertContains(respuesta, '¡Escríbeme!')
+        self.assertContains(respuesta, 'Solicitar cita')
+
+    def test_botones_con_sesion_llevan_a_proximamente(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, f'href="/chat/?perfil={self.perfil.pk}"')
+        self.assertContains(respuesta, f'href="/citas/solicitar/?perfil={self.perfil.pk}"')
+        self.assertContains(self.client.get(reverse('chat')), 'Próximamente')
+        self.assertContains(self.client.get(reverse('solicitar_cita')), 'Próximamente')
+
+    def test_sin_datos_opcionales_no_muestra_edad_ni_precio(self):
+        PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(
+            precio_min=None, precio_max=None, fecha_nacimiento=None)
+        respuesta = self.client.get(self.url)
+        self.assertNotContains(respuesta, 'Precio aproximado')
+        self.assertNotContains(respuesta, 'Edad')
+
+    def test_no_permite_html_del_especialista(self):
+        PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(
+            trayectoria='<script>alert(1)</script>')
+        respuesta = self.client.get(self.url)
+        self.assertNotContains(respuesta, '<script>alert(1)</script>')
+        self.assertContains(respuesta, '&lt;script&gt;')
+
+
+class ProximamenteRegresarAlPerfilTests(TestCase):
+    """"Regresar" en Chat y Solicitar cita vuelve al perfil de ?perfil=<número>."""
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        doctor = Usuario.objects.create_user(
+            'luis', 'luis@example.com', CONTRASENA, first_name='Luis', last_name='Pérez',
+            rol=Usuario.Rol.DOCTOR)
+        self.perfil = PerfilEspecialista.objects.create(
+            usuario=doctor, especialidad='Deportiva', ciudad='Guadalajara',
+            estado='Jalisco', direccion='Av. 1',
+            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
+        self.url_perfil = reverse('perfil_especialista', args=[self.perfil.pk])
+
+    def regresar(self, ruta, perfil):
+        """Devuelve a dónde apunta el botón Regresar de la página."""
+        self.client.force_login(self.paciente)
+        respuesta = self.client.get(reverse(ruta), {'perfil': perfil})
+        self.assertEqual(respuesta.status_code, 200)
+        return re.search(r'class="boton-regresar" href="([^"]*)"',
+                         respuesta.content.decode()).group(1)
+
+    def test_regresar_apunta_al_perfil(self):
+        for ruta in ('chat', 'solicitar_cita'):
+            self.assertEqual(self.regresar(ruta, self.perfil.pk), self.url_perfil)
+
+    def test_numero_inexistente_regresa_al_inicio(self):
+        self.assertEqual(self.regresar('chat', self.perfil.pk + 999), reverse('inicio'))
+
+    def test_perfil_pendiente_regresa_al_inicio(self):
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertEqual(self.regresar('chat', self.perfil.pk), reverse('inicio'))
+
+    def test_texto_o_url_regresa_al_inicio(self):
+        for valor in ('hola', 'https://malo.example.com', '//malo.example.com',
+                      '-1', '1.5', '²', '9' * 30, ''):
+            with self.subTest(valor=valor):
+                self.assertEqual(self.regresar('solicitar_cita', valor), reverse('inicio'))
+
+    def test_sin_parametro_regresa_al_inicio(self):
+        self.client.force_login(self.paciente)
+        html = self.client.get(reverse('chat')).content.decode()
+        self.assertIn(f'class="boton-regresar" href="{reverse("inicio")}"', html)
+
+    def test_sin_sesion_entrar_conserva_perfil_y_regresa_al_perfil(self):
+        siguiente = f"{reverse('chat')}?perfil={self.perfil.pk}"
+        # 1. Sin sesión, la página manda a Entrar conservando ?perfil= en next
+        respuesta = self.client.get(siguiente)
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next=/chat/%3Fperfil%3D{self.perfil.pk}",
+                             fetch_redirect_response=False)
+        # 2. Al entrar, Django lleva a next: la página Próximamente con ?perfil=
+        respuesta = self.client.post(
+            f"{reverse('entrar')}?next=/chat/%3Fperfil%3D{self.perfil.pk}",
+            {'username': 'ana', 'password': CONTRASENA, 'next': siguiente})
+        self.assertRedirects(respuesta, siguiente, fetch_redirect_response=False)
+        # 3. Y ahí Regresar apunta al perfil
+        html = self.client.get(siguiente).content.decode()
+        self.assertIn(f'class="boton-regresar" href="{self.url_perfil}"', html)
+
+
+class PerfilEspecialistaModeloTests(TestCase):
+    """Propiedades y validaciones del modelo (edad, Maps, precios)."""
+
+    def perfil(self, **datos):
+        return PerfilEspecialista(especialidad='X', ciudad='Monterrey',
+                                  estado='Nuevo León', direccion='Centro', **datos)
+
+    @mock.patch('usuarios.models.timezone.localdate', return_value=date(2026, 11, 22))
+    def test_edad(self, _hoy):
+        self.assertEqual(self.perfil(fecha_nacimiento=date(1990, 11, 22)).edad, 36)  # cumple hoy
+        self.assertEqual(self.perfil(fecha_nacimiento=date(1990, 11, 23)).edad, 35)  # mañana
+        self.assertEqual(self.perfil(fecha_nacimiento=date(1990, 1, 1)).edad, 36)
+        self.assertIsNone(self.perfil().edad)
+
+    def test_enlace_maps_codifica_acentos(self):
+        enlace = self.perfil().enlace_maps
+        self.assertIn('Monterrey', enlace)
+        self.assertIn('Nuevo%20Le%C3%B3n', enlace)
+
+    def test_precio_minimo_mayor_que_maximo_no_es_valido(self):
+        from django.core.exceptions import ValidationError
+        with self.assertRaises(ValidationError) as error:
+            self.perfil(precio_min=900, precio_max=500).clean()
+        self.assertIn('precio_min', error.exception.message_dict)
+        self.perfil(precio_min=500, precio_max=500).clean()  # iguales sí se permite
+
 
 class DatosEjemploTests(TestCase):
     """El comando datos_ejemplo crea cuentas de prueba solo en desarrollo."""
@@ -783,6 +1033,12 @@ class DatosEjemploTests(TestCase):
         laura = Usuario.objects.get(username='ejemplo_laura')
         self.assertTrue(laura.check_password('Physio-Ejemplo-2026'))
         self.assertFalse(laura.is_staff)
+        # Los 5 especialistas traen los datos del perfil público, y son válidos
+        for perfil in perfiles:
+            self.assertTrue(perfil.precio_min and perfil.precio_max)
+            self.assertTrue(perfil.fecha_nacimiento)
+            self.assertTrue(perfil.credenciales and perfil.trayectoria)
+            perfil.clean()
 
     @override_settings(DEBUG=True)
     def test_correrlo_dos_veces_no_duplica(self):
