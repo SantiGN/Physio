@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from axes.helpers import get_client_ip_address
 from django.conf import settings
 from django.contrib import messages
@@ -5,13 +7,16 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, PasswordChangeView, PasswordResetView
 from django.core.cache import cache
+from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponseServerError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
 from django.views.generic import CreateView, FormView, TemplateView
 
+from .especialidades import ESPECIALIDADES
 from .forms import (
     CambiarContrasenaForm,
     EliminarCuentaForm,
@@ -28,17 +33,19 @@ from .models import PerfilEspecialista, Usuario
 class RegistroPacienteView(CreateView):
     form_class = RegistroPacienteForm
     template_name = 'usuarios/registro_paciente.html'
+    destino = 'inicio'  # el paciente llega al buscador de especialistas
 
     def form_valid(self, form):
         usuario = form.save()
         # Con varios backends (axes + Django) hay que decir cuál se usó
         login(self.request, usuario, backend='django.contrib.auth.backends.ModelBackend')  # inicia sesión de inmediato
-        return redirect('inicio')
+        return redirect(self.destino)
 
 
 class RegistroEspecialistaView(RegistroPacienteView):
     form_class = RegistroEspecialistaForm
     template_name = 'usuarios/registro_especialista.html'
+    destino = 'mi_cuenta'  # ahí ve el aviso "pendiente de verificación"
 
 
 # Pantallas desde las que se puede llegar a Términos/Privacidad.
@@ -192,6 +199,174 @@ def perfil_especialista(request, pk):
         'perfil': perfil,
         'url_chat': f"{reverse('chat')}?perfil={perfil.pk}",
         'url_cita': f"{reverse('solicitar_cita')}?perfil={perfil.pk}",
+        'regresar_url': url_regresar_a_busqueda(request.GET),
+    })
+
+
+# ===== Directorio y búsqueda de especialistas (RF-07) =====
+
+LARGO_MAX_BUSQUEDA = 100  # caracteres del campo "Nombre o especialidad"
+POR_PAGINA = 10
+
+
+def ciudades_con_especialistas():
+    """Ciudades de los perfiles públicos, sin repetir y en orden alfabético.
+
+    Usa perfiles_publicos(): así no aparecen ciudades de perfiles pendientes,
+    rechazados o de cuentas desactivadas.
+    """
+    return list(
+        perfiles_publicos().order_by('ciudad')
+        .values_list('ciudad', flat=True).distinct()
+    )
+
+
+def nombres_sugeridos():
+    """Nombres completos para las sugerencias del buscador, en orden alfabético.
+
+    Usa perfiles_publicos(): solo verificados con cuenta activa, los mismos del
+    directorio. Pedimos a la base SOLO nombre y apellidos (values_list), así
+    nunca llegan a la plantilla el usuario, el correo ni el teléfono.
+    dict.fromkeys() quita los nombres repetidos sin cambiar el orden.
+    """
+    filas = perfiles_publicos().order_by(
+        'usuario__first_name', 'usuario__last_name', 'pk',
+    ).values_list('usuario__first_name', 'usuario__last_name')
+    completos = (f'{nombre} {apellidos}'.strip() for nombre, apellidos in filas)
+    return list(dict.fromkeys(nombre for nombre in completos if nombre))
+
+
+def leer_filtros(datos, ciudades):
+    """Limpia los filtros que llegan en la dirección (?q=...&ciudad=...&pagina=...).
+
+    Nunca confiamos en lo que escribe el usuario:
+    - q: se recorta a 100 caracteres.
+    - ciudad: solo se acepta si está en la lista de ciudades; si no, "Todas" ('').
+    - pagina: solo un número corto; si no, ''.
+    """
+    q = ' '.join(datos.get('q', '').split())[:LARGO_MAX_BUSQUEDA]  # quita espacios de más
+
+    # Comparamos sin mayúsculas y devolvemos el nombre tal como está en la lista
+    por_minusculas = {c.casefold(): c for c in ciudades}
+    ciudad = por_minusculas.get(datos.get('ciudad', '').strip().casefold(), '')
+
+    pagina = datos.get('pagina', '')
+    if not (pagina.isascii() and pagina.isdigit() and len(pagina) <= 4):
+        pagina = ''
+    return {'q': q, 'ciudad': ciudad, 'pagina': pagina}
+
+
+def filtros_en_url(filtros):
+    """Convierte los filtros limpios en texto para la dirección: "q=luis&ciudad=Puebla".
+
+    urlencode codifica espacios, acentos, & y = para que nadie meta otros parámetros.
+    Solo incluye los filtros que tienen valor.
+    """
+    return urlencode({clave: valor for clave, valor in filtros.items() if valor})
+
+
+# Páginas con el buscador desde las que se puede abrir un perfil.
+# ?desde=<clave> -> nombre de la ruta. Es una lista cerrada: nadie puede
+# mandar al usuario a otra dirección.
+ORIGENES_BUSQUEDA = {'inicio': 'inicio', 'busqueda': 'buscar_especialistas'}
+
+
+def url_regresar_a_busqueda(datos):
+    """Dirección del botón Regresar del perfil.
+
+    Si se llegó desde el buscador (?desde=inicio o ?desde=busqueda), vuelve a esa
+    página con sus filtros; si no, devuelve None y la plantilla usa el inicio.
+    La dirección se ARMA aquí con reverse() y filtros ya limpios: nunca usamos
+    una URL escrita por el usuario.
+    """
+    ruta = ORIGENES_BUSQUEDA.get(datos.get('desde'))
+    if ruta is None:
+        return None
+    filtros = leer_filtros(datos, ciudades_con_especialistas())
+    texto = filtros_en_url(filtros)
+    return reverse(ruta) + (f'?{texto}' if texto else '')
+
+
+def ordenar_alfabeticamente(perfiles):
+    """Por nombre y apellido (el pk desempata para que la paginación no cambie)."""
+    return perfiles.order_by('usuario__first_name', 'usuario__last_name', 'pk')
+
+
+def ordenar_por_calificacion(perfiles):
+    """"El mejor de tu ciudad" (RF-07): primero el de mayor calificación.
+
+    PENDIENTE (RF-10): las reseñas todavía no existen, así que NO inventamos
+    calificaciones y por ahora ordenamos por nombre.
+    Cuando exista el modelo de reseñas, cambiar el cuerpo por algo como:
+
+        from django.db.models import Avg, F
+        return perfiles.annotate(
+            calificacion=Avg('usuario__resenas_recibidas__calificacion')
+        ).order_by(F('calificacion').desc(nulls_last=True),
+                   'usuario__first_name', 'usuario__last_name', 'pk')
+
+    y en la plantilla separar el primero ("El mejor de tu ciudad")
+    del resto ("Otras opciones").
+    """
+    return ordenar_alfabeticamente(perfiles)
+
+
+def buscar_especialistas(request):
+    """Directorio público de especialistas con filtros. No pide sesión.
+
+    Es la página de inicio (/) y también vive en /especialistas/: las dos rutas
+    usan esta misma vista y plantilla.
+
+    Solo usa el ORM (icontains / iexact): Django escapa los valores, sin SQL crudo.
+    La base usa la colación utf8mb4_unicode_ci, que no distingue mayúsculas
+    ni acentos: "perez" encuentra "Pérez".
+    """
+    ciudades = ciudades_con_especialistas()
+    filtros = leer_filtros(request.GET, ciudades)
+
+    perfiles = perfiles_publicos()
+    # Cada palabra debe aparecer en el nombre, el apellido o la especialidad.
+    # Así "luis deportiva" encuentra a Luis, especialista en fisioterapia deportiva.
+    for palabra in filtros['q'].split()[:10]:
+        perfiles = perfiles.filter(
+            Q(usuario__first_name__icontains=palabra)
+            | Q(usuario__last_name__icontains=palabra)
+            | Q(especialidad__icontains=palabra)
+        )
+
+    if filtros['ciudad']:
+        perfiles = ordenar_por_calificacion(perfiles.filter(ciudad__iexact=filtros['ciudad']))
+        titulo = f"Especialistas en {filtros['ciudad']}"
+    else:
+        perfiles = ordenar_alfabeticamente(perfiles)
+        titulo = 'Especialistas'
+
+    # get_page() acepta números inválidos o fuera de rango sin fallar
+    pagina = Paginator(perfiles, POR_PAGINA).get_page(filtros['pagina'] or 1)
+    # Filtros sin la página: se reusan en los enlaces de paginación
+    sin_pagina = {'q': filtros['q'], 'ciudad': filtros['ciudad']}
+    filtros_url = filtros_en_url(sin_pagina)
+    # Lo que se agrega a "Ver perfil" para que Regresar vuelva a ESTA página con todo
+    es_inicio = request.resolver_match.url_name == 'inicio'
+    desde = 'inicio' if es_inicio else 'busqueda'
+    pagina_actual = str(pagina.number) if pagina.number > 1 else ''
+    url_desde_busqueda = filtros_en_url(dict(desde=desde, **sin_pagina, pagina=pagina_actual))
+
+    return render(request, 'usuarios/buscar_especialistas.html', {
+        'q': filtros['q'],
+        'ciudad': filtros['ciudad'],
+        'ciudades': ciudades,
+        'titulo': titulo,
+        'pagina': pagina,
+        'filtros_url': filtros_url,
+        'url_desde_busqueda': url_desde_busqueda,
+        'hay_filtros': bool(filtros_url),
+        'largo_max': LARGO_MAX_BUSQUEDA,
+        'es_inicio': es_inicio,
+        # Sugerencias del campo de texto (js/sugerencias.js)
+        'especialidades': ESPECIALIDADES,
+        'nombres_sugeridos': nombres_sugeridos(),
+        'url_sin_filtros': request.path,  # esta misma página, sin ?q= ni ?ciudad=
     })
 
 

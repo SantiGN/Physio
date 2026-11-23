@@ -5,16 +5,23 @@ Uso:
     python manage.py datos_ejemplo --borrar  borra solo las cuentas de ejemplo
 
 Solo funciona con DEBUG=True: crea cuentas con una contraseña conocida.
+
+Crea 50 especialistas y 2 pacientes. Todos los datos están ESCRITOS AQUÍ (nada
+al azar), así cualquier persona del equipo obtiene exactamente lo mismo.
+Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
+import unicodedata
+from collections import Counter
 from datetime import date
 
 from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
+from usuarios.especialidades import ESPECIALIDADES
 from usuarios.models import PerfilEspecialista, Usuario
 
 CONTRASENA_EJEMPLO = 'Physio-Ejemplo-2026'
@@ -22,13 +29,16 @@ PREFIJO = 'ejemplo_'  # así se distinguen de las cuentas reales
 
 VERIFICADO = PerfilEspecialista.Verificacion.VERIFICADO
 PENDIENTE = PerfilEspecialista.Verificacion.PENDIENTE
+RECHAZADO = PerfilEspecialista.Verificacion.RECHAZADO
+
+# ===== Los 5 especialistas originales (no cambiar: el equipo ya los usa) =====
 
 # usuario, nombre, apellidos, especialidad, ciudad, estado, dirección, teléfono, verificación
 ESPECIALISTAS = [
     ('ejemplo_laura', 'Laura', 'Méndez Ruiz', 'Fisioterapia deportiva',
      'Ciudad de México', 'Ciudad de México', 'Av. Insurgentes Sur 1234, Del Valle',
      '55 1234 5678', VERIFICADO),
-    ('ejemplo_carlos', 'Carlos', 'Hernández Soto', 'Rehabilitación neurológica',
+    ('ejemplo_carlos', 'Carlos', 'Hernández Soto', 'Fisioterapia neurológica',
      'Ciudad de México', 'Ciudad de México', 'Calz. de Tlalpan 456, Coyoacán',
      '55 2345 6789', VERIFICADO),
     ('ejemplo_sofia', 'Sofía', 'Ramírez Ortega', 'Fisioterapia geriátrica',
@@ -37,7 +47,7 @@ ESPECIALISTAS = [
     ('ejemplo_diego', 'Diego', 'Torres Vega', 'Fisioterapia pediátrica',
      'Monterrey', 'Nuevo León', 'Av. Constitución 321, Centro',
      '81 4567 8901', VERIFICADO),
-    ('ejemplo_marta', 'Marta', 'Jiménez Cruz', 'Fisioterapia respiratoria',
+    ('ejemplo_marta', 'Marta', 'Jiménez Cruz', 'Fisioterapia cardiorrespiratoria',
      'Ciudad de México', 'Ciudad de México', 'Av. Universidad 654, Narvarte',
      '55 5678 9012', PENDIENTE),
 ]
@@ -84,11 +94,209 @@ DETALLES_PERFIL = {
     },
 }
 
+# ===== 45 especialistas más =====
+
+# Ciudad -> (estado, lada, colonias). Las direcciones se arman con estas piezas.
+CIUDADES = {
+    'Ciudad de México': ('Ciudad de México', '55', ['Roma Norte', 'Condesa', 'Polanco', 'Coyoacán']),
+    'Guadalajara': ('Jalisco', '33', ['Providencia', 'Chapalita', 'Americana']),
+    'Monterrey': ('Nuevo León', '81', ['Obispado', 'Cumbres', 'Contry']),
+    'Puebla': ('Puebla', '222', ['La Paz', 'Anzures', 'El Carmen']),
+    'Querétaro': ('Querétaro', '442', ['Centro Sur', 'Jurica', 'Álamos']),
+    'Mérida': ('Yucatán', '999', ['García Ginerés', 'Itzimná', 'Montejo']),
+    'León': ('Guanajuato', '477', ['Jardines del Moral', 'Del Valle', 'Andrade']),
+    'Tijuana': ('Baja California', '664', ['Zona Río', 'Chapultepec', 'Otay']),
+    'Toluca': ('Estado de México', '722', ['Centro', 'Universidad', 'Morelos']),
+    'Oaxaca': ('Oaxaca', '951', ['Reforma', 'Jalatlaco', 'Centro']),
+}
+CALLES = ['Av. Juárez', 'Calle Hidalgo', 'Calle Morelos', 'Av. Reforma', 'Calle Allende',
+          'Av. Independencia', 'Calle Guerrero', 'Calle 5 de Mayo', 'Av. Revolución']
+
+# Especialidad -> (precio mínimo base, certificación, a qué se dedica)
+PERFIL_POR_ESPECIALIDAD = {
+    'Fisioterapia ortopédica y traumatológica': (
+        550, 'Diplomado en rehabilitación de fracturas y prótesis.',
+        'rehabilitación de fracturas, esguinces y cirugías de rodilla y cadera'),
+    'Fisioterapia neurológica': (
+        700, 'Certificación en concepto Bobath.',
+        'rehabilitación tras infarto cerebral, Parkinson y esclerosis múltiple'),
+    'Fisioterapia cardiorrespiratoria': (
+        650, 'Diplomado en rehabilitación cardiaca y pulmonar.',
+        'rehabilitación cardiaca, EPOC, asma y recuperación tras COVID'),
+    'Fisioterapia uroginecológica y obstétrica (suelo pélvico)': (
+        700, 'Certificación en reeducación del suelo pélvico.',
+        'embarazo, posparto e incontinencia urinaria'),
+    'Fisioterapia oncológica y cuidados paliativos': (
+        650, 'Diplomado en fisioterapia oncológica.',
+        'acompañamiento de pacientes con cáncer, linfedema y fatiga'),
+    'Fisioterapia reumatológica': (
+        550, 'Diplomado en enfermedades reumáticas.',
+        'artritis, artrosis y fibromialgia'),
+    'Fisioterapia en salud mental y psiquiatría': (
+        600, 'Certificación en terapia psicomotriz y relajación.',
+        'ansiedad, depresión y conciencia corporal'),
+    'Fisioterapia deportiva': (
+        600, 'Certificación en vendaje neuromuscular.',
+        'lesiones de corredores, futbolistas y gimnasio'),
+    'Fisioterapia pediátrica': (
+        550, 'Certificación en estimulación temprana.',
+        'retraso motor, tortícolis y parálisis cerebral infantil'),
+    'Fisioterapia geriátrica': (
+        500, 'Diplomado en Gerontología.',
+        'equilibrio, prevención de caídas y movilidad en adultos mayores'),
+    'Fisioterapia laboral, ocupacional y ergonomía': (
+        550, 'Certificación en ergonomía laboral.',
+        'dolor de espalda por trabajo de oficina y evaluación de puestos'),
+    'Fisioterapia comunitaria y atención primaria': (
+        400, 'Diplomado en salud pública.',
+        'atención en centros de salud y visitas a domicilio'),
+    'Fisioterapia manual y musculoesquelética': (
+        650, 'Certificación en terapia manual ortopédica.',
+        'dolor de cuello, espalda y hombro con técnicas manuales'),
+    'Fisioterapia acuática e hidroterapia': (
+        600, 'Certificación en método Halliwick.',
+        'ejercicio en alberca para dolor crónico y rehabilitación'),
+    'Acupuntura y punción seca': (
+        600, 'Certificación en punción seca.',
+        'puntos gatillo, contracturas y dolor muscular'),
+    'Agentes electrofísicos': (
+        500, 'Diplomado en electroterapia y ultrasonido terapéutico.',
+        'electroterapia, ultrasonido y láser para dolor e inflamación'),
+    'Fisioterapia dermatofuncional y estética': (
+        650, 'Certificación en drenaje y recuperación posquirúrgica.',
+        'cicatrices, quemaduras y recuperación tras cirugía estética'),
+    # Especialidades escritas a mano con "Otra" (no están en la lista)
+    'Rehabilitación vestibular': (
+        650, 'Certificación en rehabilitación vestibular.',
+        'mareo, vértigo y problemas de equilibrio'),
+    'Drenaje linfático': (
+        550, 'Certificación en drenaje linfático manual.',
+        'linfedema, retención de líquidos y recuperación posquirúrgica'),
+}
+
+# Las 2 que prueban la opción "Otra"
+ESPECIALIDADES_OTRA = ('Rehabilitación vestibular', 'Drenaje linfático')
+
+ORTO, NEURO, CARDIO, SUELO, ONCO, REUMA, MENTAL, DEPORTIVA, PEDIA, GERIA, LABORAL, \
+    COMUNITARIA, MANUAL, ACUATICA, ACUPUNTURA, ELECTRO, DERMA = ESPECIALIDADES
+VESTIBULAR, LINFATICO = ESPECIALIDADES_OTRA
+
+# nombre, apellidos, especialidad, ciudad, verificación, ¿mostrar teléfono?
+NUEVOS = [
+    ('Alejandro', 'Gutiérrez Morales', ORTO, 'Ciudad de México', VERIFICADO, True),
+    ('Fernanda', 'Castillo Reyes', ORTO, 'Puebla', VERIFICADO, True),
+    ('Ricardo', 'Navarro Domínguez', ORTO, 'Tijuana', VERIFICADO, False),
+    ('Gabriela', 'Vargas Medina', NEURO, 'Guadalajara', VERIFICADO, True),
+    ('Javier', 'Romero Aguilar', NEURO, 'Querétaro', VERIFICADO, True),
+    ('Daniela', 'Flores Salazar', CARDIO, 'Monterrey', VERIFICADO, True),
+    ('Miguel Ángel', 'Cruz Herrera', CARDIO, 'Ciudad de México', VERIFICADO, False),
+    ('Valeria', 'Morales Ríos', CARDIO, 'Mérida', VERIFICADO, True),
+    ('Paola', 'Ramos Delgado', SUELO, 'Ciudad de México', VERIFICADO, True),
+    ('Mariana', 'Ortiz Cabrera', SUELO, 'León', VERIFICADO, True),
+    ('Itzel', 'Cervantes Juárez', SUELO, 'Oaxaca', VERIFICADO, False),
+    ('Eduardo', 'Sánchez Luna', ONCO, 'Monterrey', VERIFICADO, True),
+    ('Alejandra', 'Chávez Núñez', ONCO, 'Puebla', VERIFICADO, True),
+    ('Andrés', 'Mendoza Ibarra', REUMA, 'Guadalajara', VERIFICADO, True),
+    ('Lucía', 'Herrera Campos', REUMA, 'Toluca', VERIFICADO, False),
+    ('Fernando', 'Guzmán Rosales', MENTAL, 'Ciudad de México', VERIFICADO, True),
+    ('Ximena', 'Rojas Peña', MENTAL, 'Querétaro', VERIFICADO, True),
+    ('Roberto', 'Estrada Fuentes', DEPORTIVA, 'Guadalajara', VERIFICADO, True),
+    ('Jorge', 'Pacheco Villalobos', DEPORTIVA, 'Monterrey', VERIFICADO, False),
+    ('Arturo', 'Valdez Montes', DEPORTIVA, 'Tijuana', VERIFICADO, True),
+    ('Regina', 'Espinoza Barrera', PEDIA, 'Mérida', VERIFICADO, True),
+    ('Héctor', 'Lozano Arriaga', PEDIA, 'León', VERIFICADO, True),
+    ('Óscar', 'Figueroa Trejo', GERIA, 'Puebla', VERIFICADO, False),
+    ('Renata', 'Quintero Solís', GERIA, 'Oaxaca', VERIFICADO, True),
+    ('Raúl', 'Sandoval Ochoa', LABORAL, 'Monterrey', VERIFICADO, True),
+    ('Camila', 'Benítez Lara', LABORAL, 'Ciudad de México', VERIFICADO, True),
+    ('Sergio', 'Acosta Zamora', COMUNITARIA, 'Toluca', VERIFICADO, True),
+    ('Natalia', 'Robles Garza', COMUNITARIA, 'Oaxaca', VERIFICADO, False),
+    ('Emilio', 'Carrillo Vázquez', MANUAL, 'Querétaro', VERIFICADO, True),
+    ('Andrea', 'Mejía Cortés', MANUAL, 'Guadalajara', VERIFICADO, True),
+    ('Rodrigo', 'Galindo Paredes', MANUAL, 'León', VERIFICADO, True),
+    ('Karla', 'Velázquez Pineda', ACUATICA, 'Mérida', VERIFICADO, True),
+    ('Mauricio', 'Téllez Bravo', ACUATICA, 'Ciudad de México', VERIFICADO, False),
+    ('Brenda', 'Orozco Silva', ACUPUNTURA, 'Tijuana', VERIFICADO, True),
+    ('Ernesto', 'Escobar Rangel', ACUPUNTURA, 'Puebla', VERIFICADO, True),
+    ('Montserrat', 'Cuevas Arellano', ACUPUNTURA, 'Toluca', VERIFICADO, True),
+    ('Iván', 'Bautista Soto', ELECTRO, 'León', VERIFICADO, True),
+    ('Guadalupe', 'Hernández Torres', ELECTRO, 'Mérida', VERIFICADO, False),
+    ('Rafael', 'Contreras Maldonado', DERMA, 'Guadalajara', VERIFICADO, True),
+    ('Diana', 'Palacios Ventura', DERMA, 'Querétaro', VERIFICADO, True),
+    ('Tomás', 'Zúñiga Olvera', VESTIBULAR, 'Ciudad de México', VERIFICADO, True),
+    ('Abril', 'Saucedo Miranda', LINFATICO, 'Monterrey', VERIFICADO, True),
+    ('Gerardo', 'Ávila Esquivel', ORTO, 'Toluca', PENDIENTE, True),
+    ('Elena', 'Cárdenas Mora', REUMA, 'Tijuana', PENDIENTE, True),
+    ('Pablo', 'Treviño Leal', ACUPUNTURA, 'Oaxaca', RECHAZADO, True),
+]
+
 # usuario, nombre, apellidos
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
     ('ejemplo_luis', 'Luis', 'Martínez Flores'),
 ]
+
+
+def nombre_de_usuario(nombre):
+    """'Miguel Ángel' -> 'ejemplo_miguel_angel' (sin acentos ni espacios)."""
+    sin_acentos = unicodedata.normalize('NFD', nombre).encode('ascii', 'ignore').decode()
+    return PREFIJO + sin_acentos.lower().replace(' ', '_')
+
+
+def datos_nuevo(i, nombre, apellidos, especialidad, ciudad, verificacion, mostrar):
+    """Arma todos los datos de un especialista nuevo a partir de su posición i.
+
+    Las "variaciones" (número de calle, años, precio...) salen de cuentas con i,
+    no del azar: así siempre dan lo mismo.
+    """
+    estado, lada, colonias = CIUDADES[ciudad]
+    precio_base, certificacion, enfoque = PERFIL_POR_ESPECIALIDAD[especialidad]
+    anios = 3 + (i * 7) % 18                     # de 3 a 20 años de experiencia
+    precio_min = precio_base + (i % 4) * 50
+    # Teléfono de 10 dígitos: lada + el resto (que empieza con 2 a 8, nunca con 0)
+    cifras = 10 - len(lada)
+    resto = str((2 + i % 7) * 10 ** (cifras - 1) + (i * 7919) % 10 ** (cifras - 1))
+    telefono = f'{lada} {resto[:-4]} {resto[-4:]}'
+    return {
+        'usuario': nombre_de_usuario(nombre),
+        'nombre': nombre,
+        'apellidos': apellidos,
+        'telefono': telefono,
+        'mostrar_telefono': mostrar,
+        'perfil': {
+            'especialidad': especialidad,
+            'ciudad': ciudad,
+            'estado': estado,
+            'direccion': f'{CALLES[i % len(CALLES)]} {100 + (i * 37) % 900}, '
+                         f'{colonias[i % len(colonias)]}',
+            'estado_verificacion': verificacion,
+            'precio_min': precio_min,
+            'precio_max': precio_min + 300 + (i % 3) * 100,
+            # Entre 23 y 26 años al terminar la carrera, más sus años de experiencia
+            'fecha_nacimiento': date(2026 - 23 - anios - i % 4, 1 + i % 12, 1 + (i * 3) % 28),
+            'credenciales': f'Licenciatura en Fisioterapia. {certificacion}',
+            'trayectoria': f'{anios} años de experiencia en {enfoque}.',
+        },
+    }
+
+
+def todos_los_especialistas():
+    """Los 50 especialistas en el mismo formato: los 5 originales y los 45 nuevos."""
+    lista = []
+    for (usuario, nombre, apellidos, especialidad, ciudad, estado,
+         direccion, telefono, verificacion) in ESPECIALISTAS:
+        lista.append({
+            'usuario': usuario, 'nombre': nombre, 'apellidos': apellidos,
+            'telefono': telefono, 'mostrar_telefono': True,
+            'perfil': {
+                'especialidad': especialidad, 'ciudad': ciudad, 'estado': estado,
+                'direccion': direccion, 'estado_verificacion': verificacion,
+                **DETALLES_PERFIL[usuario],
+            },
+        })
+    for i, fila in enumerate(NUEVOS):
+        lista.append(datos_nuevo(i, *fila))
+    return lista
 
 
 class Command(BaseCommand):
@@ -112,40 +320,26 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f'Se borraron {total} cuentas de ejemplo.'))
             return
 
-        perfiles = {}  # usuario -> perfil, para imprimir la dirección de cada uno
+        # Cifrar una contraseña es lento a propósito. Como todas las cuentas de
+        # ejemplo usan la misma, la ciframos una sola vez y la reusamos.
+        self.contrasena_cifrada = make_password(CONTRASENA_EJEMPLO)
+        especialistas = todos_los_especialistas()
+
         with transaction.atomic():  # todo o nada
             for usuario, nombre, apellidos in PACIENTES:
                 self._cuenta(usuario, nombre, apellidos, Usuario.Rol.PACIENTE)
 
-            for (usuario, nombre, apellidos, especialidad, ciudad, estado,
-                 direccion, telefono, verificacion) in ESPECIALISTAS:
-                cuenta = self._cuenta(usuario, nombre, apellidos, Usuario.Rol.DOCTOR,
-                                      telefono=telefono)
-                perfiles[usuario], _ = PerfilEspecialista.objects.update_or_create(
-                    usuario=cuenta,
-                    defaults={
-                        'especialidad': especialidad,
-                        'ciudad': ciudad,
-                        'estado': estado,
-                        'direccion': direccion,
-                        'estado_verificacion': verificacion,
-                        **DETALLES_PERFIL[usuario],
-                    },
-                )
+            for datos in especialistas:
+                cuenta = self._cuenta(
+                    datos['usuario'], datos['nombre'], datos['apellidos'], Usuario.Rol.DOCTOR,
+                    telefono=datos['telefono'], mostrar_telefono=datos['mostrar_telefono'])
+                # update_or_create: si el perfil ya existe lo actualiza (no duplica)
+                PerfilEspecialista.objects.update_or_create(
+                    usuario=cuenta, defaults=datos['perfil'])
 
-        self.stdout.write(self.style.SUCCESS(
-            f'Listo: {len(ESPECIALISTAS)} especialistas y {len(PACIENTES)} pacientes de ejemplo.'))
-        self.stdout.write(f'Contraseña de todas las cuentas: {CONTRASENA_EJEMPLO}')
-        for especialista in ESPECIALISTAS:
-            usuario, verificacion = especialista[0], especialista[-1]
-            linea = f'  {usuario}  (especialista, {verificacion})'
-            if verificacion == VERIFICADO:
-                linea += f'  perfil: {reverse("perfil_especialista", args=[perfiles[usuario].pk])}'
-            self.stdout.write(linea)
-        for paciente in PACIENTES:
-            self.stdout.write(f'  {paciente[0]}  (paciente)')
+        self._resumen(especialistas)
 
-    def _cuenta(self, usuario, nombre, apellidos, rol, telefono=''):
+    def _cuenta(self, usuario, nombre, apellidos, rol, telefono='', mostrar_telefono=None):
         """Crea la cuenta o la actualiza si ya existe (así no se duplica)."""
         cuenta, _ = Usuario.objects.update_or_create(
             username=usuario,
@@ -155,10 +349,28 @@ class Command(BaseCommand):
                 'last_name': apellidos,
                 'rol': rol,
                 'telefono': telefono,
-                'mostrar_telefono': bool(telefono),
+                'mostrar_telefono': bool(telefono) if mostrar_telefono is None else mostrar_telefono,
                 'terminos_aceptados_en': timezone.now(),
+                'password': self.contrasena_cifrada,
             },
         )
-        cuenta.set_password(CONTRASENA_EJEMPLO)
-        cuenta.save()
         return cuenta
+
+    def _resumen(self, especialistas):
+        """Imprime cuántos hay por especialidad y por estado (no la lista completa)."""
+        por_especialidad = Counter(d['perfil']['especialidad'] for d in especialistas)
+        por_estado = Counter(d['perfil']['estado_verificacion'] for d in especialistas)
+
+        self.stdout.write(self.style.SUCCESS(
+            f'Listo: {len(especialistas)} especialistas y {len(PACIENTES)} pacientes de ejemplo.'))
+        self.stdout.write(f'Contraseña de todas las cuentas: {CONTRASENA_EJEMPLO}')
+        self.stdout.write('Usuarios: ejemplo_<nombre> (por ejemplo ejemplo_laura, ejemplo_ana).')
+
+        self.stdout.write('\nPor estado:')
+        for estado, etiqueta in PerfilEspecialista.Verificacion.choices:
+            self.stdout.write(f'  {etiqueta}: {por_estado[estado]}')
+
+        self.stdout.write('\nPor especialidad:')
+        for especialidad in (*ESPECIALIDADES, *ESPECIALIDADES_OTRA):
+            extra = '  (escrita con "Otra")' if especialidad in ESPECIALIDADES_OTRA else ''
+            self.stdout.write(f'  {por_especialidad[especialidad]:>2}  {especialidad}{extra}')

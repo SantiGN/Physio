@@ -1,0 +1,6 @@
+{% comment %}
+  "Precio aproximado: $600 – $900 por sesión". Se usa en el perfil y en la búsqueda.
+  Uso: {% include 'includes/precio.html' with perfil=perfil clase='perfil-precio' %}
+  No muestra nada si el especialista no puso precio.
+  Va en una sola línea para que el texto quede sin espacios de más.
+{% endcomment %}{% if perfil.precio_min or perfil.precio_max %}<p class="{{ clase }}">Precio aproximado: {% if perfil.precio_min and perfil.precio_max %}${{ perfil.precio_min|floatformat:"0g" }} – ${{ perfil.precio_max|floatformat:"0g" }}{% elif perfil.precio_min %}desde ${{ perfil.precio_min|floatformat:"0g" }}{% else %}hasta ${{ perfil.precio_max|floatformat:"0g" }}{% endif %} por sesión</p>{% endif %}

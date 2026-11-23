@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+  Directorio y búsqueda de especialistas (RF-07). Lo ve cualquiera, con o sin sesión.
+  Se usa en dos rutas: el inicio (/) y /especialistas/. "es_inicio" dice en cuál estamos.
+  NUNCA mostrar aquí correo, nombre de usuario ni teléfono: son datos privados.
+{% endcomment %}
+
+{% block titulo %}{% if es_inicio %}Inicio{% else %}Buscar especialistas{% endif %}{% endblock %}
+
+{% block contenido %}
+  <h1>Buscar especialistas</h1>
+
+  {# GET: los filtros quedan en la dirección y se pueden compartir o regresar a ellos #}
+  <form class="formulario busqueda-filtros" method="get" action="{{ url_sin_filtros }}" role="search">
+    {% comment %}
+      Campo con lista de sugerencias propia (static/js/sugerencias.js).
+      Dos grupos: "Especialidades" (de especialidades.py) y "Especialistas" (nombres
+      completos de los perfiles públicos, armados en la vista). Van aquí en el HTML,
+      sin rutas JSON. Solo el nombre completo: nunca usuario, correo ni teléfono.
+      La lista empieza oculta (hidden): sin JavaScript es un campo de texto normal.
+      Las etiquetas role/aria-* le dicen a los lectores de pantalla qué es cada parte;
+      los encabezados son role="presentation" y no se pueden elegir.
+    {% endcomment %}
+    <div class="campo">
+      <label for="id_q">Nombre o especialidad</label>
+      <div class="sugerencias" data-sugerencias>
+        <input type="search" name="q" id="id_q" value="{{ q }}" maxlength="{{ largo_max }}"
+               placeholder="Ej. Laura o Fisioterapia deportiva" autocomplete="off"
+               role="combobox" aria-autocomplete="list" aria-expanded="false"
+               aria-controls="lista-sugerencias">
+        <div class="sugerencias-lista" id="lista-sugerencias" role="listbox"
+             aria-label="Sugerencias" hidden>
+          <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialidades">
+            <div class="sugerencias-encabezado" id="grupo-especialidades" role="presentation" data-encabezado>Especialidades</div>
+            {% for nombre in especialidades %}<div class="sugerencia" id="sugerencia-esp-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="especialidad">{{ nombre }}</div>{% endfor %}
+          </div>
+          {% if nombres_sugeridos %}
+            <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialistas">
+              <div class="sugerencias-encabezado" id="grupo-especialistas" role="presentation" data-encabezado>Especialistas</div>
+              {% for nombre in nombres_sugeridos %}<div class="sugerencia" id="sugerencia-nom-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="nombre">{{ nombre }}</div>{% endfor %}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="campo">
+      <label for="id_ciudad">Ciudad</label>
+      <select name="ciudad" id="id_ciudad">
+        <option value="">Todas</option>
+        {% for opcion in ciudades %}
+          <option value="{{ opcion }}"{% if opcion == ciudad %} selected{% endif %}>{{ opcion }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="boton boton-principal">Buscar</button>
+  </form>
+
+  <section class="busqueda-resultados" aria-labelledby="titulo-resultados">
+    <h2 class="busqueda-titulo" id="titulo-resultados">{{ titulo }}</h2>
+
+    {% if pagina.object_list %}
+      <p class="busqueda-total">
+        {{ pagina.paginator.count }} especialista{{ pagina.paginator.count|pluralize }}
+      </p>
+
+      <ul class="lista-especialistas">
+        {% for perfil in pagina.object_list %}
+          {% with usuario=perfil.usuario %}
+          <li class="tarjeta-especialista">
+            <div class="tarjeta-especialista-cabecera">
+              <div class="iniciales-chicas" aria-hidden="true">
+                {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
+              </div>
+              <div class="tarjeta-especialista-datos">
+                <h3 class="tarjeta-especialista-nombre">{{ usuario.get_full_name }}</h3>
+                <p class="tarjeta-especialista-especialidad">{{ perfil.especialidad }}</p>
+              </div>
+            </div>
+            <span class="insignia">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                   stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
+              Verificado
+            </span>
+            <p class="tarjeta-especialista-lugar">{{ perfil.ciudad }}, {{ perfil.estado }}</p>
+            {% include 'includes/precio.html' with perfil=perfil clase='tarjeta-especialista-precio' %}
+            <a class="boton boton-principal"
+               href="{% url 'perfil_especialista' perfil.pk %}?{{ url_desde_busqueda }}">
+              Ver perfil <span class="solo-lector">de {{ usuario.get_full_name }}</span>
+            </a>
+          </li>
+          {% endwith %}
+        {% endfor %}
+      </ul>
+
+      {% if pagina.has_other_pages %}
+        {# Cada enlace conserva los filtros (filtros_url) y cambia solo la página #}
+        <nav class="paginacion" aria-label="Páginas de resultados">
+          {% if pagina.has_previous %}
+            <a class="boton boton-secundario" rel="prev"
+               href="?{% if filtros_url %}{{ filtros_url }}&amp;{% endif %}pagina={{ pagina.previous_page_number }}">Anterior</a>
+          {% endif %}
+          <span class="paginacion-actual">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+          {% if pagina.has_next %}
+            <a class="boton boton-secundario" rel="next"
+               href="?{% if filtros_url %}{{ filtros_url }}&amp;{% endif %}pagina={{ pagina.next_page_number }}">Siguiente</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <div class="aviso" role="status">
+        <p><strong>No encontramos especialistas con esos filtros</strong></p>
+        {% if hay_filtros %}
+          <p><a class="enlace-quitar-filtros" href="{{ url_sin_filtros }}">Quitar los filtros</a></p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+
+  {# En el inicio no hay a dónde regresar #}
+  {% if not es_inicio %}
+    <div class="perfil-regresar">
+      {% include 'includes/regresar.html' with destino='inicio' %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/sugerencias.js' %}"></script>
+{% endblock %}
