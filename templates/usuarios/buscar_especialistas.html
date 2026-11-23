@@ -45,12 +45,36 @@
         </div>
       </div>
     </div>
+    {% comment %}
+      Filtros en cascada Estado -> Ciudad -> Municipio. Las listas vienen de la vista,
+      ya limitadas por lo elegido, y solo con lugares de perfiles verificados.
+      js/ubicacion.js las vuelve a limitar al cambiar un selector, sin recargar.
+      Sin JavaScript también funciona: al pulsar Buscar, el servidor las limita.
+    {% endcomment %}
+    <div class="campo">
+      <label for="id_estado">Estado</label>
+      <select name="estado" id="id_estado">
+        <option value="">Todos</option>
+        {% for opcion in estados %}
+          <option value="{{ opcion }}"{% if opcion == estado %} selected{% endif %}>{{ opcion }}</option>
+        {% endfor %}
+      </select>
+    </div>
     <div class="campo">
       <label for="id_ciudad">Ciudad</label>
       <select name="ciudad" id="id_ciudad">
         <option value="">Todas</option>
         {% for opcion in ciudades %}
           <option value="{{ opcion }}"{% if opcion == ciudad %} selected{% endif %}>{{ opcion }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="campo">
+      <label for="id_municipio">Municipio</label>
+      <select name="municipio" id="id_municipio">
+        <option value="">Todos</option>
+        {% for opcion in municipios %}
+          <option value="{{ opcion }}"{% if opcion == municipio %} selected{% endif %}>{{ opcion }}</option>
         {% endfor %}
       </select>
     </div>
@@ -84,7 +108,7 @@
                    aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
               Verificado
             </span>
-            <p class="tarjeta-especialista-lugar">{{ perfil.ciudad }}, {{ perfil.estado }}</p>
+            <p class="tarjeta-especialista-lugar">{{ perfil.ubicacion }}</p>
             {% include 'includes/precio.html' with perfil=perfil clase='tarjeta-especialista-precio' %}
             <a class="boton boton-principal"
                href="{% url 'perfil_especialista' perfil.pk %}?{{ url_desde_busqueda }}">
@@ -128,5 +152,8 @@
 {% endblock %}
 
 {% block scripts %}
+  {% comment %}json_script escribe los lugares como datos seguros (escapa < > &), no como código{% endcomment %}
+  {{ ubicaciones|json_script:"datos-ubicaciones" }}
   <script src="{% static 'js/sugerencias.js' %}"></script>
+  <script src="{% static 'js/ubicacion.js' %}"></script>
 {% endblock %}

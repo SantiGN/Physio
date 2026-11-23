@@ -1,3 +1,4 @@
+import unicodedata
 from urllib.parse import quote
 
 from django.contrib.auth.models import AbstractUser
@@ -5,6 +6,35 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+
+def normalizar_texto(texto):
+    """Texto para comparar sin acentos, mayúsculas ni espacios de más.
+
+    'Ciudad de  MÉXICO ' -> 'ciudad de mexico'
+    """
+    sin_acentos = unicodedata.normalize('NFD', texto or '')
+    sin_acentos = ''.join(c for c in sin_acentos if not unicodedata.combining(c))
+    return ' '.join(sin_acentos.casefold().split())
+
+
+def formatear_ubicacion(*partes):
+    """Une las partes de una ubicación con comas, sin repetir y sin comas sueltas.
+
+    formatear_ubicacion('Zapopan', 'Guadalajara', 'Jalisco') -> 'Zapopan, Guadalajara, Jalisco'
+    formatear_ubicacion('León', 'León', 'Guanajuato')        -> 'León, Guanajuato'
+    formatear_ubicacion('', 'Puebla', 'Puebla')              -> 'Puebla'
+    Es el ÚNICO lugar donde se arma la ubicación: perfil, tarjetas y títulos lo usan.
+    """
+    vistas = set()
+    resultado = []
+    for parte in partes:
+        parte = ' '.join((parte or '').split())  # quita espacios de más
+        clave = normalizar_texto(parte)
+        if clave and clave not in vistas:  # vacía o repetida: se salta
+            vistas.add(clave)
+            resultado.append(parte)
+    return ', '.join(resultado)
 
 
 class Usuario(AbstractUser):
@@ -43,6 +73,9 @@ class PerfilEspecialista(models.Model):
     )
     especialidad = models.CharField('especialidad', max_length=100)
     ciudad = models.CharField('ciudad', max_length=100)
+    # Obligatorio igual que ciudad. Los perfiles que existían antes quedaron con ''
+    # (ver migración 0006) y la ubicación se muestra bien sin él.
+    municipio = models.CharField('municipio', max_length=100)
     estado = models.CharField('estado', max_length=100)
     direccion = models.CharField('dirección', max_length=255)
     estado_verificacion = models.CharField(
@@ -67,6 +100,9 @@ class PerfilEspecialista(models.Model):
         indexes = [
             models.Index(fields=['especialidad'], name='perfil_especialidad_idx'),
             models.Index(fields=['ciudad'], name='perfil_ciudad_idx'),
+            # El buscador también filtra por estado y municipio (filtros en cascada)
+            models.Index(fields=['estado'], name='perfil_estado_idx'),
+            models.Index(fields=['municipio'], name='perfil_municipio_idx'),
         ]
 
     def __str__(self):
@@ -96,11 +132,19 @@ class PerfilEspecialista(models.Model):
         return hoy.year - nacimiento.year - (0 if ya_cumplio else 1)
 
     @property
+    def ubicacion(self):
+        """'Municipio, Ciudad, Estado' sin repetir ni comas sueltas.
+
+        Úsalo en las plantillas: {{ perfil.ubicacion }}
+        """
+        return formatear_ubicacion(self.municipio, self.ciudad, self.estado)
+
+    @property
     def enlace_maps(self):
         """Búsqueda de Google Maps con la dirección del consultorio.
 
         quote() codifica espacios, comas, # y acentos para que la URL sea válida
         y nadie pueda "inyectar" otros parámetros con su dirección.
         """
-        lugar = ', '.join(p for p in (self.direccion, self.ciudad, self.estado) if p)
+        lugar = formatear_ubicacion(self.direccion, self.ubicacion)
         return 'https://www.google.com/maps/search/?api=1&query=' + quote(lugar, safe='')

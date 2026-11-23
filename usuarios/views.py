@@ -31,7 +31,7 @@ from .forms import (
     RegistroPacienteForm,
 )
 from .middleware import segundos_restantes
-from .models import PerfilEspecialista, Usuario
+from .models import PerfilEspecialista, Usuario, formatear_ubicacion, normalizar_texto
 
 
 class RegistroPacienteView(CreateView):
@@ -266,16 +266,55 @@ LARGO_MAX_BUSQUEDA = 100  # caracteres del campo "Nombre o especialidad"
 POR_PAGINA = 10
 
 
-def ciudades_con_especialistas():
-    """Ciudades de los perfiles públicos, sin repetir y en orden alfabético.
+def ubicaciones_publicas():
+    """Lista de (estado, ciudad, municipio) de los perfiles públicos, sin repetir.
 
-    Usa perfiles_publicos(): así no aparecen ciudades de perfiles pendientes,
-    rechazados o de cuentas desactivadas.
+    Usa perfiles_publicos(): así no aparecen lugares de perfiles pendientes,
+    rechazados o de cuentas desactivadas. Solo pedimos esos 3 textos a la base.
     """
     return list(
-        perfiles_publicos().order_by('ciudad')
-        .values_list('ciudad', flat=True).distinct()
+        perfiles_publicos().order_by('estado', 'ciudad', 'municipio')
+        .values_list('estado', 'ciudad', 'municipio').distinct()
     )
+
+
+def sin_repetir_en_orden(valores):
+    """Quita vacíos y repetidos (sin importar acentos ni mayúsculas) y ordena A-Z.
+
+    Ordena por el texto sin acentos: así "Álamos" va con la A y no al final.
+    """
+    por_clave = {}
+    for valor in valores:
+        clave = normalizar_texto(valor)
+        if clave:
+            por_clave.setdefault(clave, valor)
+    return [por_clave[clave] for clave in sorted(por_clave)]
+
+
+def listas_de_ubicacion(ubicaciones, estado='', ciudad=''):
+    """Las 3 listas de los filtros en cascada Estado -> Ciudad -> Municipio.
+
+    - Estados: todos.
+    - Ciudades: solo las del estado elegido (todas si no eligió estado).
+    - Municipios: solo los de la ciudad (y estado) elegidos.
+    """
+    def coincide(valor, elegido):
+        return not elegido or normalizar_texto(valor) == normalizar_texto(elegido)
+
+    estados = sin_repetir_en_orden(e for e, _, _ in ubicaciones)
+    ciudades = sin_repetir_en_orden(c for e, c, _ in ubicaciones if coincide(e, estado))
+    municipios = sin_repetir_en_orden(
+        m for e, c, m in ubicaciones if coincide(e, estado) and coincide(c, ciudad))
+    return estados, ciudades, municipios
+
+
+def elegir_de_la_lista(valor, opciones):
+    """Devuelve la opción tal como está en la lista, o '' si el valor no está.
+
+    Compara sin acentos ni mayúsculas: "merida" elige "Mérida".
+    """
+    por_clave = {normalizar_texto(opcion): opcion for opcion in opciones}
+    return por_clave.get(normalizar_texto(valor[:200]), '')
 
 
 def nombres_sugeridos():
@@ -293,24 +332,31 @@ def nombres_sugeridos():
     return list(dict.fromkeys(nombre for nombre in completos if nombre))
 
 
-def leer_filtros(datos, ciudades):
-    """Limpia los filtros que llegan en la dirección (?q=...&ciudad=...&pagina=...).
+def leer_filtros(datos, ubicaciones):
+    """Limpia los filtros que llegan en la dirección
+    (?q=...&estado=...&ciudad=...&municipio=...&pagina=...).
 
     Nunca confiamos en lo que escribe el usuario:
     - q: se recorta a 100 caracteres.
-    - ciudad: solo se acepta si está en la lista de ciudades; si no, "Todas" ('').
+    - estado, ciudad, municipio: en cascada. Cada uno solo se acepta si está en
+      su lista, ya limitada por el anterior (la ciudad, dentro del estado; el
+      municipio, dentro de la ciudad). Si no coincide se ignora ('' = "Todos").
     - pagina: solo un número corto; si no, ''.
     """
     q = ' '.join(datos.get('q', '').split())[:LARGO_MAX_BUSQUEDA]  # quita espacios de más
 
-    # Comparamos sin mayúsculas y devolvemos el nombre tal como está en la lista
-    por_minusculas = {c.casefold(): c for c in ciudades}
-    ciudad = por_minusculas.get(datos.get('ciudad', '').strip().casefold(), '')
+    estados, _, _ = listas_de_ubicacion(ubicaciones)
+    estado = elegir_de_la_lista(datos.get('estado', ''), estados)
+    _, ciudades, _ = listas_de_ubicacion(ubicaciones, estado)
+    ciudad = elegir_de_la_lista(datos.get('ciudad', ''), ciudades)
+    _, _, municipios = listas_de_ubicacion(ubicaciones, estado, ciudad)
+    municipio = elegir_de_la_lista(datos.get('municipio', ''), municipios)
 
     pagina = datos.get('pagina', '')
     if not (pagina.isascii() and pagina.isdigit() and len(pagina) <= 4):
         pagina = ''
-    return {'q': q, 'ciudad': ciudad, 'pagina': pagina}
+    return {'q': q, 'estado': estado, 'ciudad': ciudad, 'municipio': municipio,
+            'pagina': pagina}
 
 
 def filtros_en_url(filtros):
@@ -339,7 +385,7 @@ def url_regresar_a_busqueda(datos):
     ruta = ORIGENES_BUSQUEDA.get(datos.get('desde'))
     if ruta is None:
         return None
-    filtros = leer_filtros(datos, ciudades_con_especialistas())
+    filtros = leer_filtros(datos, ubicaciones_publicas())
     texto = filtros_en_url(filtros)
     return reverse(ruta) + (f'?{texto}' if texto else '')
 
@@ -378,8 +424,11 @@ def buscar_especialistas(request):
     La base usa la colación utf8mb4_unicode_ci, que no distingue mayúsculas
     ni acentos: "perez" encuentra "Pérez".
     """
-    ciudades = ciudades_con_especialistas()
-    filtros = leer_filtros(request.GET, ciudades)
+    ubicaciones = ubicaciones_publicas()
+    filtros = leer_filtros(request.GET, ubicaciones)
+    # Listas de los selectores, ya limitadas por lo elegido (sirven sin JavaScript)
+    estados, ciudades, municipios = listas_de_ubicacion(
+        ubicaciones, filtros['estado'], filtros['ciudad'])
 
     perfiles = perfiles_publicos()
     # Cada palabra debe aparecer en el nombre, el apellido o la especialidad.
@@ -391,9 +440,14 @@ def buscar_especialistas(request):
             | Q(especialidad__icontains=palabra)
         )
 
-    if filtros['ciudad']:
-        perfiles = ordenar_por_calificacion(perfiles.filter(ciudad__iexact=filtros['ciudad']))
-        titulo = f"Especialistas en {filtros['ciudad']}"
+    for campo in ('estado', 'ciudad', 'municipio'):
+        if filtros[campo]:
+            perfiles = perfiles.filter(**{f'{campo}__iexact': filtros[campo]})
+
+    lugar = formatear_ubicacion(filtros['municipio'], filtros['ciudad'], filtros['estado'])
+    if lugar:
+        perfiles = ordenar_por_calificacion(perfiles)
+        titulo = f'Especialistas en {lugar}'
     else:
         perfiles = ordenar_alfabeticamente(perfiles)
         titulo = 'Especialistas'
@@ -401,7 +455,7 @@ def buscar_especialistas(request):
     # get_page() acepta números inválidos o fuera de rango sin fallar
     pagina = Paginator(perfiles, POR_PAGINA).get_page(filtros['pagina'] or 1)
     # Filtros sin la página: se reusan en los enlaces de paginación
-    sin_pagina = {'q': filtros['q'], 'ciudad': filtros['ciudad']}
+    sin_pagina = {campo: filtros[campo] for campo in ('q', 'estado', 'ciudad', 'municipio')}
     filtros_url = filtros_en_url(sin_pagina)
     # Lo que se agrega a "Ver perfil" para que Regresar vuelva a ESTA página con todo
     es_inicio = request.resolver_match.url_name == 'inicio'
@@ -411,8 +465,15 @@ def buscar_especialistas(request):
 
     return render(request, 'usuarios/buscar_especialistas.html', {
         'q': filtros['q'],
+        'estado': filtros['estado'],
         'ciudad': filtros['ciudad'],
+        'municipio': filtros['municipio'],
+        'estados': estados,
         'ciudades': ciudades,
+        'municipios': municipios,
+        # Para js/ubicacion.js (cascada sin recargar). Solo textos de lugares
+        # públicos; la plantilla lo escribe con json_script, sin rutas JSON.
+        'ubicaciones': [list(fila) for fila in ubicaciones],
         'titulo': titulo,
         'pagina': pagina,
         'filtros_url': filtros_url,
