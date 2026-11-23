@@ -21,10 +21,10 @@ class UsuarioAdmin(UserAdmin):
 
 @admin.register(PerfilEspecialista)
 class PerfilEspecialistaAdmin(admin.ModelAdmin):
-    list_display = ('usuario', 'especialidad', 'ciudad', 'estado', 'estado_verificacion')
+    list_display = ('usuario', 'especialidad', 'estado', 'ciudad', 'municipio', 'estado_verificacion')
     list_filter = ('estado_verificacion', 'estado')
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
-                     'especialidad', 'ciudad')
+                     'especialidad', 'ciudad', 'municipio')
 
 
 # --- Desbloquear cuentas (django-axes) ---

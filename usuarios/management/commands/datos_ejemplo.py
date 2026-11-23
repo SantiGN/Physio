@@ -52,6 +52,15 @@ ESPECIALISTAS = [
      '55 5678 9012', PENDIENTE),
 ]
 
+# Municipio (alcaldía en la CDMX) de cada original, según la colonia de su dirección
+MUNICIPIOS_ORIGINALES = {
+    'ejemplo_laura': 'Benito Juárez',   # Del Valle
+    'ejemplo_carlos': 'Coyoacán',
+    'ejemplo_sofia': 'Guadalajara',     # Arcos Vallarta
+    'ejemplo_diego': 'Monterrey',       # Centro
+    'ejemplo_marta': 'Benito Juárez',   # Narvarte
+}
+
 # Datos del perfil público (RF-06), por usuario. Todo inventado.
 DETALLES_PERFIL = {
     'ejemplo_laura': {
@@ -96,18 +105,37 @@ DETALLES_PERFIL = {
 
 # ===== 45 especialistas más =====
 
-# Ciudad -> (estado, lada, colonias). Las direcciones se arman con estas piezas.
+# Ciudad -> (estado, lada, [(municipio, colonia), ...]).
+# Las direcciones se arman con estas piezas. Cada colonia está en ese municipio
+# de verdad (alcaldías de la CDMX, municipios de las zonas metropolitanas).
+# Varias ciudades tienen más de un municipio para probar los filtros en cascada;
+# en otras el municipio se llama igual que la ciudad (se muestra una sola vez).
 CIUDADES = {
-    'Ciudad de México': ('Ciudad de México', '55', ['Roma Norte', 'Condesa', 'Polanco', 'Coyoacán']),
-    'Guadalajara': ('Jalisco', '33', ['Providencia', 'Chapalita', 'Americana']),
-    'Monterrey': ('Nuevo León', '81', ['Obispado', 'Cumbres', 'Contry']),
-    'Puebla': ('Puebla', '222', ['La Paz', 'Anzures', 'El Carmen']),
-    'Querétaro': ('Querétaro', '442', ['Centro Sur', 'Jurica', 'Álamos']),
-    'Mérida': ('Yucatán', '999', ['García Ginerés', 'Itzimná', 'Montejo']),
-    'León': ('Guanajuato', '477', ['Jardines del Moral', 'Del Valle', 'Andrade']),
-    'Tijuana': ('Baja California', '664', ['Zona Río', 'Chapultepec', 'Otay']),
-    'Toluca': ('Estado de México', '722', ['Centro', 'Universidad', 'Morelos']),
-    'Oaxaca': ('Oaxaca', '951', ['Reforma', 'Jalatlaco', 'Centro']),
+    'Ciudad de México': ('Ciudad de México', '55', [
+        ('Cuauhtémoc', 'Roma Norte'), ('Cuauhtémoc', 'Condesa'),
+        ('Miguel Hidalgo', 'Polanco'), ('Coyoacán', 'Del Carmen')]),
+    'Guadalajara': ('Jalisco', '33', [
+        ('Guadalajara', 'Providencia'), ('Zapopan', 'Ciudad del Sol'),
+        ('San Pedro Tlaquepaque', 'Centro')]),
+    'Monterrey': ('Nuevo León', '81', [
+        ('Monterrey', 'Obispado'), ('San Pedro Garza García', 'Del Valle'),
+        ('San Nicolás de los Garza', 'Anáhuac')]),
+    'Puebla': ('Puebla', '222', [
+        ('Puebla', 'La Paz'), ('San Andrés Cholula', 'Lomas de Angelópolis'),
+        ('Puebla', 'El Carmen')]),
+    'Querétaro': ('Querétaro', '442', [
+        ('Querétaro', 'Centro Sur'), ('Querétaro', 'Jurica'), ('Corregidora', 'El Pueblito')]),
+    'Mérida': ('Yucatán', '999', [
+        ('Mérida', 'García Ginerés'), ('Mérida', 'Itzimná'), ('Mérida', 'Montejo')]),
+    'León': ('Guanajuato', '477', [
+        ('León', 'Jardines del Moral'), ('León', 'Del Valle'), ('León', 'Andrade')]),
+    'Tijuana': ('Baja California', '664', [
+        ('Tijuana', 'Zona Río'), ('Tijuana', 'Chapultepec'), ('Tijuana', 'Otay')]),
+    'Toluca': ('Estado de México', '722', [
+        ('Toluca', 'Centro'), ('Toluca', 'Universidad'), ('Toluca', 'Morelos')]),
+    'Oaxaca': ('Oaxaca', '951', [
+        ('Oaxaca de Juárez', 'Reforma'), ('Oaxaca de Juárez', 'Jalatlaco'),
+        ('Oaxaca de Juárez', 'Centro')]),
 }
 CALLES = ['Av. Juárez', 'Calle Hidalgo', 'Calle Morelos', 'Av. Reforma', 'Calle Allende',
           'Av. Independencia', 'Calle Guerrero', 'Calle 5 de Mayo', 'Av. Revolución']
@@ -250,6 +278,7 @@ def datos_nuevo(i, nombre, apellidos, especialidad, ciudad, verificacion, mostra
     no del azar: así siempre dan lo mismo.
     """
     estado, lada, colonias = CIUDADES[ciudad]
+    municipio, colonia = colonias[i % len(colonias)]
     precio_base, certificacion, enfoque = PERFIL_POR_ESPECIALIDAD[especialidad]
     anios = 3 + (i * 7) % 18                     # de 3 a 20 años de experiencia
     precio_min = precio_base + (i % 4) * 50
@@ -266,9 +295,9 @@ def datos_nuevo(i, nombre, apellidos, especialidad, ciudad, verificacion, mostra
         'perfil': {
             'especialidad': especialidad,
             'ciudad': ciudad,
+            'municipio': municipio,
             'estado': estado,
-            'direccion': f'{CALLES[i % len(CALLES)]} {100 + (i * 37) % 900}, '
-                         f'{colonias[i % len(colonias)]}',
+            'direccion': f'{CALLES[i % len(CALLES)]} {100 + (i * 37) % 900}, {colonia}',
             'estado_verificacion': verificacion,
             'precio_min': precio_min,
             'precio_max': precio_min + 300 + (i % 3) * 100,
@@ -289,7 +318,8 @@ def todos_los_especialistas():
             'usuario': usuario, 'nombre': nombre, 'apellidos': apellidos,
             'telefono': telefono, 'mostrar_telefono': True,
             'perfil': {
-                'especialidad': especialidad, 'ciudad': ciudad, 'estado': estado,
+                'especialidad': especialidad, 'ciudad': ciudad,
+                'municipio': MUNICIPIOS_ORIGINALES[usuario], 'estado': estado,
                 'direccion': direccion, 'estado_verificacion': verificacion,
                 **DETALLES_PERFIL[usuario],
             },

@@ -13,6 +13,8 @@ from .models import PerfilEspecialista, Usuario
 USUARIO_MIN = 4
 USUARIO_MAX = 30
 
+AYUDA_MUNICIPIO = 'En la Ciudad de México, escribe tu alcaldía. Por ejemplo: Zapopan o Coyoacán.'
+
 
 class EspecialidadMixin:
     """Campo Especialidad como selector: la lista de especialidades.py + "Otra".
@@ -170,12 +172,14 @@ class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
     rol = Usuario.Rol.DOCTOR
 
     especialidad = forms.CharField(label='Especialidad')  # preparar_especialidad() lo cambia
-    ciudad = forms.CharField(label='Ciudad', max_length=100)
     estado = forms.CharField(label='Estado', max_length=100)
+    ciudad = forms.CharField(label='Ciudad', max_length=100)
+    municipio = forms.CharField(label='Municipio', max_length=100, help_text=AYUDA_MUNICIPIO)
     direccion = forms.CharField(label='Dirección', max_length=255)
 
+    # Ubicación de lo general a lo particular: Estado -> Ciudad -> Municipio
     field_order = [
-        'email', 'first_name', 'last_name', 'especialidad', 'ciudad', 'estado',
+        'email', 'first_name', 'last_name', 'especialidad', 'estado', 'ciudad', 'municipio',
         'direccion', 'username', 'password', 'telefono', 'terminos',
     ]
 
@@ -213,6 +217,7 @@ class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
                 usuario=usuario,
                 especialidad=self.cleaned_data['especialidad'],
                 ciudad=self.cleaned_data['ciudad'],
+                municipio=self.cleaned_data['municipio'],
                 estado=self.cleaned_data['estado'],
                 direccion=self.cleaned_data['direccion'],
             )
@@ -309,13 +314,14 @@ class PerfilEspecialistaForm(EspecialidadMixin, forms.ModelForm):
     class Meta:
         model = PerfilEspecialista
         fields = [
-            'especialidad', 'ciudad', 'estado', 'direccion',
+            'especialidad', 'estado', 'ciudad', 'municipio', 'direccion',
             'precio_min', 'precio_max', 'fecha_nacimiento', 'credenciales', 'trayectoria',
         ]
         labels = {
             'especialidad': 'Especialidad',
-            'ciudad': 'Ciudad',
             'estado': 'Estado',
+            'ciudad': 'Ciudad',
+            'municipio': 'Municipio',
             'direccion': 'Dirección del consultorio',
             'precio_min': 'Precio mínimo por sesión (pesos)',
             'precio_max': 'Precio máximo por sesión (pesos)',
@@ -324,6 +330,7 @@ class PerfilEspecialistaForm(EspecialidadMixin, forms.ModelForm):
             'trayectoria': 'Trayectoria',
         }
         help_texts = {
+            'municipio': AYUDA_MUNICIPIO,
             'precio_min': 'Opcional. Solo números, sin signo de pesos.',
             'credenciales': 'Opcional. Por ejemplo: licenciatura, cédula, certificaciones.',
             'trayectoria': 'Opcional. Tu experiencia en pocas líneas.',

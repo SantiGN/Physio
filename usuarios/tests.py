@@ -12,7 +12,7 @@ from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import include, path, reverse
 from django.views.defaults import permission_denied
 
-from .models import PerfilEspecialista, Usuario
+from .models import PerfilEspecialista, Usuario, formatear_ubicacion
 from .views import error_500
 
 CONTRASENA = 'Fisio-2026-segura'
@@ -118,8 +118,8 @@ def datos_especialista(**cambios):
     datos = datos_registro(
         email='luis@example.com', first_name='Luis', last_name='Pérez',
         username='luis_perez', especialidad='Fisioterapia deportiva',
-        ciudad='Guadalajara', estado='Jalisco', direccion='Av. Vallarta 123',
-        telefono='33 1234 5678',
+        ciudad='Guadalajara', municipio='Zapopan', estado='Jalisco',
+        direccion='Av. Vallarta 123', telefono='33 1234 5678',
     )
     datos.update(cambios)
     return datos
@@ -141,6 +141,7 @@ class RegistroEspecialistaTests(TestCase):
         perfil = usuario.perfil_especialista
         self.assertEqual(perfil.especialidad, 'Fisioterapia deportiva')
         self.assertEqual(perfil.ciudad, 'Guadalajara')
+        self.assertEqual(perfil.municipio, 'Zapopan')
         self.assertEqual(perfil.estado, 'Jalisco')
         self.assertEqual(perfil.direccion, 'Av. Vallarta 123')
         self.assertEqual(perfil.estado_verificacion, PerfilEspecialista.Verificacion.PENDIENTE)
@@ -176,7 +177,7 @@ class RegistroEspecialistaTests(TestCase):
         self.assertFalse(PerfilEspecialista.objects.exists())
 
     def test_campos_profesionales_y_telefono_obligatorios(self):
-        campos = ['especialidad', 'ciudad', 'estado', 'direccion', 'telefono']
+        campos = ['especialidad', 'estado', 'ciudad', 'municipio', 'direccion', 'telefono']
         respuesta = self.client.post(self.url, datos_especialista(**{c: '' for c in campos}))
 
         self.assertFalse(Usuario.objects.exists())
@@ -197,7 +198,8 @@ class RegistroEspecialistaTests(TestCase):
         form = self.client.get(self.url).context['form']
         self.assertEqual(list(form.fields), [
             'email', 'first_name', 'last_name', 'especialidad', 'especialidad_otra',
-            'ciudad', 'estado', 'direccion', 'username', 'password', 'telefono', 'terminos',
+            'estado', 'ciudad', 'municipio', 'direccion', 'username', 'password', 'telefono',
+            'terminos',
         ])
 
     def test_pantalla_tiene_textos_y_enlaces(self):
@@ -678,7 +680,8 @@ class MiCuentaTests(TestCase):
     def datos_doctor(self, **cambios):
         datos = {'email': 'luis@example.com', 'first_name': 'Luis', 'last_name': 'Pérez',
                  'telefono': '33 1234 5678', 'especialidad': 'Fisioterapia deportiva',
-                 'ciudad': 'Guadalajara', 'estado': 'Jalisco', 'direccion': 'Av. 1'}
+                 'ciudad': 'Guadalajara', 'municipio': 'Guadalajara', 'estado': 'Jalisco',
+                 'direccion': 'Av. 1'}
         datos.update(cambios)
         return datos
 
@@ -718,11 +721,11 @@ class MiCuentaTests(TestCase):
     def test_especialista_edita_perfil_sin_perder_verificacion(self):
         self.client.force_login(self.doctor)
         respuesta = self.client.post(
-            self.url, self.datos_doctor(ciudad='Zapopan', mostrar_telefono='on'))
+            self.url, self.datos_doctor(municipio='Zapopan', mostrar_telefono='on'))
         self.assertRedirects(respuesta, self.url)
         self.perfil.refresh_from_db()
         self.doctor.refresh_from_db()
-        self.assertEqual(self.perfil.ciudad, 'Zapopan')
+        self.assertEqual(self.perfil.municipio, 'Zapopan')
         self.assertTrue(self.doctor.mostrar_telefono)
         self.assertEqual(self.perfil.estado_verificacion,
                          PerfilEspecialista.Verificacion.VERIFICADO)
@@ -1578,7 +1581,8 @@ class EspecialidadesTests(TestCase):
     def datos_cuenta(self, **cambios):
         datos = {'email': 'luis@correo-privado.example', 'first_name': 'Luis',
                  'last_name': 'Pérez', 'telefono': '55 9876 5432', 'mostrar_telefono': 'on',
-                 'ciudad': 'Guadalajara', 'estado': 'Jalisco', 'direccion': 'Calle 1'}
+                 'ciudad': 'Guadalajara', 'municipio': 'Guadalajara', 'estado': 'Jalisco',
+                 'direccion': 'Calle 1'}
         datos.update(cambios)
         return datos
 
@@ -2127,3 +2131,268 @@ class ScriptSesionEnBaseTests(TestCase):
                           'innerHTML'):
             with self.subTest(prohibido=prohibido):
                 self.assertNotIn(prohibido, js)
+
+
+# ===== Municipio: formato de la ubicación, filtros en cascada, formularios =====
+
+class FormatoUbicacionTests(TestCase):
+    """'Municipio, Ciudad, Estado' sin repetir y sin comas sueltas."""
+
+    def test_formatos(self):
+        casos = [
+            (('Zapopan', 'Guadalajara', 'Jalisco'), 'Zapopan, Guadalajara, Jalisco'),
+            (('León', 'León', 'Guanajuato'), 'León, Guanajuato'),          # municipio = ciudad
+            (('Coyoacán', 'Ciudad de México', 'Ciudad de México'),
+             'Coyoacán, Ciudad de México'),                                   # ciudad = estado
+            (('Puebla', 'Puebla', 'Puebla'), 'Puebla'),
+            (('LEON', 'León', 'Guanajuato'), 'LEON, Guanajuato'),           # sin acentos/mayúsculas
+            (('', 'Guadalajara', 'Jalisco'), 'Guadalajara, Jalisco'),       # sin municipio
+            (('Zapopan', '', 'Jalisco'), 'Zapopan, Jalisco'),
+            (('Zapopan', 'Guadalajara', ''), 'Zapopan, Guadalajara'),
+            (('   ', ' Mérida ', None), 'Mérida'),                          # espacios y None
+            (('', '', ''), ''),
+        ]
+        for partes, esperado in casos:
+            with self.subTest(partes=partes):
+                resultado = formatear_ubicacion(*partes)
+                self.assertEqual(resultado, esperado)
+                self.assertFalse(resultado.startswith(',') or resultado.endswith(','))
+                self.assertNotIn(', ,', resultado)
+
+    def test_propiedad_del_modelo(self):
+        perfil = PerfilEspecialista(municipio='Zapopan', ciudad='Guadalajara', estado='Jalisco',
+                                    direccion='Av. 1')
+        self.assertEqual(perfil.ubicacion, 'Zapopan, Guadalajara, Jalisco')
+        self.assertIn('Av.%201%2C%20Zapopan%2C%20Guadalajara%2C%20Jalisco', perfil.enlace_maps)
+        # Perfil anterior a la migración: municipio vacío
+        viejo = PerfilEspecialista(municipio='', ciudad='Guadalajara', estado='Jalisco')
+        self.assertEqual(viejo.ubicacion, 'Guadalajara, Jalisco')
+
+    def test_perfil_y_tarjeta_usan_el_mismo_formato(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez', municipio='Zapopan')
+        leon = crear_especialista('leo', 'Leo', 'Ríos', ciudad='León', municipio='León',
+                                  estado='Guanajuato')
+        tarjetas = self.client.get(reverse('buscar_especialistas')).content.decode()
+        self.assertIn('<p class="tarjeta-especialista-lugar">Zapopan, Guadalajara, Jalisco</p>',
+                      tarjetas)
+        self.assertIn('<p class="tarjeta-especialista-lugar">León, Guanajuato</p>', tarjetas)
+        for p, texto in ((perfil, 'Zapopan, Guadalajara, Jalisco'), (leon, 'León, Guanajuato')):
+            with self.subTest(perfil=texto):
+                html = self.client.get(reverse('perfil_especialista', args=[p.pk])).content.decode()
+                self.assertIn(f'<dd>{texto}</dd>', html)
+        self.assertNotIn('León, León', tarjetas)
+
+
+class FiltrosEnCascadaTests(TestCase):
+    """Estado -> Ciudad -> Municipio, solo con lugares de perfiles verificados."""
+
+    url = reverse('buscar_especialistas')
+
+    def setUp(self):
+        crear_especialista('zap', 'Zoe', 'Zapopana', municipio='Zapopan')
+        crear_especialista('gdl', 'Gil', 'Tapatío', municipio='Guadalajara')
+        crear_especialista('pv', 'Pía', 'Vallarta', ciudad='Puerto Vallarta',
+                           municipio='Puerto Vallarta')
+        crear_especialista('spgg', 'Sam', 'Regio', ciudad='Monterrey',
+                           municipio='San Pedro Garza García', estado='Nuevo León')
+        crear_especialista('pend', 'Pedro', 'Pendiente', municipio='San Pedro Tlaquepaque',
+                           verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+
+    def buscar(self, **filtros):
+        return self.client.get(self.url, filtros)
+
+    def nombres(self, respuesta):
+        return [p.usuario.get_full_name() for p in respuesta.context['pagina'].object_list]
+
+    def test_sin_filtros_muestra_todas_las_opciones_publicas(self):
+        r = self.buscar()
+        self.assertEqual(r.context['estados'], ['Jalisco', 'Nuevo León'])
+        self.assertEqual(r.context['ciudades'], ['Guadalajara', 'Monterrey', 'Puerto Vallarta'])
+        self.assertEqual(r.context['municipios'], ['Guadalajara', 'Puerto Vallarta',
+                                                   'San Pedro Garza García', 'Zapopan'])
+        self.assertContains(r, '<label for="id_estado">Estado</label>')
+        self.assertContains(r, '<label for="id_municipio">Municipio</label>')
+        # El pendiente no aporta opciones
+        self.assertNotContains(r, 'Tlaquepaque')
+
+    def test_orden_de_los_selectores(self):
+        html = self.buscar().content.decode()
+        self.assertLess(html.index('id="id_estado"'), html.index('id="id_ciudad"'))
+        self.assertLess(html.index('id="id_ciudad"'), html.index('id="id_municipio"'))
+
+    def test_estado_limita_ciudades(self):
+        r = self.buscar(estado='Jalisco')
+        self.assertEqual(r.context['ciudades'], ['Guadalajara', 'Puerto Vallarta'])
+        self.assertEqual(sorted(self.nombres(r)), ['Gil Tapatío', 'Pía Vallarta', 'Zoe Zapopana'])
+        self.assertContains(r, 'Especialistas en Jalisco')
+        self.assertContains(r, '<option value="Jalisco" selected>')
+
+    def test_ciudad_limita_municipios(self):
+        r = self.buscar(estado='Jalisco', ciudad='Guadalajara')
+        self.assertEqual(r.context['municipios'], ['Guadalajara', 'Zapopan'])  # sin el pendiente
+        self.assertEqual(sorted(self.nombres(r)), ['Gil Tapatío', 'Zoe Zapopana'])
+
+    def test_ciudad_sin_estado_tambien_limita_municipios(self):
+        r = self.buscar(ciudad='Monterrey')
+        self.assertEqual(r.context['municipios'], ['San Pedro Garza García'])
+
+    def test_los_tres_filtros(self):
+        r = self.buscar(estado='Jalisco', ciudad='Guadalajara', municipio='Zapopan')
+        self.assertEqual(self.nombres(r), ['Zoe Zapopana'])
+        self.assertContains(r, 'Especialistas en Zapopan, Guadalajara, Jalisco')
+        self.assertContains(r, '<option value="Zapopan" selected>')
+
+    def test_municipio_inventado_se_ignora(self):
+        for municipio in ('Narnia', '<script>', 'x' * 5000, 'San Pedro Tlaquepaque'):
+            with self.subTest(municipio=municipio[:20]):
+                r = self.buscar(estado='Jalisco', ciudad='Guadalajara', municipio=municipio)
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.context['municipio'], '')
+                self.assertEqual(sorted(self.nombres(r)), ['Gil Tapatío', 'Zoe Zapopana'])
+                self.assertContains(r, 'Especialistas en Guadalajara, Jalisco')
+
+    def test_valores_de_otra_rama_se_ignoran(self):
+        # Ciudad que no es de ese estado
+        r = self.buscar(estado='Nuevo León', ciudad='Guadalajara')
+        self.assertEqual(r.context['ciudad'], '')
+        self.assertEqual(self.nombres(r), ['Sam Regio'])
+        # Municipio que no es de esa ciudad
+        r = self.buscar(ciudad='Monterrey', municipio='Zapopan')
+        self.assertEqual(r.context['municipio'], '')
+        self.assertEqual(self.nombres(r), ['Sam Regio'])
+        # Estado inventado
+        r = self.buscar(estado='Narnia')
+        self.assertEqual(r.context['estado'], '')
+        self.assertEqual(len(self.nombres(r)), 4)
+
+    def test_sin_acentos_ni_mayusculas(self):
+        r = self.buscar(estado='nuevo leon', municipio='SAN PEDRO GARZA GARCIA')
+        self.assertEqual(r.context['estado'], 'Nuevo León')
+        self.assertEqual(r.context['municipio'], 'San Pedro Garza García')
+        self.assertEqual(self.nombres(r), ['Sam Regio'])
+
+    def test_paginacion_y_regresar_conservan_los_filtros(self):
+        for i in range(11):
+            crear_especialista(f'zap{i}', f'Zapo{i:02}', 'Extra', municipio='Zapopan')
+        filtros = {'estado': 'Jalisco', 'ciudad': 'Guadalajara', 'municipio': 'Zapopan'}
+        r = self.buscar(**filtros)
+        self.assertContains(r, 'href="?estado=Jalisco&amp;ciudad=Guadalajara'
+                               '&amp;municipio=Zapopan&amp;pagina=2"')
+        r = self.buscar(**filtros, pagina='2')
+        self.assertEqual(r.context['municipio'], 'Zapopan')
+        self.assertContains(r, '?desde=busqueda&amp;estado=Jalisco&amp;ciudad=Guadalajara'
+                               '&amp;municipio=Zapopan&amp;pagina=2"')
+
+    def test_datos_para_la_cascada_en_la_pagina(self):
+        r = self.buscar()
+        self.assertContains(r, '<script id="datos-ubicaciones" type="application/json">')
+        self.assertContains(r, 'js/ubicacion.js')
+        datos = r.context['ubicaciones']
+        self.assertIn(['Jalisco', 'Guadalajara', 'Zapopan'], datos)
+        self.assertNotIn('San Pedro Tlaquepaque', str(datos))  # nada del pendiente
+        # Solo lugares: ni usuarios, ni correos, ni teléfonos
+        html = r.content.decode()
+        for privado in ('@correo-privado.example', '55 9876 5432', '"zap"', '"pend"'):
+            self.assertNotIn(privado, html)
+
+
+class MunicipioEnFormulariosTests(TestCase):
+
+    def test_registro_en_orden_y_obligatorio(self):
+        url = reverse('registro_especialista')
+        html = self.client.get(url).content.decode()
+        self.assertLess(html.index('id="id_estado"'), html.index('id="id_ciudad"'))
+        self.assertLess(html.index('id="id_ciudad"'), html.index('id="id_municipio"'))
+        self.assertIn('<label for="id_municipio">Municipio</label>', html)
+        respuesta = self.client.post(url, datos_especialista(municipio=''))
+        self.assertIn('municipio', respuesta.context['form'].errors)
+        self.assertFalse(PerfilEspecialista.objects.exists())
+
+    def test_registro_guarda_municipio(self):
+        self.client.post(reverse('registro_especialista'),
+                         datos_especialista(municipio='  Zapopan '))
+        self.assertEqual(PerfilEspecialista.objects.get().municipio, 'Zapopan')
+
+    def test_mi_cuenta_en_orden_y_guarda(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez')  # perfil viejo: municipio vacío
+        self.assertEqual(perfil.municipio, '')
+        self.client.force_login(perfil.usuario)
+        html = self.client.get(reverse('mi_cuenta')).content.decode()
+        self.assertLess(html.index('id="id_estado"'), html.index('id="id_ciudad"'))
+        self.assertLess(html.index('id="id_ciudad"'), html.index('id="id_municipio"'))
+        self.assertLess(html.index('id="id_municipio"'), html.index('id="id_direccion"'))
+        datos = {'email': 'luis@correo-privado.example', 'first_name': 'Luis',
+                 'last_name': 'Pérez', 'telefono': '55 9876 5432',
+                 'especialidad': 'Fisioterapia geriátrica', 'estado': 'Jalisco',
+                 'ciudad': 'Guadalajara', 'direccion': 'Calle 1'}
+        # Obligatorio también en Mi cuenta
+        respuesta = self.client.post(reverse('mi_cuenta'), {**datos, 'municipio': ''})
+        self.assertIn('municipio', respuesta.context['perfil_form'].errors)
+        # Con municipio se guarda
+        respuesta = self.client.post(reverse('mi_cuenta'), {**datos, 'municipio': 'Zapopan'})
+        self.assertRedirects(respuesta, reverse('mi_cuenta'))
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.municipio, 'Zapopan')
+
+    def test_paciente_no_tiene_municipio(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        self.assertNotContains(self.client.get(reverse('mi_cuenta')), 'id_municipio')
+        self.assertNotContains(self.client.get(reverse('registro_paciente')), 'id_municipio')
+
+
+@override_settings(DEBUG=True)
+class DatosEjemploMunicipiosTests(TestCase):
+
+    ALCALDIAS_CDMX = {'Álvaro Obregón', 'Azcapotzalco', 'Benito Juárez', 'Coyoacán',
+                      'Cuajimalpa de Morelos', 'Cuauhtémoc', 'Gustavo A. Madero', 'Iztacalco',
+                      'Iztapalapa', 'La Magdalena Contreras', 'Miguel Hidalgo', 'Milpa Alta',
+                      'Tláhuac', 'Tlalpan', 'Venustiano Carranza', 'Xochimilco'}
+    METRO_GDL = {'Guadalajara', 'Zapopan', 'San Pedro Tlaquepaque', 'Tonalá',
+                 'Tlajomulco de Zúñiga', 'El Salto'}
+    METRO_MTY = {'Monterrey', 'San Pedro Garza García', 'San Nicolás de los Garza',
+                 'Guadalupe', 'Apodaca', 'Santa Catarina', 'General Escobedo'}
+
+    def setUp(self):
+        from io import StringIO
+        from django.core.management import call_command
+        call_command('datos_ejemplo', stdout=StringIO())
+
+    def test_todos_tienen_municipio_que_corresponde(self):
+        for perfil in PerfilEspecialista.objects.all():
+            with self.subTest(perfil=perfil.pk):
+                self.assertTrue(perfil.municipio)
+                if perfil.ciudad == 'Ciudad de México':
+                    self.assertIn(perfil.municipio, self.ALCALDIAS_CDMX)
+                elif perfil.ciudad == 'Guadalajara':
+                    self.assertIn(perfil.municipio, self.METRO_GDL)
+                elif perfil.ciudad == 'Monterrey':
+                    self.assertIn(perfil.municipio, self.METRO_MTY)
+        originales = dict(PerfilEspecialista.objects.filter(
+            usuario__username__in=['ejemplo_laura', 'ejemplo_carlos', 'ejemplo_sofia'],
+        ).values_list('usuario__username', 'municipio'))
+        self.assertEqual(originales, {'ejemplo_laura': 'Benito Juárez',
+                                      'ejemplo_carlos': 'Coyoacán',
+                                      'ejemplo_sofia': 'Guadalajara'})
+
+    def test_varias_ciudades_con_mas_de_un_municipio_verificado(self):
+        por_ciudad = {}
+        for ciudad, municipio in PerfilEspecialista.objects.filter(
+                estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
+        ).values_list('ciudad', 'municipio'):
+            por_ciudad.setdefault(ciudad, set()).add(municipio)
+        varias = [c for c, municipios in por_ciudad.items() if len(municipios) > 1]
+        self.assertGreaterEqual(len(varias), 3)
+        for ciudad in ('Ciudad de México', 'Guadalajara', 'Monterrey'):
+            self.assertIn(ciudad, varias)
+
+    def test_la_cascada_funciona_con_los_datos_de_ejemplo(self):
+        r = self.client.get(reverse('buscar_especialistas'),
+                            {'estado': 'Jalisco', 'ciudad': 'Guadalajara'})
+        self.assertGreaterEqual(len(r.context['municipios']), 2)
+        self.assertEqual(r.context['ciudades'], ['Guadalajara'])
+        r = self.client.get(reverse('buscar_especialistas'),
+                            {'ciudad': 'Ciudad de México', 'municipio': 'Coyoacán'})
+        nombres = [p.usuario.get_full_name() for p in r.context['pagina'].object_list]
+        self.assertIn('Carlos Hernández Soto', nombres)
+        self.assertContains(r, 'Especialistas en Coyoacán, Ciudad de México')
