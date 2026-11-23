@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from datetime import date
 from unittest import mock
 
@@ -129,7 +130,7 @@ class RegistroEspecialistaTests(TestCase):
     def test_registro_correcto_crea_doctor_y_perfil_pendiente(self):
         respuesta = self.client.post(self.url, datos_especialista())
 
-        self.assertRedirects(respuesta, reverse('inicio'))
+        self.assertRedirects(respuesta, reverse('mi_cuenta'))
         usuario = Usuario.objects.get(username='luis_perez')
         self.assertEqual(usuario.rol, Usuario.Rol.DOCTOR)
         self.assertIsNotNone(usuario.terminos_aceptados_en)
@@ -145,20 +146,26 @@ class RegistroEspecialistaTests(TestCase):
         # Quedó con la sesión iniciada
         self.assertEqual(int(self.client.session['_auth_user_id']), usuario.pk)
 
-    def test_inicio_muestra_aviso_de_cuenta_pendiente(self):
-        self.client.post(self.url, datos_especialista())
-        respuesta = self.client.get(reverse('inicio'))
+    def test_recien_registrado_llega_a_mi_cuenta_con_el_aviso(self):
+        # follow=True sigue la redirección y devuelve la página final
+        respuesta = self.client.post(self.url, datos_especialista(), follow=True)
+        self.assertEqual(respuesta.redirect_chain, [(reverse('mi_cuenta'), 302)])
+        self.assertTemplateUsed(respuesta, 'usuarios/mi_cuenta.html')
         self.assertContains(respuesta, 'Tu cuenta está pendiente de verificación')
+
+    def test_aviso_ya_no_esta_en_el_inicio(self):
+        self.client.post(self.url, datos_especialista())
+        self.assertNotContains(self.client.get(reverse('inicio')), 'pendiente de verificación')
 
     def test_aviso_no_aparece_si_esta_verificado_ni_a_pacientes(self):
         self.client.post(self.url, datos_especialista())
         PerfilEspecialista.objects.update(
             estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
-        self.assertNotContains(self.client.get(reverse('inicio')), 'pendiente de verificación')
+        self.assertNotContains(self.client.get(reverse('mi_cuenta')), 'pendiente de verificación')
 
         self.client.logout()
         self.client.post(reverse('registro_paciente'), datos_registro())
-        self.assertNotContains(self.client.get(reverse('inicio')), 'pendiente de verificación')
+        self.assertNotContains(self.client.get(reverse('mi_cuenta')), 'pendiente de verificación')
 
     def test_sin_terminos_no_crea_nada(self):
         datos = datos_especialista()
@@ -188,8 +195,8 @@ class RegistroEspecialistaTests(TestCase):
     def test_campos_en_el_orden_pedido(self):
         form = self.client.get(self.url).context['form']
         self.assertEqual(list(form.fields), [
-            'email', 'first_name', 'last_name', 'especialidad', 'ciudad', 'estado',
-            'direccion', 'username', 'password', 'telefono', 'terminos',
+            'email', 'first_name', 'last_name', 'especialidad', 'especialidad_otra',
+            'ciudad', 'estado', 'direccion', 'username', 'password', 'telefono', 'terminos',
         ])
 
     def test_pantalla_tiene_textos_y_enlaces(self):
@@ -657,7 +664,7 @@ class MiCuentaTests(TestCase):
             'luis', 'luis@example.com', CONTRASENA, first_name='Luis', last_name='Pérez',
             rol=Usuario.Rol.DOCTOR, telefono='33 1234 5678')
         self.perfil = PerfilEspecialista.objects.create(
-            usuario=self.doctor, especialidad='Deportiva', ciudad='Guadalajara',
+            usuario=self.doctor, especialidad='Fisioterapia deportiva', ciudad='Guadalajara',
             estado='Jalisco', direccion='Av. 1',
             estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
 
@@ -669,7 +676,7 @@ class MiCuentaTests(TestCase):
 
     def datos_doctor(self, **cambios):
         datos = {'email': 'luis@example.com', 'first_name': 'Luis', 'last_name': 'Pérez',
-                 'telefono': '33 1234 5678', 'especialidad': 'Deportiva',
+                 'telefono': '33 1234 5678', 'especialidad': 'Fisioterapia deportiva',
                  'ciudad': 'Guadalajara', 'estado': 'Jalisco', 'direccion': 'Av. 1'}
         datos.update(cambios)
         return datos
@@ -934,7 +941,7 @@ class ProximamenteRegresarAlPerfilTests(TestCase):
             'luis', 'luis@example.com', CONTRASENA, first_name='Luis', last_name='Pérez',
             rol=Usuario.Rol.DOCTOR)
         self.perfil = PerfilEspecialista.objects.create(
-            usuario=doctor, especialidad='Deportiva', ciudad='Guadalajara',
+            usuario=doctor, especialidad='Fisioterapia deportiva', ciudad='Guadalajara',
             estado='Jalisco', direccion='Av. 1',
             estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
         self.url_perfil = reverse('perfil_especialista', args=[self.perfil.pk])
@@ -1022,29 +1029,132 @@ class DatosEjemploTests(TestCase):
         call_command('datos_ejemplo', *argumentos, stdout=StringIO())
 
     @override_settings(DEBUG=True)
-    def test_crea_especialistas_y_pacientes(self):
+    def test_crea_50_especialistas_y_2_pacientes(self):
         self.correr()
         perfiles = PerfilEspecialista.objects.filter(usuario__username__startswith='ejemplo_')
-        self.assertEqual(perfiles.count(), 5)
-        self.assertEqual(perfiles.filter(
-            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO).count(), 4)
+        self.assertEqual(perfiles.count(), 50)
+        self.assertEqual(Usuario.objects.filter(
+            username__startswith='ejemplo_', rol=Usuario.Rol.DOCTOR).count(), 50)
         self.assertEqual(Usuario.objects.filter(
             username__startswith='ejemplo_', rol=Usuario.Rol.PACIENTE).count(), 2)
-        laura = Usuario.objects.get(username='ejemplo_laura')
-        self.assertTrue(laura.check_password('Physio-Ejemplo-2026'))
-        self.assertFalse(laura.is_staff)
-        # Los 5 especialistas traen los datos del perfil público, y son válidos
-        for perfil in perfiles:
-            self.assertTrue(perfil.precio_min and perfil.precio_max)
-            self.assertTrue(perfil.fecha_nacimiento)
-            self.assertTrue(perfil.credenciales and perfil.trayectoria)
-            perfil.clean()
+        # Todas las cuentas: misma contraseña, correo @example.com, sin permisos de admin
+        for cuenta in Usuario.objects.filter(username__startswith='ejemplo_'):
+            self.assertTrue(cuenta.check_password('Physio-Ejemplo-2026'))
+            self.assertEqual(cuenta.email, f'{cuenta.username}@example.com')
+            self.assertFalse(cuenta.is_staff or cuenta.is_superuser)
+        # Todos traen los datos del perfil público, y son válidos
+        for perfil in perfiles.select_related('usuario'):
+            with self.subTest(usuario=perfil.usuario.username):
+                self.assertTrue(perfil.precio_min and perfil.precio_max)
+                self.assertTrue(perfil.fecha_nacimiento)
+                self.assertTrue(perfil.credenciales and perfil.trayectoria)
+                perfil.clean()
+                self.assertGreaterEqual(
+                    sum(c.isdigit() for c in perfil.usuario.telefono), 10)
+        # Algunos no muestran su teléfono
+        self.assertTrue(perfiles.filter(usuario__mostrar_telefono=False).exists())
 
     @override_settings(DEBUG=True)
-    def test_correrlo_dos_veces_no_duplica(self):
+    def test_estados_3_pendientes_y_1_rechazado(self):
         self.correr()
+        Verificacion = PerfilEspecialista.Verificacion
+        conteo = Counter(PerfilEspecialista.objects.values_list('estado_verificacion', flat=True))
+        self.assertEqual(conteo[Verificacion.PENDIENTE], 3)
+        self.assertEqual(conteo[Verificacion.RECHAZADO], 1)
+        self.assertEqual(conteo[Verificacion.VERIFICADO], 46)
+        marta = PerfilEspecialista.objects.get(usuario__username='ejemplo_marta')
+        self.assertEqual(marta.estado_verificacion, Verificacion.PENDIENTE)
+
+    @override_settings(DEBUG=True)
+    def test_cubre_las_17_especialidades_con_al_menos_2(self):
+        from .especialidades import ESPECIALIDADES
         self.correr()
-        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 7)
+        conteo = Counter(PerfilEspecialista.objects.values_list('especialidad', flat=True))
+        # Contamos solo verificados: así cada especialidad se ve en el directorio
+        verificados = Counter(PerfilEspecialista.objects.filter(
+            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
+        ).values_list('especialidad', flat=True))
+        for especialidad in ESPECIALIDADES:
+            with self.subTest(especialidad=especialidad):
+                self.assertGreaterEqual(conteo[especialidad], 2)
+                self.assertGreaterEqual(verificados[especialidad], 2)
+        # Y 2 escritas a mano con "Otra"
+        self.assertEqual(conteo['Rehabilitación vestibular'], 1)
+        self.assertEqual(conteo['Drenaje linfático'], 1)
+
+    @override_settings(DEBUG=True)
+    def test_ciudades_con_su_estado_y_nombres_sin_repetir(self):
+        self.correr()
+        estados = {'Ciudad de México': 'Ciudad de México', 'Guadalajara': 'Jalisco',
+                   'Monterrey': 'Nuevo León', 'Puebla': 'Puebla', 'Querétaro': 'Querétaro',
+                   'Mérida': 'Yucatán', 'León': 'Guanajuato', 'Tijuana': 'Baja California',
+                   'Toluca': 'Estado de México', 'Oaxaca': 'Oaxaca'}
+        perfiles = PerfilEspecialista.objects.select_related('usuario')
+        self.assertEqual({p.ciudad for p in perfiles}, set(estados))  # las 10 ciudades
+        for perfil in perfiles:
+            self.assertEqual(perfil.estado, estados[perfil.ciudad])
+        nombres = [p.usuario.get_full_name() for p in perfiles]
+        self.assertEqual(len(nombres), len(set(nombres)))
+
+    @override_settings(DEBUG=True)
+    def test_los_5_originales_conservan_sus_datos(self):
+        self.correr()
+        laura = PerfilEspecialista.objects.select_related('usuario').get(
+            usuario__username='ejemplo_laura')
+        self.assertEqual(laura.usuario.get_full_name(), 'Laura Méndez Ruiz')
+        self.assertEqual(laura.especialidad, 'Fisioterapia deportiva')
+        self.assertEqual(laura.direccion, 'Av. Insurgentes Sur 1234, Del Valle')
+        self.assertEqual(laura.usuario.telefono, '55 1234 5678')
+        self.assertEqual((laura.precio_min, laura.precio_max), (600, 900))
+        self.assertEqual(laura.fecha_nacimiento, date(1988, 4, 12))
+        originales = {
+            'ejemplo_carlos': ('Carlos Hernández Soto', 'Fisioterapia neurológica',
+                               'Ciudad de México', 'verificado', date(1982, 9, 3)),
+            'ejemplo_sofia': ('Sofía Ramírez Ortega', 'Fisioterapia geriátrica',
+                              'Guadalajara', 'verificado', date(1991, 1, 27)),
+            'ejemplo_diego': ('Diego Torres Vega', 'Fisioterapia pediátrica',
+                              'Monterrey', 'verificado', date(1993, 6, 18)),
+            'ejemplo_marta': ('Marta Jiménez Cruz', 'Fisioterapia cardiorrespiratoria',
+                              'Ciudad de México', 'pendiente', date(1986, 11, 5)),
+        }
+        for usuario, (nombre, especialidad, ciudad, estado, nacimiento) in originales.items():
+            with self.subTest(usuario=usuario):
+                perfil = PerfilEspecialista.objects.select_related('usuario').get(
+                    usuario__username=usuario)
+                self.assertEqual(perfil.usuario.get_full_name(), nombre)
+                self.assertEqual(perfil.especialidad, especialidad)
+                self.assertEqual(perfil.ciudad, ciudad)
+                self.assertEqual(perfil.estado_verificacion, estado)
+                self.assertEqual(perfil.fecha_nacimiento, nacimiento)
+                self.assertTrue(perfil.usuario.mostrar_telefono)
+
+    @override_settings(DEBUG=True)
+    def test_correrlo_dos_veces_no_duplica_y_da_lo_mismo(self):
+        self.correr()
+        antes = list(PerfilEspecialista.objects.order_by('usuario__username').values(
+            'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
+            'fecha_nacimiento', 'estado_verificacion'))
+        self.correr()
+        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 52)
+        self.assertEqual(PerfilEspecialista.objects.count(), 50)
+        despues = list(PerfilEspecialista.objects.order_by('usuario__username').values(
+            'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
+            'fecha_nacimiento', 'estado_verificacion'))
+        self.assertEqual(antes, despues)  # datos fijos: siempre lo mismo
+
+    @override_settings(DEBUG=True)
+    def test_imprime_resumen_y_no_la_lista(self):
+        from io import StringIO
+        from django.core.management import call_command
+        salida = StringIO()
+        call_command('datos_ejemplo', stdout=salida)
+        texto = salida.getvalue()
+        self.assertIn('50 especialistas y 2 pacientes', texto)
+        self.assertIn('Pendiente: 3', texto)
+        self.assertIn('Rechazado: 1', texto)
+        self.assertIn('Verificado: 46', texto)
+        self.assertIn('Fisioterapia deportiva', texto)
+        self.assertNotIn('ejemplo_alejandro', texto)  # no lista a cada persona
 
     @override_settings(DEBUG=True)
     def test_borrar_solo_quita_las_cuentas_de_ejemplo(self):
@@ -1060,4 +1170,607 @@ class DatosEjemploTests(TestCase):
         from django.core.management import CommandError
         with self.assertRaises(CommandError):
             self.correr()
-        self.assertFalse(Usuario.objects.exists())    
+        self.assertFalse(Usuario.objects.exists())
+
+
+def crear_especialista(usuario, nombre, apellido, especialidad='Fisioterapia geriátrica',
+                       ciudad='Guadalajara', estado='Jalisco',
+                       verificacion=PerfilEspecialista.Verificacion.VERIFICADO, **datos):
+    """Crea un usuario doctor con su perfil (verificado, salvo que se diga otra cosa)."""
+    doctor = Usuario.objects.create_user(
+        usuario, f'{usuario}@correo-privado.example', CONTRASENA,
+        first_name=nombre, last_name=apellido, rol=Usuario.Rol.DOCTOR,
+        telefono='55 9876 5432', mostrar_telefono=True)
+    return PerfilEspecialista.objects.create(
+        usuario=doctor, especialidad=especialidad, ciudad=ciudad, estado=estado,
+        direccion='Calle 1', estado_verificacion=verificacion, **datos)
+
+
+class BuscarEspecialistasTests(TestCase):
+    """RF-07: directorio público con filtros de texto y ciudad."""
+
+    def setUp(self):
+        self.url = reverse('buscar_especialistas')
+        self.luis = crear_especialista(
+            'luis_fisio', 'Luis', 'Pérez', 'Fisioterapia deportiva',
+            precio_min=600, precio_max=900)
+        self.ana = crear_especialista(
+            'ana_fisio', 'Ana', 'García', 'Fisioterapia neurológica',
+            ciudad='Puebla', estado='Puebla')
+        self.pendiente = crear_especialista(
+            'pend_fisio', 'Pedro', 'Pendiente', 'Fisioterapia deportiva',
+            ciudad='Mérida', estado='Yucatán',
+            verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.rechazado = crear_especialista(
+            'rech_fisio', 'Raúl', 'Rechazado', ciudad='Toluca', estado='México',
+            verificacion=PerfilEspecialista.Verificacion.RECHAZADO)
+        self.inactivo = crear_especialista(
+            'inac_fisio', 'Iván', 'Inactivo', ciudad='Oaxaca', estado='Oaxaca')
+        Usuario.objects.filter(pk=self.inactivo.usuario.pk).update(is_active=False)
+
+    def nombres(self, respuesta):
+        return [p.usuario.get_full_name() for p in respuesta.context['pagina'].object_list]
+
+    def test_ruta_y_funciona_sin_sesion(self):
+        self.assertEqual(self.url, '/especialistas/')
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'usuarios/buscar_especialistas.html')
+
+    def test_solo_verificados_y_activos(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(self.nombres(respuesta), ['Ana García', 'Luis Pérez'])  # alfabético
+        for oculto in ('Pedro Pendiente', 'Raúl Rechazado', 'Iván Inactivo'):
+            self.assertNotContains(respuesta, oculto)
+
+    def test_tarjeta_muestra_datos_publicos(self):
+        respuesta = self.client.get(self.url)
+        for texto in ('LP', 'Luis Pérez', 'Fisioterapia deportiva', 'Verificado',
+                      'Guadalajara, Jalisco', 'Precio aproximado: $600 – $900 por sesión',
+                      'Ver perfil'):
+            self.assertContains(respuesta, texto)
+        url_perfil = reverse('perfil_especialista', args=[self.luis.pk])
+        self.assertContains(respuesta, f'href="{url_perfil}?desde=busqueda"')
+
+    def test_sin_precio_no_muestra_precio(self):
+        respuesta = self.client.get(self.url, {'q': 'Ana'})
+        self.assertNotContains(respuesta, 'Precio aproximado')
+
+    def test_html_no_tiene_correos_usuarios_ni_telefonos(self):
+        html = self.client.get(self.url).content.decode()
+        self.assertNotIn('@correo-privado.example', html)
+        self.assertNotIn('55 9876 5432', html)
+        for usuario in ('luis_fisio', 'ana_fisio', 'pend_fisio'):
+            self.assertNotIn(usuario, html)
+
+    def test_filtra_por_nombre_apellido_y_especialidad(self):
+        for texto, esperado in (('luis', ['Luis Pérez']), ('García', ['Ana García']),
+                                ('neurológica', ['Ana García']),
+                                ('luis deportiva', ['Luis Pérez']),
+                                ('Luis Pérez', ['Luis Pérez'])):
+            with self.subTest(texto=texto):
+                self.assertEqual(self.nombres(self.client.get(self.url, {'q': texto})), esperado)
+
+    def test_mayusculas_y_acentos_no_importan(self):
+        for texto in ('LUIS', 'perez', 'PÉREZ', 'DEPORTIVA'):
+            with self.subTest(texto=texto):
+                self.assertEqual(self.nombres(self.client.get(self.url, {'q': texto})),
+                                 ['Luis Pérez'])
+
+    def test_filtra_por_ciudad_con_titulo(self):
+        respuesta = self.client.get(self.url, {'ciudad': 'Puebla'})
+        self.assertEqual(self.nombres(respuesta), ['Ana García'])
+        self.assertContains(respuesta, 'Especialistas en Puebla')
+        self.assertContains(respuesta, '<option value="Puebla" selected>')
+
+    def test_texto_y_ciudad_juntos(self):
+        respuesta = self.client.get(self.url, {'q': 'luis', 'ciudad': 'Puebla'})
+        self.assertEqual(self.nombres(respuesta), [])
+
+    def test_ciudad_desconocida_se_ignora(self):
+        respuesta = self.client.get(self.url, {'ciudad': 'Mérida'})  # solo tiene un pendiente
+        self.assertEqual(respuesta.context['ciudad'], '')
+        self.assertEqual(len(self.nombres(respuesta)), 2)
+
+    def test_selector_solo_tiene_ciudades_de_verificados(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.context['ciudades'], ['Guadalajara', 'Puebla'])
+        self.assertContains(respuesta, '<option value="">Todas</option>')
+        for ciudad in ('Mérida', 'Toluca', 'Oaxaca'):
+            self.assertNotContains(respuesta, f'<option value="{ciudad}"')
+
+    def test_selector_sin_repetidas_y_en_orden(self):
+        crear_especialista('otro_gdl', 'Beto', 'Ruiz')  # otra vez Guadalajara
+        crear_especialista('otro_ags', 'Carla', 'Díaz', ciudad='Aguascalientes',
+                           estado='Aguascalientes')
+        self.assertEqual(self.client.get(self.url).context['ciudades'],
+                         ['Aguascalientes', 'Guadalajara', 'Puebla'])
+
+    def test_estado_vacio_con_enlace_para_quitar_filtros(self):
+        respuesta = self.client.get(self.url, {'q': 'nadie se llama así'})
+        self.assertContains(respuesta, 'No encontramos especialistas con esos filtros')
+        self.assertContains(respuesta, f'href="{self.url}">Quitar los filtros')
+
+    def test_texto_de_mas_de_100_caracteres_no_rompe(self):
+        respuesta = self.client.get(self.url, {'q': 'x' * 5000})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(len(respuesta.context['q']), 100)
+        self.assertContains(respuesta, 'maxlength="100"')
+
+    def test_valores_raros_no_rompen(self):
+        for datos in ({'q': "' OR 1=1 --"}, {'q': '%_%'}, {'ciudad': '<script>'},
+                      {'pagina': 'abc'}, {'pagina': '99999'}, {'pagina': '-1'}):
+            with self.subTest(datos=datos):
+                self.assertEqual(self.client.get(self.url, datos).status_code, 200)
+
+    def test_no_permite_html_en_resultados(self):
+        PerfilEspecialista.objects.filter(pk=self.luis.pk).update(
+            especialidad='<script>alert(1)</script>')
+        respuesta = self.client.get(self.url)
+        self.assertNotContains(respuesta, '<script>alert(1)</script>')
+        self.assertContains(respuesta, '&lt;script&gt;')
+
+
+class PaginacionBusquedaTests(TestCase):
+    """10 resultados por página; los enlaces conservan los filtros."""
+
+    def setUp(self):
+        self.url = reverse('buscar_especialistas')
+        for i in range(12):
+            crear_especialista(f'gdl_{i}', f'Nombre{i:02d}', 'Deportivo',
+                               especialidad='Fisioterapia deportiva')
+        crear_especialista('pue', 'Otra', 'Persona', ciudad='Puebla', estado='Puebla')
+
+    def test_diez_por_pagina(self):
+        respuesta = self.client.get(self.url, {'q': 'deportiva'})
+        self.assertEqual(len(respuesta.context['pagina'].object_list), 10)
+        self.assertContains(respuesta, 'Página 1 de 2')
+        respuesta = self.client.get(self.url, {'q': 'deportiva', 'pagina': '2'})
+        self.assertEqual(len(respuesta.context['pagina'].object_list), 2)
+
+    def test_enlaces_conservan_filtros(self):
+        filtros = {'q': 'fisio deportiva', 'ciudad': 'Guadalajara'}
+        # & se escribe &amp; dentro del HTML
+        respuesta = self.client.get(self.url, filtros)
+        self.assertContains(
+            respuesta, 'href="?q=fisio+deportiva&amp;ciudad=Guadalajara&amp;pagina=2"')
+        respuesta = self.client.get(self.url, dict(filtros, pagina='2'))
+        self.assertContains(
+            respuesta, 'href="?q=fisio+deportiva&amp;ciudad=Guadalajara&amp;pagina=1"')
+        self.assertEqual(len(respuesta.context['pagina'].object_list), 2)
+
+    def test_ver_perfil_lleva_filtros_y_pagina(self):
+        respuesta = self.client.get(
+            self.url, {'q': 'deportiva', 'ciudad': 'Guadalajara', 'pagina': '2'})
+        self.assertContains(
+            respuesta, '?desde=busqueda&amp;q=deportiva&amp;ciudad=Guadalajara&amp;pagina=2"')
+
+
+class RegresarDelPerfilALaBusquedaTests(TestCase):
+    """El Regresar del perfil vuelve a la búsqueda con sus filtros, o al inicio."""
+
+    def setUp(self):
+        self.perfil = crear_especialista('luis', 'Luis', 'Pérez', ciudad='Guadalajara')
+        self.url = reverse('perfil_especialista', args=[self.perfil.pk])
+        self.busqueda = reverse('buscar_especialistas')
+
+    def regresar(self, datos):
+        respuesta = self.client.get(self.url, datos)
+        self.assertEqual(respuesta.status_code, 200)
+        return re.search(r'class="boton-regresar" href="([^"]*)"',
+                         respuesta.content.decode()).group(1)
+
+    def test_sin_desde_regresa_al_inicio(self):
+        self.assertEqual(self.regresar({}), reverse('inicio'))
+
+    def test_desde_busqueda_sin_filtros(self):
+        self.assertEqual(self.regresar({'desde': 'busqueda'}), self.busqueda)
+
+    def test_conserva_filtros_y_pagina(self):
+        self.assertEqual(
+            self.regresar({'desde': 'busqueda', 'q': 'Luis Pérez', 'ciudad': 'guadalajara',
+                           'pagina': '3'}),
+            f'{self.busqueda}?q=Luis+P%C3%A9rez&amp;ciudad=Guadalajara&amp;pagina=3')
+
+    def test_el_enlace_de_la_busqueda_regresa_a_ella(self):
+        respuesta = self.client.get(self.busqueda, {'q': 'luis', 'ciudad': 'Guadalajara'})
+        enlace = re.search(r'href="(/especialistas/\d+/\?[^"]*)"',
+                           respuesta.content.decode()).group(1).replace('&amp;', '&')
+        html = self.client.get(enlace).content.decode()
+        self.assertIn(
+            f'class="boton-regresar" href="{self.busqueda}?q=luis&amp;ciudad=Guadalajara"', html)
+
+    def test_rechaza_valores_inseguros(self):
+        for valor in ('https://malo.example.com', '//malo.example.com',
+                      'javascript:alert(1)', 'Busqueda', ''):
+            with self.subTest(valor=valor):
+                self.assertEqual(self.regresar({'desde': valor}), reverse('inicio'))
+
+    def test_limpia_filtros_inseguros(self):
+        regreso = self.regresar({
+            'desde': 'busqueda', 'q': '"><script>alert(1)</script>',
+            'ciudad': 'https://malo.example.com', 'pagina': '//malo.example.com',
+            'next': 'https://malo.example.com'})
+        self.assertTrue(regreso.startswith(f'{self.busqueda}?q='))
+        self.assertNotIn('malo', regreso)
+        self.assertNotIn('<', regreso)
+        self.assertNotIn('"', regreso)
+
+    def test_texto_largo_se_recorta(self):
+        regreso = self.regresar({'desde': 'busqueda', 'q': 'x' * 500})
+        self.assertEqual(regreso, f'{self.busqueda}?q={"x" * 100}')
+
+
+class InicioEsElBuscadorTests(TestCase):
+    """El inicio (/) es el buscador: mismo formulario, tarjetas y paginación."""
+
+    def setUp(self):
+        self.url = reverse('inicio')
+        self.perfil = crear_especialista('luis_fisio', 'Luis', 'Pérez', 'Fisioterapia deportiva')
+        self.paciente = Usuario.objects.create_user(
+            'ana', 'ana@example.com', CONTRASENA, first_name='Ana')
+
+    def revisar_buscador(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'usuarios/buscar_especialistas.html')
+        for texto in (f'action="{self.url}"', 'name="q"', 'name="ciudad"',
+                      'Buscar</button>', 'Luis Pérez', 'Ver perfil'):
+            self.assertContains(respuesta, texto)
+        return respuesta
+
+    def test_buscador_sin_sesion(self):
+        self.revisar_buscador()
+
+    def test_buscador_con_sesion(self):
+        self.client.force_login(self.paciente)
+        self.revisar_buscador()
+
+    def test_ya_no_muestra_datos_de_la_cuenta(self):
+        self.client.force_login(self.paciente)
+        respuesta = self.client.get(self.url)
+        self.assertNotContains(respuesta, 'Tu tipo de cuenta')
+        self.assertNotContains(respuesta, 'Hola, ')
+        self.assertNotContains(respuesta, 'boton-secundario" href="/mi-cuenta/"')
+        self.assertNotContains(respuesta, '>Mi cuenta</a>')
+        # La cuenta sigue en la barra: el nombre lleva a Mi cuenta y está Salir
+        self.assertContains(respuesta, f'class="barra-usuario" href="{reverse("mi_cuenta")}"')
+        self.assertContains(respuesta, f'action="{reverse("salir")}"')
+
+    def test_filtros_y_paginacion_en_el_inicio(self):
+        for i in range(11):
+            crear_especialista(f'gdl_{i}', f'Nombre{i:02d}', 'Deportivo',
+                               especialidad='Fisioterapia deportiva')
+        respuesta = self.client.get(self.url, {'q': 'deportiva', 'ciudad': 'Guadalajara'})
+        self.assertEqual(len(respuesta.context['pagina'].object_list), 10)
+        self.assertContains(respuesta, 'href="?q=deportiva&amp;ciudad=Guadalajara&amp;pagina=2"')
+        self.assertContains(respuesta, 'Especialistas en Guadalajara')
+
+    def test_quitar_filtros_vuelve_al_inicio(self):
+        respuesta = self.client.get(self.url, {'q': 'nadie'})
+        self.assertContains(respuesta, f'href="{self.url}">Quitar los filtros')
+
+    def test_sin_boton_regresar_en_el_inicio(self):
+        self.assertNotContains(self.client.get(self.url), 'class="boton-regresar"')
+        # En /especialistas/ sí está y lleva al inicio
+        self.assertContains(self.client.get(reverse('buscar_especialistas')),
+                            f'class="boton-regresar" href="{self.url}"')
+
+    def test_ver_perfil_desde_el_inicio_regresa_al_inicio_con_filtros(self):
+        respuesta = self.client.get(self.url, {'q': 'luis'})
+        url_perfil = reverse('perfil_especialista', args=[self.perfil.pk])
+        self.assertContains(respuesta, f'href="{url_perfil}?desde=inicio&amp;q=luis"')
+        html = self.client.get(url_perfil, {'desde': 'inicio', 'q': 'luis'}).content.decode()
+        self.assertIn(f'class="boton-regresar" href="{self.url}?q=luis"', html)
+
+    def test_especialistas_sigue_funcionando(self):
+        self.assertEqual(reverse('buscar_especialistas'), '/especialistas/')
+        self.assertContains(self.client.get(reverse('buscar_especialistas')), 'Luis Pérez')
+
+
+class MiCuentaTipoDeCuentaTests(TestCase):
+    """Mi cuenta muestra el tipo de cuenta (antes estaba en el inicio)."""
+
+    def test_muestra_tipo_de_cuenta(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        self.assertContains(self.client.get(reverse('mi_cuenta')),
+                            'Tipo de cuenta: <strong>Paciente</strong>')
+
+    def test_especialista_ve_tipo_y_aviso_arriba(self):
+        perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(perfil.usuario)
+        html = self.client.get(reverse('mi_cuenta')).content.decode()
+        self.assertIn('Tipo de cuenta: <strong>Especialista</strong>', html)
+        # El aviso va arriba: antes del formulario
+        self.assertLess(html.index('pendiente de verificación'), html.index('<form method="post" class="formulario"'))
+
+
+class SinComentariosVisiblesTests(TestCase):
+    """Un {# #} de varias líneas se ve como texto en pantalla. Ninguna página debe tenerlo."""
+
+    def test_ninguna_pagina_muestra_comentarios(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        rutas = [reverse('inicio'), reverse('buscar_especialistas'),
+                 reverse('perfil_especialista', args=[perfil.pk]),
+                 reverse('registro'), reverse('registro_paciente'),
+                 reverse('registro_especialista'), reverse('entrar')]
+        for ruta in rutas:
+            with self.subTest(ruta=ruta):
+                self.assertNotContains(self.client.get(ruta), '{#')
+        # Con sesión: inicio, perfil y Mi cuenta (de paciente y de especialista)
+        for usuario in (paciente, perfil.usuario):
+            self.client.force_login(usuario)
+            for ruta in (reverse('inicio'), reverse('mi_cuenta'), rutas[2]):
+                with self.subTest(usuario=usuario.username, ruta=ruta):
+                    self.assertNotContains(self.client.get(ruta), '{#')
+
+
+class EspecialidadesTests(TestCase):
+    """Lista única de especialidades: selector con "Otra" en registro y Mi cuenta."""
+
+    url_registro = reverse('registro_especialista')
+    url_cuenta = reverse('mi_cuenta')
+
+    def test_lista_tiene_17_sin_repetir(self):
+        from .especialidades import ESPECIALIDADES
+        self.assertEqual(len(ESPECIALIDADES), 17)
+        self.assertEqual(len(set(ESPECIALIDADES)), 17)
+        self.assertEqual(ESPECIALIDADES[0], 'Fisioterapia ortopédica y traumatológica')
+        self.assertEqual(ESPECIALIDADES[-1], 'Fisioterapia dermatofuncional y estética')
+
+    # --- Registro ---
+
+    def test_registro_con_especialidad_de_la_lista(self):
+        respuesta = self.client.post(self.url_registro, datos_especialista(
+            especialidad='Acupuntura y punción seca', especialidad_otra='se ignora'))
+        self.assertRedirects(respuesta, self.url_cuenta)
+        self.assertEqual(PerfilEspecialista.objects.get().especialidad,
+                         'Acupuntura y punción seca')
+
+    def test_registro_con_otra_guarda_el_texto(self):
+        respuesta = self.client.post(self.url_registro, datos_especialista(
+            especialidad='otra', especialidad_otra='  Fisioterapia vestibular  '))
+        self.assertRedirects(respuesta, self.url_cuenta)
+        self.assertEqual(PerfilEspecialista.objects.get().especialidad, 'Fisioterapia vestibular')
+
+    def test_otra_sin_texto_da_error(self):
+        respuesta = self.client.post(self.url_registro, datos_especialista(
+            especialidad='otra', especialidad_otra='   '))
+        self.assertFalse(Usuario.objects.exists())
+        self.assertEqual(respuesta.context['form'].errors['especialidad_otra'],
+                         ['Escribe tu especialidad.'])
+
+    def test_otra_con_mas_de_100_caracteres_da_error(self):
+        respuesta = self.client.post(self.url_registro, datos_especialista(
+            especialidad='otra', especialidad_otra='x' * 101))
+        self.assertFalse(Usuario.objects.exists())
+        self.assertIn('especialidad_otra', respuesta.context['form'].errors)
+
+    def test_valor_fuera_de_la_lista_se_rechaza(self):
+        for valor in ('Brujería', 'Fisioterapia general', 'OTRA', '<script>'):
+            with self.subTest(valor=valor):
+                respuesta = self.client.post(self.url_registro, datos_especialista(
+                    especialidad=valor, especialidad_otra='Algo'))
+                self.assertFalse(Usuario.objects.exists())
+                self.assertEqual(respuesta.context['form'].errors['especialidad'],
+                                 ['Elige una especialidad de la lista u "Otra".'])
+
+    def test_registro_muestra_selector_con_otra(self):
+        respuesta = self.client.get(self.url_registro)
+        self.assertContains(respuesta, '<select name="especialidad"')
+        self.assertContains(respuesta, 'data-especialidad="id_especialidad_otra"')
+        self.assertContains(respuesta, '<option value="otra">Otra</option>')
+        self.assertContains(respuesta, '<option value="Fisioterapia deportiva">')
+        self.assertContains(respuesta, 'Escribe tu especialidad')
+        self.assertContains(respuesta, 'js/especialidad.js')
+
+    # --- Mi cuenta ---
+
+    def crear_doctor(self, especialidad):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez', especialidad=especialidad)
+        self.client.force_login(perfil.usuario)
+        return perfil
+
+    def datos_cuenta(self, **cambios):
+        datos = {'email': 'luis@correo-privado.example', 'first_name': 'Luis',
+                 'last_name': 'Pérez', 'telefono': '55 9876 5432', 'mostrar_telefono': 'on',
+                 'ciudad': 'Guadalajara', 'estado': 'Jalisco', 'direccion': 'Calle 1'}
+        datos.update(cambios)
+        return datos
+
+    def test_mi_cuenta_preselecciona_la_de_la_lista(self):
+        self.crear_doctor('Fisioterapia pediátrica')
+        respuesta = self.client.get(self.url_cuenta)
+        form = respuesta.context['perfil_form']
+        self.assertEqual(form['especialidad'].value(), 'Fisioterapia pediátrica')
+        self.assertFalse(form['especialidad_otra'].value())
+        self.assertContains(respuesta,
+                            '<option value="Fisioterapia pediátrica" selected>')
+
+    def test_mi_cuenta_preselecciona_otra_con_su_texto(self):
+        self.crear_doctor('Fisioterapia vestibular')
+        respuesta = self.client.get(self.url_cuenta)
+        form = respuesta.context['perfil_form']
+        self.assertEqual(form['especialidad'].value(), 'otra')
+        self.assertEqual(form['especialidad_otra'].value(), 'Fisioterapia vestibular')
+        self.assertContains(respuesta, '<option value="otra" selected>Otra</option>')
+        self.assertContains(respuesta, 'value="Fisioterapia vestibular"')
+
+    def test_mi_cuenta_cambia_a_otra_y_de_vuelta_a_la_lista(self):
+        perfil = self.crear_doctor('Fisioterapia deportiva')
+        self.client.post(self.url_cuenta, self.datos_cuenta(
+            especialidad='otra', especialidad_otra='Fisioterapia vestibular'))
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.especialidad, 'Fisioterapia vestibular')
+
+        self.client.post(self.url_cuenta, self.datos_cuenta(
+            especialidad='Fisioterapia geriátrica', especialidad_otra='Fisioterapia vestibular'))
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.especialidad, 'Fisioterapia geriátrica')
+
+    def test_mi_cuenta_otra_sin_texto_no_guarda(self):
+        perfil = self.crear_doctor('Fisioterapia deportiva')
+        respuesta = self.client.post(self.url_cuenta, self.datos_cuenta(
+            especialidad='otra', especialidad_otra=''))
+        self.assertIn('especialidad_otra', respuesta.context['perfil_form'].errors)
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.especialidad, 'Fisioterapia deportiva')
+
+    def test_mi_cuenta_rechaza_valor_fuera_de_la_lista(self):
+        perfil = self.crear_doctor('Fisioterapia deportiva')
+        respuesta = self.client.post(self.url_cuenta, self.datos_cuenta(especialidad='Brujería'))
+        self.assertIn('especialidad', respuesta.context['perfil_form'].errors)
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.especialidad, 'Fisioterapia deportiva')
+
+    # --- Buscador ---
+
+    def lista_sugerencias(self, ruta):
+        """Devuelve (HTML completo, etiqueta del campo, etiqueta de apertura de la lista)."""
+        html = self.client.get(ruta).content.decode()
+        campo = re.search(r'<input[^>]*name="q"[^>]*>', html).group(0)
+        lista = re.search(r'<div[^>]*id="lista-sugerencias"[^>]*>', html).group(0)
+        return html, campo, lista
+
+    def opciones(self, html, grupo):
+        """Textos de las opciones de un grupo ('especialidad' o 'nombre'), en orden."""
+        return re.findall(
+            r'<div class="sugerencia" id="sugerencia-\w+-\d+" role="option" '
+            rf'aria-selected="false" data-grupo="{grupo}">([^<]*)</div>', html)
+
+    def test_buscador_tiene_lista_propia_con_las_17(self):
+        from .especialidades import ESPECIALIDADES
+        for ruta in (reverse('inicio'), reverse('buscar_especialistas')):
+            with self.subTest(ruta=ruta):
+                html, campo, _ = self.lista_sugerencias(ruta)
+                self.assertNotIn('<datalist', html)
+                self.assertIn('placeholder="Ej. Laura o Fisioterapia deportiva"', campo)
+                # las 17, en el orden de especialidades.py
+                self.assertEqual(self.opciones(html, 'especialidad'), list(ESPECIALIDADES))
+                self.assertIn('js/sugerencias.js', html)
+
+    def test_lista_de_sugerencias_es_accesible(self):
+        crear_especialista('luis', 'Luis', 'Pérez')
+        html, campo, lista = self.lista_sugerencias(reverse('inicio'))
+        for atributo in ('role="combobox"', 'aria-expanded="false"',
+                         'aria-controls="lista-sugerencias"', 'aria-autocomplete="list"',
+                         'autocomplete="off"'):
+            self.assertIn(atributo, campo)
+        self.assertIn('role="listbox"', lista)
+        self.assertIn('aria-label="Sugerencias"', lista)
+        # Empieza oculta: sin JavaScript el campo es un texto normal
+        self.assertIn(' hidden', lista)
+        # Dos grupos con encabezado visible que no se puede elegir
+        for grupo, titulo in (('grupo-especialidades', 'Especialidades'),
+                              ('grupo-especialistas', 'Especialistas')):
+            self.assertIn(f'role="group" aria-labelledby="{grupo}"', html)
+            self.assertIn(f'id="{grupo}" role="presentation" data-encabezado>{titulo}</div>',
+                          html)
+        # Los id de las opciones no se repiten (aria-activedescendant los usa)
+        ids = re.findall(r'id="(sugerencia-\w+-\d+)"', html)
+        self.assertEqual(len(ids), 18)  # 17 especialidades + 1 nombre
+        self.assertEqual(len(set(ids)), 18)
+
+    def test_sin_javascript_la_busqueda_escrita_funciona(self):
+        crear_especialista('vesti', 'Rosa', 'Luna', especialidad='Fisioterapia vestibular')
+        _, campo, _ = self.lista_sugerencias(reverse('inicio') + '?q=vestibular')
+        self.assertIn('value="vestibular"', campo)
+        self.assertIn('name="q"', campo)
+
+    def test_buscar_especialidad_de_la_lista_encuentra_a_quien_la_eligio(self):
+        crear_especialista('suelo', 'Rosa', 'Luna',
+                           especialidad='Fisioterapia uroginecológica y obstétrica (suelo pélvico)')
+        crear_especialista('ortho', 'Beto', 'Sol',
+                           especialidad='Fisioterapia ortopédica y traumatológica')
+        crear_especialista('labor', 'Carla', 'Mar',
+                           especialidad='Fisioterapia laboral, ocupacional y ergonomía')
+        for texto, esperado in (
+                ('Fisioterapia uroginecológica y obstétrica (suelo pélvico)', ['Rosa Luna']),
+                ('suelo pélvico', ['Rosa Luna']),
+                ('Fisioterapia laboral, ocupacional y ergonomía', ['Carla Mar']),
+                ('Fisioterapia ortopédica y traumatológica', ['Beto Sol'])):
+            with self.subTest(texto=texto):
+                respuesta = self.client.get(reverse('inicio'), {'q': texto})
+                self.assertEqual([p.usuario.get_full_name() for p in respuesta.context['pagina']],
+                                 esperado)
+
+    def test_buscar_especialidad_escrita_con_otra(self):
+        crear_especialista('vesti', 'Rosa', 'Luna', especialidad='Fisioterapia vestibular')
+        respuesta = self.client.get(reverse('inicio'), {'q': 'vestibular'})
+        self.assertContains(respuesta, 'Rosa Luna')
+
+    # --- Sugerencias con nombres de especialistas ---
+
+    def test_sugerencias_solo_con_nombres_de_verificados_y_activos(self):
+        crear_especialista('carlos_hs', 'Carlos', 'Hernández Soto')
+        crear_especialista('ana_g', 'Ana', 'García')
+        crear_especialista('pend_x', 'Pedro', 'Pendiente',
+                           verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        crear_especialista('rech_x', 'Raúl', 'Rechazado',
+                           verificacion=PerfilEspecialista.Verificacion.RECHAZADO)
+        inactivo = crear_especialista('inac_x', 'Iván', 'Inactivo')
+        Usuario.objects.filter(pk=inactivo.usuario.pk).update(is_active=False)
+        # Un paciente no es especialista: no aparece
+        Usuario.objects.create_user('paci', 'paci@example.com', CONTRASENA,
+                                    first_name='Paty', last_name='Paciente')
+
+        html, _, _ = self.lista_sugerencias(reverse('inicio'))
+        # En orden alfabético
+        self.assertEqual(self.opciones(html, 'nombre'), ['Ana García', 'Carlos Hernández Soto'])
+        for oculto in ('Pedro Pendiente', 'Raúl Rechazado', 'Iván Inactivo', 'Paty Paciente'):
+            self.assertNotIn(oculto, html)
+
+    def test_sugerencias_no_tienen_usuarios_ni_correos(self):
+        crear_especialista('carlos_hs', 'Carlos', 'Hernández Soto')
+        html, _, _ = self.lista_sugerencias(reverse('inicio'))
+        self.assertIn('Carlos Hernández Soto', html)
+        self.assertNotIn('carlos_hs', html)
+        self.assertNotIn('@correo-privado.example', html)
+        self.assertNotIn('55 9876 5432', html)
+
+    def test_nombres_repetidos_aparecen_una_vez(self):
+        crear_especialista('ana_1', 'Ana', 'García')
+        crear_especialista('ana_2', 'Ana', 'García', ciudad='Puebla', estado='Puebla')
+        html, _, _ = self.lista_sugerencias(reverse('inicio'))
+        self.assertEqual(self.opciones(html, 'nombre'), ['Ana García'])
+
+    def test_sin_especialistas_no_hay_grupo_de_nombres(self):
+        html, _, _ = self.lista_sugerencias(reverse('inicio'))
+        self.assertNotIn('grupo-especialistas', html)
+
+    def test_elegir_un_nombre_busca_igual_que_escribirlo(self):
+        crear_especialista('carlos_hs', 'Carlos', 'Hernández Soto')
+        crear_especialista('ana_g', 'Ana', 'García')
+        # El JavaScript escribe el nombre completo en el campo; el servidor lo busca
+        for texto in ('Carlos Hernández Soto', 'hernandez', 'carlos soto'):
+            with self.subTest(texto=texto):
+                respuesta = self.client.get(reverse('inicio'), {'q': texto})
+                self.assertEqual([p.usuario.get_full_name() for p in respuesta.context['pagina']],
+                                 ['Carlos Hernández Soto'])
+
+
+class DatosEjemploEspecialidadesTests(TestCase):
+    """datos_ejemplo usa la lista y al volver a correrlo actualiza los perfiles."""
+
+    @override_settings(DEBUG=True)
+    def test_usa_la_lista_y_actualiza_perfiles_viejos(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from .especialidades import ESPECIALIDADES
+        from .management.commands.datos_ejemplo import ESPECIALIDADES_OTRA
+        call_command('datos_ejemplo', stdout=StringIO())
+        # Simulamos un perfil creado con la versión anterior del comando
+        PerfilEspecialista.objects.filter(usuario__username='ejemplo_carlos').update(
+            especialidad='Rehabilitación neurológica')
+        call_command('datos_ejemplo', stdout=StringIO())
+        especialidades = dict(PerfilEspecialista.objects.values_list(
+            'usuario__username', 'especialidad'))
+        self.assertEqual(especialidades['ejemplo_carlos'], 'Fisioterapia neurológica')
+        self.assertEqual(especialidades['ejemplo_marta'], 'Fisioterapia cardiorrespiratoria')
+        # Todas son de la lista, salvo las 2 escritas a mano con "Otra"
+        for usuario, especialidad in especialidades.items():
+            with self.subTest(usuario=usuario):
+                self.assertIn(especialidad, ESPECIALIDADES + ESPECIALIDADES_OTRA)

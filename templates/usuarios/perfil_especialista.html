@@ -39,10 +39,7 @@
 
   {# --- Datos generales --- #}
   <section class="perfil-tarjeta">
-    {% if perfil.precio_min or perfil.precio_max %}
-      {# En una sola línea para que el texto quede sin espacios de más #}
-      <p class="perfil-precio">Precio aproximado: {% if perfil.precio_min and perfil.precio_max %}${{ perfil.precio_min|floatformat:"0g" }} – ${{ perfil.precio_max|floatformat:"0g" }}{% elif perfil.precio_min %}desde ${{ perfil.precio_min|floatformat:"0g" }}{% else %}hasta ${{ perfil.precio_max|floatformat:"0g" }}{% endif %} por sesión</p>
-    {% endif %}
+    {% include 'includes/precio.html' with perfil=perfil clase='perfil-precio' %}
 
     <dl class="perfil-datos">
       {% if perfil.edad is not None %}
@@ -85,6 +82,14 @@
     <h2 class="perfil-titulo">Reseñas</h2>
     <p class="perfil-vacio">Aún no hay reseñas.</p>
   </section>
+
+  {% comment %}
+    Regresar: a la búsqueda con sus filtros si se llegó desde ella; si no, al inicio.
+    regresar_url lo arma la vista con reverse(), nunca es una URL del usuario.
+  {% endcomment %}
+  <div class="perfil-regresar">
+    {% include 'includes/regresar.html' with destino='inicio' url=regresar_url %}
+  </div>
 
   {% endwith %}
 {% endblock %}

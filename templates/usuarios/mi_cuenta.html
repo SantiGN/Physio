@@ -1,10 +1,21 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block titulo %}Mi cuenta{% endblock %}
 
 {% block contenido %}
   <h1>Mi cuenta</h1>
-  <p class="nota">Usuario: <strong>{{ user.username }}</strong> · {{ user.get_rol_display }}</p>
+
+  {# Aviso para especialistas que aún no son verificados (antes estaba en el inicio) #}
+  {% if perfil_form and perfil_form.instance.estado_verificacion == 'pendiente' %}
+    <div class="aviso" role="status">
+      <p><strong>Tu cuenta está pendiente de verificación</strong></p>
+      <p>No recibirás citas hasta enviar tu documentación y que sea verificada.</p>
+    </div>
+  {% endif %}
+
+  <p class="nota">Usuario: <strong>{{ user.username }}</strong></p>
+  <p class="nota">Tipo de cuenta: <strong>{{ user.get_rol_display }}</strong></p>
 
   {% if form.non_field_errors %}
     <div class="aviso" role="alert">
@@ -32,6 +43,7 @@
     {% if perfil_form %}
       <h2 class="subtitulo">Datos profesionales</h2>
       {% include 'includes/campo.html' with campo=perfil_form.especialidad %}
+      {% include 'includes/campo.html' with campo=perfil_form.especialidad_otra %}
       {% include 'includes/campo.html' with campo=perfil_form.ciudad %}
       {% include 'includes/campo.html' with campo=perfil_form.estado %}
       {% include 'includes/campo.html' with campo=perfil_form.direccion %}
@@ -60,4 +72,8 @@
     <a class="boton boton-secundario" href="{% url 'cambiar_contrasena' %}">Cambiar contraseña</a>
     <a class="boton boton-blanco" href="{% url 'eliminar_cuenta' %}">Eliminar mi cuenta</a>
   </div>
+{% endblock %}
+
+{% block scripts %}
+  {% if perfil_form %}<script src="{% static 'js/especialidad.js' %}"></script>{% endif %}
 {% endblock %}

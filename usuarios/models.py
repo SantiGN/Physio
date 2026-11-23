@@ -62,6 +62,12 @@ class PerfilEspecialista(models.Model):
     class Meta:
         verbose_name = 'perfil de especialista'
         verbose_name_plural = 'perfiles de especialistas'
+        # Índices (RNF-02): la base encuentra rápido los perfiles por ciudad o
+        # especialidad sin revisar la tabla completa. Es como el índice de un libro.
+        indexes = [
+            models.Index(fields=['especialidad'], name='perfil_especialidad_idx'),
+            models.Index(fields=['ciudad'], name='perfil_ciudad_idx'),
+        ]
 
     def __str__(self):
         return f'{self.usuario.get_full_name() or self.usuario.username} ({self.especialidad})'

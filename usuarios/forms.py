@@ -6,11 +6,69 @@ from django.contrib.auth.forms import (
 from django.db import transaction
 from django.utils import timezone
 
+from .especialidades import ESPECIALIDADES, OTRA
 from .models import PerfilEspecialista, Usuario
 
 
 USUARIO_MIN = 4
 USUARIO_MAX = 30
+
+
+class EspecialidadMixin:
+    """Campo Especialidad como selector: la lista de especialidades.py + "Otra".
+
+    Si elige "Otra", el campo "Escribe tu especialidad" es obligatorio y su texto
+    se guarda en el mismo campo especialidad del modelo (no hace falta migración).
+    El JavaScript solo muestra u oculta la caja de texto: toda la validación
+    se hace aquí, en el servidor, así funciona igual sin JavaScript.
+
+    Se usa en el registro de especialista y en Mi cuenta. Cada formulario
+    llama a preparar_especialidad() en su __init__.
+    """
+
+    def preparar_especialidad(self):
+        selector = forms.ChoiceField(
+            label='Especialidad',
+            choices=[('', 'Elige tu especialidad')]
+                    + [(nombre, nombre) for nombre in ESPECIALIDADES]
+                    + [(OTRA, 'Otra')],
+            error_messages={
+                'required': 'Elige tu especialidad.',
+                'invalid_choice': 'Elige una especialidad de la lista u "Otra".',
+            },
+        )
+        texto = forms.CharField(
+            label='Escribe tu especialidad', max_length=100, required=False,
+            help_text='Solo si elegiste "Otra" arriba.',
+        )
+        # Rearmamos el diccionario para que "Escribe tu especialidad" quede
+        # justo después de "Especialidad" (y no hasta el final del formulario).
+        campos = {}
+        for nombre, campo in self.fields.items():
+            if nombre == 'especialidad':
+                campos['especialidad'] = selector
+                campos['especialidad_otra'] = texto
+            else:
+                campos[nombre] = campo
+        self.fields = campos
+        # El JavaScript usa este atributo para saber qué caja mostrar u ocultar
+        selector.widget.attrs['data-especialidad'] = self['especialidad_otra'].auto_id
+
+        # Mi cuenta: si lo guardado no está en la lista, preselecciona "Otra" con su texto
+        guardada = self.initial.get('especialidad')
+        if guardada and guardada not in ESPECIALIDADES:
+            self.initial['especialidad'] = OTRA
+            self.initial['especialidad_otra'] = guardada
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get('especialidad') == OTRA:
+            texto = datos.get('especialidad_otra', '')
+            if texto:
+                datos['especialidad'] = texto  # se guarda tal cual lo escribió
+            elif 'especialidad_otra' not in self.errors:
+                self.add_error('especialidad_otra', 'Escribe tu especialidad.')
+        return datos
 
 
 class RegistroBaseForm(forms.ModelForm):
@@ -106,12 +164,12 @@ class RegistroPacienteForm(RegistroBaseForm):
     rol = Usuario.Rol.PACIENTE
 
 
-class RegistroEspecialistaForm(RegistroBaseForm):
+class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
     """Alta de especialistas: crea el usuario (rol doctor) y su perfil en pendiente."""
 
     rol = Usuario.Rol.DOCTOR
 
-    especialidad = forms.CharField(label='Especialidad', max_length=100)
+    especialidad = forms.CharField(label='Especialidad')  # preparar_especialidad() lo cambia
     ciudad = forms.CharField(label='Ciudad', max_length=100)
     estado = forms.CharField(label='Estado', max_length=100)
     direccion = forms.CharField(label='Dirección', max_length=255)
@@ -132,7 +190,7 @@ class RegistroEspecialistaForm(RegistroBaseForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['telefono'].required = True
-        self.fields['especialidad'].widget.attrs['autocomplete'] = 'off'
+        self.preparar_especialidad()
         self.fields['estado'].widget.attrs['autocomplete'] = 'address-level1'
         self.fields['ciudad'].widget.attrs['autocomplete'] = 'address-level2'
         self.fields['direccion'].widget.attrs['autocomplete'] = 'street-address'
@@ -241,8 +299,12 @@ class MiCuentaForm(forms.ModelForm):
         return telefono
 
 
-class PerfilEspecialistaForm(forms.ModelForm):
+class PerfilEspecialistaForm(EspecialidadMixin, forms.ModelForm):
     """Datos profesionales del especialista (sin estado_verificacion)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.preparar_especialidad()
 
     class Meta:
         model = PerfilEspecialista

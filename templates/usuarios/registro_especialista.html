@@ -28,6 +28,7 @@
     {% include 'includes/campo.html' with campo=form.first_name %}
     {% include 'includes/campo.html' with campo=form.last_name %}
     {% include 'includes/campo.html' with campo=form.especialidad %}
+    {% include 'includes/campo.html' with campo=form.especialidad_otra %}
     {% include 'includes/campo.html' with campo=form.ciudad %}
     {% include 'includes/campo.html' with campo=form.estado %}
     {% include 'includes/campo.html' with campo=form.direccion %}
@@ -64,4 +65,5 @@
 
 {% block scripts %}
   <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+  <script src="{% static 'js/especialidad.js' %}"></script>
 {% endblock %}
