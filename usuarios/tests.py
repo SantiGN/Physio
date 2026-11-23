@@ -3502,3 +3502,34 @@ class VolverAPendienteTests(PanelSolicitudesBase):
         self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.APROBADA)
         self.assertEqual(SolicitudVerificacion.objects.filter(
             especialista=self.perfil.usuario, estado='pendiente').get(), nueva)
+
+
+class NoBorrarSolicitudesDesdeElPanelTests(PanelSolicitudesBase):
+    """Las solicitudes no se borran desde el panel: solo al eliminar la cuenta del especialista."""
+
+    def test_no_hay_boton_ni_accion_de_eliminar(self):
+        self.assertNotContains(self.client.get(self.lista), 'delete_selected')
+        detalle = self.client.get(self.detalle)
+        self.assertEqual(detalle.status_code, 200)
+        self.assertNotContains(detalle, self.url('delete'))
+
+    def test_no_se_puede_borrar_a_mano(self):
+        # Ni la página de eliminar, ni enviándola, ni con la acción de la lista
+        self.assertEqual(self.client.get(self.url('delete')).status_code, 403)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post(self.url('delete'), {'post': 'yes'}).status_code,
+                             403)
+            self.client.post(self.lista, {'action': 'delete_selected', 'post': 'yes',
+                                          ACTION_CHECKBOX_NAME: [self.solicitud.pk]})
+        self.assertTrue(SolicitudVerificacion.objects.filter(pk=self.solicitud.pk).exists())
+        self.assertEqual(len(self.archivos_guardados()), 2)
+
+    def test_el_admin_si_puede_eliminar_la_cuenta_del_especialista(self):
+        url = reverse('admin:usuarios_usuario_delete', args=[self.perfil.usuario.pk])
+        self.assertContains(self.client.get(url), 'name="post"')  # sin aviso de permisos
+        with self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.post(url, {'post': 'yes'})
+        self.assertRedirects(respuesta, reverse('admin:usuarios_usuario_changelist'))
+        self.assertFalse(Usuario.objects.filter(pk=self.perfil.usuario.pk).exists())
+        self.assertFalse(SolicitudVerificacion.objects.exists())
+        self.assertEqual(self.archivos_guardados(), [])

@@ -30,6 +30,19 @@ class UsuarioAdmin(UserAdmin):
     list_display = ('username', 'email', 'first_name', 'last_name', 'rol', 'is_staff')
     list_filter = ('rol', 'is_staff', 'is_active')
 
+    def get_deleted_objects(self, objs, request):
+        """Permite eliminar la cuenta de un especialista aunque tenga solicitudes.
+
+        Las solicitudes de verificación no se pueden borrar solas desde el panel
+        (SolicitudVerificacionAdmin.has_delete_permission), así que Django diría
+        "no tienes permiso para borrar los objetos relacionados". Al eliminar la
+        CUENTA sí deben borrarse con ella (y sus fotos), así que quitamos ese aviso.
+        """
+        eliminados, conteo, permisos_faltantes, protegidos = super().get_deleted_objects(
+            objs, request)
+        permisos_faltantes.discard(SolicitudVerificacion._meta.verbose_name)
+        return eliminados, conteo, permisos_faltantes, protegidos
+
 
 @admin.register(PerfilEspecialista)
 class PerfilEspecialistaAdmin(admin.ModelAdmin):
@@ -183,6 +196,11 @@ class SolicitudVerificacionAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False  # las solicitudes solo las crea el especialista desde Mi perfil
+
+    def has_delete_permission(self, request, obj=None):
+        # Nadie las borra desde aquí (ni el botón Eliminar ni la acción de la lista).
+        # Solo se borran, con sus fotos, al eliminar la cuenta del especialista.
+        return False
 
     def has_change_permission(self, request, obj=None):
         # Con obj (la página de detalle): nadie puede editar, se ve en modo lectura.
