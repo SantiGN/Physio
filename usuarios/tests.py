@@ -1,10 +1,21 @@
+import io
+import os
 import re
+import shutil
+import tempfile
 import time
 from collections import Counter
-from datetime import date
+from datetime import date, datetime
 from unittest import mock
 
+from django.conf import settings
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.contrib.admin.models import LogEntry
+from django.contrib.auth.models import Permission
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
+from PIL import Image
 
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
@@ -12,7 +23,8 @@ from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import include, path, reverse
 from django.views.defaults import permission_denied
 
-from .models import PerfilEspecialista, Usuario, formatear_ubicacion
+from .models import PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion
+from .almacen import almacen_documentos
 from .views import error_500
 
 CONTRASENA = 'Fisio-2026-segura'
@@ -2749,3 +2761,744 @@ class ProximamenteDelEspecialistaTests(TestCase):
     def test_rutas(self):
         self.assertEqual(reverse('mi_agenda'), '/mi-agenda/')
         self.assertEqual(reverse('mis_promociones'), '/mis-promociones/')
+
+
+# ===== Documentos de verificación (RF-04 y RF-05) =====
+
+class CarpetaTemporalMixin:
+    """Cada clase de pruebas guarda los documentos en una carpeta temporal del
+    sistema (no en el proyecto) y la borra al terminar."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.carpeta = tempfile.mkdtemp(prefix='physio-pruebas-')
+        cls._ajuste = override_settings(DOCUMENTOS_PRIVADOS_ROOT=cls.carpeta)
+        cls._ajuste.enable()
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._ajuste.disable()
+        shutil.rmtree(cls.carpeta, ignore_errors=True)
+
+    def tearDown(self):
+        # La base de datos se limpia sola después de cada prueba, la carpeta no:
+        # la vaciamos para que los archivos de una prueba no cuenten en la siguiente.
+        super().tearDown()
+        shutil.rmtree(os.path.join(self.carpeta, 'verificacion'), ignore_errors=True)
+
+    def archivos_guardados(self):
+        """Todos los archivos que hay ahora en la carpeta temporal."""
+        encontrados = []
+        for raiz, _, archivos in os.walk(self.carpeta):
+            encontrados += [os.path.join(raiz, nombre) for nombre in archivos]
+        return encontrados
+
+    def crear_solicitud(self, perfil, **datos):
+        """Solicitud pendiente con dos imágenes reales guardadas en la carpeta temporal."""
+        return SolicitudVerificacion.objects.create(
+            especialista=perfil.usuario, numero_cedula=datos.pop('numero_cedula', '1234567'),
+            ruta_titulo=imagen_en_memoria(nombre='titulo.jpg'),
+            ruta_cedula=imagen_en_memoria('PNG', 'cedula.png'), **datos)
+
+
+def imagen_en_memoria(formato='JPEG', nombre='foto.jpg', con_gps=False):
+    """Una imagen pequeña de 20x20 creada en memoria (no toca el disco).
+
+    con_gps=True le pone metadatos EXIF (marca del celular y ubicación GPS),
+    para comprobar que al guardarla se quitan.
+    """
+    imagen = Image.new('RGB', (20, 20), (52, 81, 117))
+    salida = io.BytesIO()
+    opciones = {}
+    if con_gps:
+        exif = Image.Exif()
+        exif[0x010F] = 'CelularDePrueba'      # Make: marca de la cámara
+        gps = exif.get_ifd(0x8825)            # GPSInfo
+        gps[1] = 'N'
+        gps[2] = (19.0, 26.0, 0.0)            # latitud
+        opciones['exif'] = exif
+    imagen.save(salida, formato, **opciones)
+    tipo = {'JPEG': 'image/jpeg', 'PNG': 'image/png', 'GIF': 'image/gif'}[formato]
+    return SimpleUploadedFile(nombre, salida.getvalue(), content_type=tipo)
+
+
+class EnviarDocumentosTests(CarpetaTemporalMixin, TestCase):
+    """Formulario de la sección "Documentos" de Mi perfil y verificación."""
+
+    def setUp(self):
+        self.perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(self.perfil.usuario)
+        self.url = reverse('enviar_documentos')
+
+    def enviar(self, **cambios):
+        datos = {
+            'numero_cedula': '12345678',
+            'ruta_titulo': imagen_en_memoria(nombre='titulo.jpg'),
+            'ruta_cedula': imagen_en_memoria('PNG', 'cedula.png'),
+        }
+        datos.update(cambios)
+        return self.client.post(self.url, datos)
+
+    def test_rutas(self):
+        self.assertEqual(self.url, '/mi-perfil/documentos/')
+        self.assertEqual(reverse('ver_documento', args=[3, 'titulo']), '/documentos/3/titulo/')
+
+    def test_pendiente_ve_el_formulario(self):
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertContains(respuesta, 'enctype="multipart/form-data"')
+        self.assertContains(respuesta, 'name="numero_cedula"')
+        self.assertContains(respuesta, 'accept="image/jpeg,image/png"')
+
+    def test_envio_correcto(self):
+        respuesta = self.enviar()
+        self.assertRedirects(respuesta, reverse('mi_perfil'))
+        solicitud = SolicitudVerificacion.objects.get()
+        self.assertEqual(solicitud.especialista, self.perfil.usuario)
+        self.assertEqual(solicitud.numero_cedula, '12345678')
+        self.assertEqual(solicitud.estado, SolicitudVerificacion.Estado.PENDIENTE)
+        self.assertIsNone(solicitud.admin)
+        self.assertIsNone(solicitud.fecha_revision)
+        # Los dos archivos están en la carpeta privada (temporal en las pruebas)
+        self.assertEqual(len(self.archivos_guardados()), 2)
+
+    def test_nombre_aleatorio_y_formato_real(self):
+        self.enviar(ruta_titulo=imagen_en_memoria(nombre='mi titulo <script>.jpg'))
+        solicitud = SolicitudVerificacion.objects.get()
+        for archivo, extension in ((solicitud.ruta_titulo, '.jpg'), (solicitud.ruta_cedula, '.png')):
+            nombre = os.path.basename(archivo.name)
+            self.assertRegex(nombre, r'^[0-9a-f]{32}\.(jpg|png)$')
+            self.assertTrue(nombre.endswith(extension))
+            self.assertTrue(archivo.path.startswith(self.carpeta))
+
+    def test_quita_metadatos_gps(self):
+        original = imagen_en_memoria(con_gps=True)
+        # La imagen de prueba SÍ trae marca y GPS...
+        exif_original = Image.open(io.BytesIO(original.read())).getexif()
+        self.assertEqual(exif_original[0x010F], 'CelularDePrueba')
+        self.assertTrue(exif_original.get_ifd(0x8825))
+        original.seek(0)
+        self.enviar(ruta_titulo=original)
+        # ...y la guardada ya no trae nada
+        solicitud = SolicitudVerificacion.objects.get()
+        with solicitud.ruta_titulo.open('rb') as guardada:
+            imagen = Image.open(guardada)
+            self.assertEqual(imagen.format, 'JPEG')
+            self.assertEqual(len(imagen.getexif()), 0)
+            self.assertFalse(imagen.getexif().get_ifd(0x8825))
+
+    def comprobar_rechazado(self, respuesta, campo, texto):
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn(texto, ' '.join(respuesta.context['documentos_form'].errors[campo]))
+        self.assertFalse(SolicitudVerificacion.objects.exists())
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_archivo_que_no_es_imagen(self):
+        falso = SimpleUploadedFile('virus.jpg', b'esto no es una imagen', content_type='image/jpeg')
+        self.comprobar_rechazado(self.enviar(ruta_titulo=falso), 'ruta_titulo', 'no es una imagen')
+
+    def test_pdf_con_nombre_de_imagen(self):
+        falso = SimpleUploadedFile('cedula.png', b'%PDF-1.4\n%%EOF', content_type='image/png')
+        self.comprobar_rechazado(self.enviar(ruta_cedula=falso), 'ruta_cedula', 'no es una imagen')
+
+    def test_imagen_real_de_otro_formato(self):
+        gif = imagen_en_memoria('GIF', 'titulo.jpg')  # GIF disfrazado de .jpg
+        self.comprobar_rechazado(self.enviar(ruta_titulo=gif), 'ruta_titulo', 'Solo se aceptan')
+
+    def test_archivo_de_mas_de_5_mb(self):
+        grande = SimpleUploadedFile('titulo.jpg', b'0' * (5 * 1024 * 1024 + 1),
+                                    content_type='image/jpeg')
+        self.comprobar_rechazado(self.enviar(ruta_titulo=grande), 'ruta_titulo', 'más de 5 MB')
+
+    def test_faltan_fotos(self):
+        respuesta = self.client.post(self.url, {'numero_cedula': '1234567'})
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn('ruta_titulo', respuesta.context['documentos_form'].errors)
+        self.assertIn('ruta_cedula', respuesta.context['documentos_form'].errors)
+        self.assertFalse(SolicitudVerificacion.objects.exists())
+
+    def test_numero_de_cedula_invalido(self):
+        for numero in ('', '123456', '123456789', '12a4567', '1234 567', '１２３４５６７', '-123456'):
+            with self.subTest(numero=numero):
+                self.comprobar_rechazado(
+                    self.enviar(numero_cedula=numero), 'numero_cedula', '')
+
+    def test_numero_de_cedula_valido(self):
+        for numero in ('1234567', '12345678'):
+            with self.subTest(numero=numero):
+                SolicitudVerificacion.objects.all().delete()
+                self.assertRedirects(self.enviar(numero_cedula=numero), reverse('mi_perfil'))
+                self.assertEqual(SolicitudVerificacion.objects.get().numero_cedula, numero)
+
+    def test_no_puede_enviar_dos_solicitudes_pendientes(self):
+        self.enviar()
+        respuesta = self.enviar(numero_cedula='7654321')
+        self.assertRedirects(respuesta, reverse('mi_perfil'))
+        self.assertEqual(SolicitudVerificacion.objects.count(), 1)
+        self.assertEqual(SolicitudVerificacion.objects.get().numero_cedula, '12345678')
+        self.assertEqual(len(self.archivos_guardados()), 2)
+
+    def test_en_revision_muestra_la_fecha_sin_formulario(self):
+        solicitud = self.crear_solicitud(self.perfil)
+        SolicitudVerificacion.objects.filter(pk=solicitud.pk).update(
+            fecha_envio=timezone.make_aware(datetime(2026, 11, 5, 12, 0)))
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertContains(respuesta, 'Documentos enviados el 5 de noviembre de 2026, en revisión')
+        self.assertNotContains(respuesta, 'name="numero_cedula"')
+
+    def test_verificado_no_ve_el_formulario_ni_puede_enviar(self):
+        self.perfil.estado_verificacion = PerfilEspecialista.Verificacion.VERIFICADO
+        self.perfil.save()
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertNotContains(respuesta, 'name="numero_cedula"')
+        self.assertNotContains(respuesta, reverse('enviar_documentos'))
+        self.assertContains(respuesta, 'tu cuenta está verificada')
+        # Aunque mande el formulario a mano, no se guarda nada
+        self.enviar()
+        self.assertFalse(SolicitudVerificacion.objects.exists())
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_rechazado_puede_enviar_otra_y_vuelve_a_revision(self):
+        anterior = self.crear_solicitud(self.perfil, estado=SolicitudVerificacion.Estado.RECHAZADA)
+        self.perfil.estado_verificacion = PerfilEspecialista.Verificacion.RECHAZADO
+        self.perfil.motivo_rechazo = 'La foto del título está borrosa.'
+        self.perfil.save()
+        self.assertContains(self.client.get(reverse('mi_perfil')), 'name="numero_cedula"')
+
+        self.assertRedirects(self.enviar(), reverse('mi_perfil'))
+        self.assertEqual(SolicitudVerificacion.objects.count(), 2)
+        anterior.refresh_from_db()
+        self.assertEqual(anterior.estado, SolicitudVerificacion.Estado.RECHAZADA)
+        self.perfil.refresh_from_db()
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.PENDIENTE)
+
+    def test_no_puede_cambiar_estado_ni_dueno_desde_el_formulario(self):
+        otro = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.enviar(estado='aprobada', especialista=otro.usuario.pk,
+                    admin=otro.usuario.pk, fecha_revision='2026-01-01')
+        solicitud = SolicitudVerificacion.objects.get()
+        self.assertEqual(solicitud.especialista, self.perfil.usuario)
+        self.assertEqual(solicitud.estado, SolicitudVerificacion.Estado.PENDIENTE)
+        self.assertIsNone(solicitud.admin)
+        self.assertIsNone(solicitud.fecha_revision)
+
+    def test_otros_roles_y_visitantes(self):
+        self.client.logout()
+        respuesta = self.client.post(self.url, {})
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url}",
+                             fetch_redirect_response=False)
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        self.assertEqual(self.enviar().status_code, 403)
+        self.assertFalse(SolicitudVerificacion.objects.exists())
+
+
+class VerDocumentoTests(CarpetaTemporalMixin, TestCase):
+    """Las fotos solo las ven el especialista dueño y el administrador. Los demás: 404."""
+
+    def setUp(self):
+        self.perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.solicitud = self.crear_solicitud(self.perfil)
+        self.url_titulo = reverse('ver_documento', args=[self.solicitud.pk, 'titulo'])
+        self.url_cedula = reverse('ver_documento', args=[self.solicitud.pk, 'cedula'])
+
+    def pedir(self, url):
+        respuesta = self.client.get(url)
+        if hasattr(respuesta, 'streaming_content'):
+            # Leer todo el contenido hace que el cliente de pruebas cierre el archivo
+            # (en Windows, un archivo abierto no se puede borrar)
+            respuesta.contenido = b''.join(respuesta.streaming_content)
+        return respuesta
+
+    def test_el_dueno_ve_sus_fotos(self):
+        self.client.force_login(self.perfil.usuario)
+        titulo = self.pedir(self.url_titulo)
+        self.assertEqual(titulo.status_code, 200)
+        self.assertEqual(titulo['Content-Type'], 'image/jpeg')
+        self.assertEqual(titulo['Content-Disposition'], 'inline')
+        self.assertIn('no-store', titulo['Cache-Control'])
+        self.assertEqual(titulo['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(Image.open(io.BytesIO(titulo.contenido)).format, 'JPEG')
+        cedula = self.pedir(self.url_cedula)
+        self.assertEqual(cedula['Content-Type'], 'image/png')
+
+    def test_el_administrador_ve_las_fotos(self):
+        admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
+        self.client.force_login(admin)
+        self.assertEqual(self.pedir(self.url_titulo).status_code, 200)
+
+    def test_staff_necesita_permiso_de_ver_solicitudes(self):
+        staff = Usuario.objects.create_user('revisor', 'r@example.com', CONTRASENA, is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.pedir(self.url_titulo).status_code, 404)  # sin permiso
+        staff.user_permissions.add(Permission.objects.get(codename='view_solicitudverificacion'))
+        self.assertEqual(self.pedir(self.url_titulo).status_code, 200)
+
+    def test_otro_especialista_recibe_404(self):
+        otro = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.client.force_login(otro.usuario)
+        for url in (self.url_titulo, self.url_cedula):
+            self.assertEqual(self.pedir(url).status_code, 404)
+
+    def test_paciente_recibe_404(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        for url in (self.url_titulo, self.url_cedula):
+            self.assertEqual(self.pedir(url).status_code, 404)
+
+    def test_sin_sesion_va_a_entrar(self):
+        respuesta = self.client.get(self.url_titulo)
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url_titulo}",
+                             fetch_redirect_response=False)
+
+    def test_tipo_o_solicitud_inexistente(self):
+        self.client.force_login(self.perfil.usuario)
+        self.assertEqual(self.pedir(f'/documentos/{self.solicitud.pk}/otro/').status_code, 404)
+        self.assertEqual(
+            self.pedir(reverse('ver_documento', args=[999999, 'titulo'])).status_code, 404)
+
+    def test_no_hay_url_directa_a_la_carpeta(self):
+        with self.assertRaises(NotImplementedError):
+            almacen_documentos.url(self.solicitud.ruta_titulo.name)
+        # La carpeta privada no está dentro de static/
+        for carpeta in settings.STATICFILES_DIRS:
+            self.assertFalse(str(settings.DOCUMENTOS_PRIVADOS_ROOT).startswith(str(carpeta)))
+        # La ruta del archivo en disco tampoco funciona como dirección del sitio
+        self.client.force_login(self.perfil.usuario)
+        self.assertEqual(self.client.get('/' + self.solicitud.ruta_titulo.name).status_code, 404)
+
+    def test_carpeta_privada_por_defecto_fuera_de_git(self):
+        with open(settings.BASE_DIR / '.gitignore', encoding='utf-8') as archivo:
+            self.assertIn('privado/', archivo.read().split())
+
+
+class RevisarSolicitudesAdminTests(CarpetaTemporalMixin, TestCase):
+    """Acciones Aprobar y Rechazar en el panel de administración (RF-05)."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
+        self.client.force_login(self.admin)
+        self.perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.solicitud = self.crear_solicitud(self.perfil, numero_cedula='7654321')
+        self.lista = reverse('admin:usuarios_solicitudverificacion_changelist')
+
+    def accion(self, accion, vista='', **extra):
+        """Manda una acción de la lista. vista: '?estado=...' de la lista desde donde se hace."""
+        datos = {'action': accion, ACTION_CHECKBOX_NAME: [self.solicitud.pk], **extra}
+        return self.client.post(self.lista + vista, datos)
+
+    def recargar(self):
+        self.solicitud.refresh_from_db()
+        self.perfil.refresh_from_db()
+
+    def test_lista_con_filtro_cedula_e_imagenes_protegidas(self):
+        respuesta = self.client.get(self.lista, {'estado': 'pendiente'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, '7654321')
+        for tipo in ('titulo', 'cedula'):
+            url = reverse('ver_documento', args=[self.solicitud.pk, tipo])
+            self.assertContains(respuesta, f'<img src="{url}"')
+        self.assertContains(respuesta, 'Aprobar (perfil verificado)')
+        self.assertContains(respuesta, 'Rechazar (pide el motivo)')
+        # El filtro por estado funciona: en "aprobada" no aparece
+        self.assertNotContains(self.client.get(self.lista, {'estado': 'aprobada'}),
+                               '7654321')
+
+    def test_aprobar(self):
+        self.perfil.motivo_rechazo = 'Motivo viejo'
+        self.perfil.save()
+        respuesta = self.accion('aprobar')
+        self.assertRedirects(respuesta, self.lista)
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.APROBADA)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.VERIFICADO)
+        self.assertEqual(self.perfil.motivo_rechazo, '')
+        self.assertEqual(self.solicitud.admin, self.admin)
+        self.assertIsNotNone(self.solicitud.fecha_revision)
+
+    def test_rechazar_pide_el_motivo(self):
+        # 1. Primero solo muestra la pantalla del motivo, sin cambiar nada
+        respuesta = self.accion('rechazar')
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Motivo del rechazo')
+        # 2. Sin motivo tampoco cambia nada
+        respuesta = self.accion('rechazar', confirmar='1', motivo='  ')
+        self.assertEqual(respuesta.status_code, 200)
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.PENDIENTE)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.PENDIENTE)
+
+        # 3. Con motivo: los dos quedan rechazados y se guarda el motivo
+        respuesta = self.accion('rechazar', confirmar='1', motivo='La cédula no se lee.')
+        self.assertRedirects(respuesta, self.lista)
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.RECHAZADA)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.RECHAZADO)
+        self.assertEqual(self.perfil.motivo_rechazo, 'La cédula no se lee.')
+        self.assertEqual(self.solicitud.admin, self.admin)
+        self.assertIsNotNone(self.solicitud.fecha_revision)
+
+        # El especialista ve el motivo y puede volver a enviar documentos
+        self.client.force_login(self.perfil.usuario)
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertContains(respuesta, 'La cédula no se lee.')
+        self.assertContains(respuesta, 'name="numero_cedula"')
+
+    def test_motivo_con_html_se_muestra_escapado(self):
+        self.accion('rechazar', confirmar='1', motivo='<script>alert(1)</script>')
+        self.client.force_login(self.perfil.usuario)
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertNotContains(respuesta, '<script>alert(1)</script>')
+        self.assertContains(respuesta, '&lt;script&gt;')
+
+    def test_una_solicitud_revisada_no_cambia_otra_vez(self):
+        self.accion('aprobar')
+        self.accion('rechazar', confirmar='1', motivo='Otro motivo')
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.APROBADA)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.VERIFICADO)
+
+    def test_no_se_pueden_agregar_solicitudes_desde_el_admin(self):
+        respuesta = self.client.get(reverse('admin:usuarios_solicitudverificacion_add'))
+        self.assertEqual(respuesta.status_code, 403)
+
+
+class EliminarCuentaBorraDocumentosTests(CarpetaTemporalMixin, TestCase):
+    """Al eliminar la cuenta del especialista se borran sus solicitudes y sus fotos."""
+
+    def test_eliminar_cuenta_borra_solicitudes_y_archivos(self):
+        perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.RECHAZADO)
+        self.crear_solicitud(perfil, estado=SolicitudVerificacion.Estado.RECHAZADA)
+        self.crear_solicitud(perfil)
+        otro = crear_especialista('marta', 'Marta', 'Ruiz')
+        ajena = self.crear_solicitud(otro)
+        self.assertEqual(len(self.archivos_guardados()), 6)
+
+        self.client.force_login(perfil.usuario)
+        # Los archivos se borran cuando la base confirma el borrado (on_commit)
+        with self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.post(reverse('eliminar_cuenta'), {'password': CONTRASENA})
+        self.assertRedirects(respuesta, reverse('inicio'))
+
+        self.assertFalse(Usuario.objects.filter(username='luis').exists())
+        self.assertEqual(list(SolicitudVerificacion.objects.all()), [ajena])
+        # Solo quedan las dos fotos de la otra especialista
+        restantes = sorted(os.path.basename(ruta) for ruta in self.archivos_guardados())
+        esperadas = sorted(os.path.basename(a.name) for a in (ajena.ruta_titulo, ajena.ruta_cedula))
+        self.assertEqual(restantes, esperadas)
+
+
+# ===== Panel de solicitudes: vistas por estado, botones del detalle y volver a pendiente =====
+
+class PanelSolicitudesBase(CarpetaTemporalMixin, TestCase):
+    """Un administrador y una solicitud pendiente de Luis."""
+
+    def setUp(self):
+        self.admin = Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA)
+        self.client.force_login(self.admin)
+        self.perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.solicitud = self.crear_solicitud(self.perfil, numero_cedula='7654321')
+        self.lista = reverse('admin:usuarios_solicitudverificacion_changelist')
+        self.detalle = reverse('admin:usuarios_solicitudverificacion_change',
+                               args=[self.solicitud.pk])
+
+    def url(self, nombre):
+        return reverse(f'admin:usuarios_solicitudverificacion_{nombre}', args=[self.solicitud.pk])
+
+    def recargar(self):
+        self.solicitud.refresh_from_db()
+        self.perfil.refresh_from_db()
+
+    def poner_estado(self, estado_solicitud, estado_perfil, motivo=''):
+        SolicitudVerificacion.objects.filter(pk=self.solicitud.pk).update(
+            estado=estado_solicitud, admin=self.admin, fecha_revision=timezone.now())
+        PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(
+            estado_verificacion=estado_perfil, motivo_rechazo=motivo)
+        self.recargar()
+
+    def comprobar_sin_cambios(self, estado=SolicitudVerificacion.Estado.PENDIENTE,
+                              perfil=PerfilEspecialista.Verificacion.PENDIENTE):
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, estado)
+        self.assertEqual(self.perfil.estado_verificacion, perfil)
+
+    def staff(self, *permisos):
+        """Un staff sin superusuario, solo con los permisos indicados (view/change)."""
+        usuario = Usuario.objects.create_user('revisor', 'r@example.com', CONTRASENA,
+                                              is_staff=True)
+        for permiso in permisos:
+            usuario.user_permissions.add(
+                Permission.objects.get(codename=f'{permiso}_solicitudverificacion'))
+        return usuario
+
+
+class PanelListaPorEstadoTests(PanelSolicitudesBase):
+    """La lista muestra por defecto las pendientes, con enlaces por estado y su número."""
+
+    def setUp(self):
+        super().setUp()
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.aprobada = self.crear_solicitud(
+            self.marta, numero_cedula='1111111', estado=SolicitudVerificacion.Estado.APROBADA)
+        self.otra_pendiente = self.crear_solicitud(
+            crear_especialista('sofia', 'Sofía', 'Gómez'), numero_cedula='2222222')
+
+    def test_por_defecto_solo_pendientes(self):
+        respuesta = self.client.get(self.lista)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, '7654321')
+        self.assertContains(respuesta, '2222222')
+        self.assertNotContains(respuesta, '1111111')
+
+    def test_enlaces_con_conteo(self):
+        html = self.client.get(self.lista).content.decode()
+        self.assertIn('<a href="?estado=pendiente" aria-current="page">Pendientes (2)</a>', html)
+        self.assertIn('<a href="?estado=aprobada">Aprobadas (1)</a>', html)
+        self.assertIn('<a href="?estado=rechazada">Rechazadas (0)</a>', html)
+
+    def test_cambiar_de_vista(self):
+        respuesta = self.client.get(self.lista, {'estado': 'aprobada'})
+        self.assertContains(respuesta, '1111111')
+        self.assertNotContains(respuesta, '7654321')
+        self.assertContains(
+            respuesta, '<a href="?estado=aprobada" aria-current="page">Aprobadas (1)</a>', html=False)
+        self.assertNotContains(self.client.get(self.lista, {'estado': 'rechazada'}), '7654321')
+
+    def test_valor_raro_muestra_pendientes(self):
+        respuesta = self.client.get(self.lista, {'estado': '<script>'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, '7654321')
+        self.assertNotContains(respuesta, '1111111')
+        self.assertNotContains(respuesta, '<script>')
+
+    def test_estado_con_icono_y_texto(self):
+        rechazada = self.crear_solicitud(
+            self.marta, numero_cedula='3333333', estado=SolicitudVerificacion.Estado.RECHAZADA)
+        casos = (('pendiente', '●', 'Pendiente', '#0A1D36'),
+                 ('aprobada', '✓', 'Aprobada', '#14532D'),
+                 ('rechazada', '✗', 'Rechazada', '#7F1D1D'))
+        for estado, icono, texto, color in casos:
+            with self.subTest(estado=estado):
+                html = self.client.get(self.lista, {'estado': estado}).content.decode()
+                # Ícono decorativo (aria-hidden) + texto: no depende solo del color
+                self.assertIn(f'<span aria-hidden="true">{icono}</span> {texto}</span>', html)
+                self.assertIn(f'color:{color}', html)
+        self.assertTrue(rechazada.pk)
+
+
+class PanelDetalleBotonesTests(PanelSolicitudesBase):
+    """Botones Aprobar / Rechazar / Volver a pendiente abajo de las fotos del detalle."""
+
+    def test_pendiente_muestra_aprobar_y_rechazar(self):
+        html = self.client.get(self.detalle).content.decode()
+        # Abajo de las fotos
+        foto = html.index(reverse('ver_documento', args=[self.solicitud.pk, 'cedula']))
+        boton = html.index(f'action="{self.url("aprobar")}"')
+        self.assertLess(foto, boton)
+        self.assertIn(f'<form method="post" action="{self.url("aprobar")}">', html)
+        self.assertIn('name="csrfmiddlewaretoken"', html[boton:])
+        self.assertIn(f'href="{self.url("rechazar")}">Rechazar</a>', html)
+        self.assertNotIn(self.url('volver_a_pendiente'), html)
+
+    def test_revisada_solo_muestra_volver_a_pendiente(self):
+        for estado, perfil in ((SolicitudVerificacion.Estado.APROBADA,
+                                PerfilEspecialista.Verificacion.VERIFICADO),
+                               (SolicitudVerificacion.Estado.RECHAZADA,
+                                PerfilEspecialista.Verificacion.RECHAZADO)):
+            with self.subTest(estado=estado):
+                self.poner_estado(estado, perfil)
+                html = self.client.get(self.detalle).content.decode()
+                self.assertIn(f'href="{self.url("volver_a_pendiente")}">Volver a pendiente</a>',
+                              html)
+                self.assertNotIn(self.url('aprobar'), html)
+                self.assertNotIn(self.url('rechazar'), html)
+
+    def test_detalle_no_se_puede_editar(self):
+        respuesta = self.client.get(self.detalle)
+        self.assertNotContains(respuesta, 'name="_save"')
+        self.assertNotContains(respuesta, 'name="_continue"')
+        respuesta = self.client.post(self.detalle, {'estado': 'aprobada', 'numero_cedula': '9999999'})
+        self.assertEqual(respuesta.status_code, 403)
+        self.comprobar_sin_cambios()
+        self.assertEqual(self.solicitud.numero_cedula, '7654321')
+
+    def test_boton_aprobar(self):
+        respuesta = self.client.post(self.url('aprobar'))
+        self.assertRedirects(respuesta, self.detalle)
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.APROBADA)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.VERIFICADO)
+        self.assertEqual(self.solicitud.admin, self.admin)
+        self.assertIsNotNone(self.solicitud.fecha_revision)
+
+    def test_aprobar_solo_con_post(self):
+        self.assertEqual(self.client.get(self.url('aprobar')).status_code, 405)
+        self.comprobar_sin_cambios()
+
+    def test_aprobar_exige_csrf(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.admin)
+        self.assertEqual(cliente.post(self.url('aprobar')).status_code, 403)
+        self.comprobar_sin_cambios()
+
+    def test_boton_rechazar_pide_el_motivo(self):
+        respuesta = self.client.get(self.url('rechazar'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Motivo del rechazo')
+        self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+        self.assertEqual(self.client.post(self.url('rechazar'), {'motivo': ' '}).status_code, 200)
+        self.comprobar_sin_cambios()
+
+        respuesta = self.client.post(self.url('rechazar'), {'motivo': 'La foto está borrosa.'})
+        self.assertRedirects(respuesta, self.detalle)
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.RECHAZADA)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.RECHAZADO)
+        self.assertEqual(self.perfil.motivo_rechazo, 'La foto está borrosa.')
+        self.assertEqual(self.solicitud.admin, self.admin)
+
+    def test_botones_no_cambian_una_solicitud_revisada(self):
+        self.poner_estado(SolicitudVerificacion.Estado.APROBADA,
+                          PerfilEspecialista.Verificacion.VERIFICADO)
+        self.client.post(self.url('aprobar'))
+        self.assertRedirects(self.client.get(self.url('rechazar')), self.detalle)
+        self.client.post(self.url('rechazar'), {'motivo': 'x'})
+        self.comprobar_sin_cambios(SolicitudVerificacion.Estado.APROBADA,
+                                   PerfilEspecialista.Verificacion.VERIFICADO)
+
+    def test_volver_a_pendiente_no_aplica_a_pendientes(self):
+        self.assertRedirects(self.client.get(self.url('volver_a_pendiente')), self.detalle)
+        self.client.post(self.url('volver_a_pendiente'), {'motivo': 'x'})
+        self.comprobar_sin_cambios()
+
+    def test_staff_solo_con_permiso_de_ver(self):
+        self.client.force_login(self.staff('view'))
+        respuesta = self.client.get(self.detalle)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotContains(respuesta, self.url('aprobar'))
+        self.assertNotContains(respuesta, self.url('rechazar'))
+        for nombre, metodo in (('aprobar', 'post'), ('rechazar', 'get'), ('rechazar', 'post')):
+            with self.subTest(nombre=nombre, metodo=metodo):
+                respuesta = getattr(self.client, metodo)(self.url(nombre), {'motivo': 'x'})
+                self.assertEqual(respuesta.status_code, 403)
+        # Tampoco con las acciones de la lista
+        self.client.post(self.lista, {'action': 'aprobar',
+                                      ACTION_CHECKBOX_NAME: [self.solicitud.pk]})
+        self.comprobar_sin_cambios()
+
+    def test_staff_con_permiso_de_cambiar(self):
+        self.client.force_login(self.staff('view', 'change'))
+        self.assertContains(self.client.get(self.detalle), self.url('aprobar'))
+        self.assertRedirects(self.client.post(self.url('aprobar')), self.detalle)
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.APROBADA)
+
+    def test_especialista_o_visitante_no_pueden_usar_los_botones(self):
+        for usuario in (self.perfil.usuario, None):
+            with self.subTest(usuario=usuario):
+                self.client.logout()
+                if usuario:
+                    self.client.force_login(usuario)
+                respuesta = self.client.post(self.url('aprobar'))
+                self.assertEqual(respuesta.status_code, 302)
+                self.assertIn('login', respuesta['Location'])
+                self.comprobar_sin_cambios()
+
+    def test_solicitud_inexistente(self):
+        url = reverse('admin:usuarios_solicitudverificacion_aprobar', args=[999999])
+        self.assertEqual(self.client.post(url).status_code, 404)
+
+
+class VolverAPendienteTests(PanelSolicitudesBase):
+    """Volver a pendiente: motivo obligatorio, solicitud y perfil a pendiente, en el historial."""
+
+    def setUp(self):
+        super().setUp()
+        self.poner_estado(SolicitudVerificacion.Estado.APROBADA,
+                          PerfilEspecialista.Verificacion.VERIFICADO)
+
+    def comprobar_vuelta_a_pendiente(self, motivo):
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.PENDIENTE)
+        self.assertIsNone(self.solicitud.admin)
+        self.assertIsNone(self.solicitud.fecha_revision)
+        self.assertEqual(self.perfil.estado_verificacion, PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertEqual(self.perfil.motivo_rechazo, '')
+        # Historial del admin: quién, cuándo y por qué
+        registro = LogEntry.objects.filter(object_id=str(self.solicitud.pk)).latest('action_time')
+        self.assertEqual(registro.user, self.admin)
+        self.assertIsNotNone(registro.action_time)
+        self.assertEqual(registro.get_change_message(),
+                         f'Solicitud vuelta a pendiente. Motivo: {motivo}')
+
+    def test_desde_la_lista(self):
+        vista = '?estado=aprobada'
+        datos = {'action': 'volver_a_pendiente', ACTION_CHECKBOX_NAME: [self.solicitud.pk]}
+        # 1. Primero la pantalla del motivo, sin cambiar nada
+        respuesta = self.client.post(self.lista + vista, datos)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Motivo para volver a pendiente')
+        # 2. Motivo vacío: no cambia
+        self.client.post(self.lista + vista, {**datos, 'confirmar': '1', 'motivo': ''})
+        self.comprobar_sin_cambios(SolicitudVerificacion.Estado.APROBADA,
+                                   PerfilEspecialista.Verificacion.VERIFICADO)
+        # 3. Con motivo
+        respuesta = self.client.post(self.lista + vista, {
+            **datos, 'confirmar': '1', 'motivo': 'Se aprobó por error.'})
+        self.assertRedirects(respuesta, self.lista + vista, fetch_redirect_response=False)
+        self.comprobar_vuelta_a_pendiente('Se aprobó por error.')
+
+    def test_desde_el_boton_del_detalle(self):
+        respuesta = self.client.get(self.url('volver_a_pendiente'))
+        self.assertContains(respuesta, 'Motivo para volver a pendiente')
+        self.client.post(self.url('volver_a_pendiente'), {'motivo': ''})
+        self.comprobar_sin_cambios(SolicitudVerificacion.Estado.APROBADA,
+                                   PerfilEspecialista.Verificacion.VERIFICADO)
+        respuesta = self.client.post(self.url('volver_a_pendiente'),
+                                     {'motivo': 'La cédula no coincide con el nombre.'})
+        self.assertRedirects(respuesta, self.detalle)
+        self.comprobar_vuelta_a_pendiente('La cédula no coincide con el nombre.')
+
+    def test_desde_rechazada_borra_el_motivo_de_rechazo(self):
+        self.poner_estado(SolicitudVerificacion.Estado.RECHAZADA,
+                          PerfilEspecialista.Verificacion.RECHAZADO, motivo='Foto borrosa')
+        self.client.post(self.url('volver_a_pendiente'), {'motivo': 'Revisar de nuevo'})
+        self.comprobar_vuelta_a_pendiente('Revisar de nuevo')
+
+    def test_sale_del_buscador(self):
+        url_publica = reverse('perfil_especialista', args=[self.perfil.pk])
+        self.assertEqual(self.client.get(url_publica).status_code, 200)
+        self.client.post(self.url('volver_a_pendiente'), {'motivo': 'Revisar'})
+        self.assertEqual(self.client.get(url_publica).status_code, 404)
+        self.assertNotContains(self.client.get(reverse('buscar_especialistas')), 'Pérez')
+
+    def test_el_especialista_ve_sus_documentos_en_revision(self):
+        self.client.post(self.url('volver_a_pendiente'), {'motivo': 'NotaInterna123'})
+        self.client.force_login(self.perfil.usuario)
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertContains(respuesta, 'en revisión.')
+        self.assertNotContains(respuesta, 'name="numero_cedula"')
+        self.assertNotContains(respuesta, 'NotaInterna123')  # el motivo interno no se le muestra
+
+    def test_no_aplica_a_pendientes_desde_la_lista(self):
+        self.poner_estado(SolicitudVerificacion.Estado.PENDIENTE,
+                          PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.post(self.lista, {'action': 'volver_a_pendiente', 'confirmar': '1',
+                                      'motivo': 'x', ACTION_CHECKBOX_NAME: [self.solicitud.pk]})
+        self.recargar()
+        self.assertEqual(self.solicitud.admin, self.admin)  # no se tocó
+        self.assertFalse(LogEntry.objects.filter(object_id=str(self.solicitud.pk)).exists())
+
+    def test_no_deja_dos_pendientes_del_mismo_especialista(self):
+        nueva = self.crear_solicitud(self.perfil, numero_cedula='1234567')
+        self.client.post(self.url('volver_a_pendiente'), {'motivo': 'Revisar'})
+        self.recargar()
+        self.assertEqual(self.solicitud.estado, SolicitudVerificacion.Estado.APROBADA)
+        self.assertEqual(SolicitudVerificacion.objects.filter(
+            especialista=self.perfil.usuario, estado='pendiente').get(), nueva)

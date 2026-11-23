@@ -1,0 +1,28 @@
+{% extends "admin/change_list.html" %}
+{% comment %}
+  Lista de solicitudes de verificación. Arriba, enlaces para cambiar de vista:
+  "Pendientes (n) · Aprobadas (n) · Rechazadas (n)". Por defecto: Pendientes.
+  vistas_estado lo arma SolicitudVerificacionAdmin.changelist_view.
+{% endcomment %}
+
+{% block content %}
+  <nav class="vistas-estado" aria-label="Ver solicitudes por estado">
+    {% for vista in vistas_estado %}
+      {% if vista.actual %}
+        <strong><a href="{{ vista.url }}" aria-current="page">{{ vista.texto }} ({{ vista.total }})</a></strong>
+      {% else %}
+        <a href="{{ vista.url }}">{{ vista.texto }} ({{ vista.total }})</a>
+      {% endif %}
+      {% if not forloop.last %}<span aria-hidden="true"> · </span>{% endif %}
+    {% endfor %}
+  </nav>
+  {{ block.super }}
+{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    .vistas-estado { margin: 0 0 16px; font-size: 1rem; }
+    .vistas-estado a[aria-current="page"] { text-decoration: underline; }
+  </style>
+{% endblock %}

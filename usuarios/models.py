@@ -4,8 +4,12 @@ from urllib.parse import quote
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, transaction
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.utils import timezone
+
+from .almacen import almacen_documentos, borrar_archivo, ruta_documento
 
 
 def normalizar_texto(texto):
@@ -154,3 +158,125 @@ class PerfilEspecialista(models.Model):
         """
         lugar = formatear_ubicacion(self.direccion, self.ubicacion)
         return 'https://www.google.com/maps/search/?api=1&query=' + quote(lugar, safe='')
+
+
+class SolicitudVerificacion(models.Model):
+    """Documentos que envía el especialista para que el administrador lo verifique (RF-04, RF-05).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idSolicitud -> id (lo crea Django)       especialistaID -> especialista
+      adminID     -> admin                     numeroCedula   -> numero_cedula
+      rutaTitulo  -> ruta_titulo               rutaCedula     -> ruta_cedula
+      estado      -> estado                    fechaEnvio     -> fecha_envio
+      fechaRevision -> fecha_revision
+    Un especialista puede tener varias (por ejemplo, si una fue rechazada),
+    pero solo UNA pendiente a la vez (lo revisa la vista al enviar).
+    Las fotos se guardan en la carpeta privada (ver usuarios/almacen.py).
+    """
+
+    class Estado(models.TextChoices):
+        PENDIENTE = 'pendiente', 'Pendiente'
+        APROBADA = 'aprobada', 'Aprobada'
+        RECHAZADA = 'rechazada', 'Rechazada'
+
+    especialista = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE,  # si se borra la cuenta, se borran sus solicitudes
+        related_name='solicitudes_verificacion',
+        limit_choices_to={'rol': Usuario.Rol.DOCTOR},
+    )
+    # Quién la revisó. Si se borra la cuenta del administrador, la solicitud se queda.
+    admin = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='solicitudes_revisadas', verbose_name='revisada por',
+    )
+    numero_cedula = models.CharField('número de cédula', max_length=8)
+    ruta_titulo = models.FileField(
+        'foto del título', storage=almacen_documentos, upload_to=ruta_documento, max_length=255)
+    ruta_cedula = models.FileField(
+        'foto de la cédula', storage=almacen_documentos, upload_to=ruta_documento, max_length=255)
+    estado = models.CharField(
+        'estado', max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
+    fecha_envio = models.DateTimeField('fecha de envío', auto_now_add=True)
+    fecha_revision = models.DateTimeField('fecha de revisión', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'solicitud de verificación'
+        verbose_name_plural = 'solicitudes de verificación'
+        ordering = ['-fecha_envio']
+        indexes = [models.Index(fields=['estado'], name='solicitud_estado_idx')]
+
+    def __str__(self):
+        nombre = self.especialista.get_full_name() or self.especialista.username
+        return f'{nombre} - {self.get_estado_display()}'
+
+    @property
+    def esta_pendiente(self):
+        return self.estado == self.Estado.PENDIENTE
+
+    @property
+    def esta_revisada(self):
+        """True si ya está aprobada o rechazada (se puede "volver a pendiente")."""
+        return self.estado in (self.Estado.APROBADA, self.Estado.RECHAZADA)
+
+    def _cambiar_estado(self, desde, estado_solicitud, estado_perfil, admin, fecha, motivo=''):
+        """Cambia la solicitud y el perfil JUNTOS (si algo falla, no cambia ninguno).
+
+        desde: estados en los que debe estar la solicitud para poder cambiarla.
+        Devuelve False (y no cambia nada) si ya estaba en otro estado.
+        """
+        with transaction.atomic():
+            # select_for_update "aparta" la fila: si dos administradores revisan
+            # al mismo tiempo, el segundo espera y ve que el estado ya cambió.
+            actual = SolicitudVerificacion.objects.select_for_update().get(pk=self.pk)
+            if actual.estado not in desde:
+                return False
+            self.estado = estado_solicitud
+            self.admin = admin
+            self.fecha_revision = fecha
+            self.save(update_fields=['estado', 'admin', 'fecha_revision'])
+            PerfilEspecialista.objects.filter(usuario_id=self.especialista_id).update(
+                estado_verificacion=estado_perfil, motivo_rechazo=motivo)
+        return True
+
+    def aprobar(self, admin):
+        """Solicitud aprobada y perfil verificado (se borra el motivo de un rechazo anterior)."""
+        return self._cambiar_estado(
+            [self.Estado.PENDIENTE], self.Estado.APROBADA,
+            PerfilEspecialista.Verificacion.VERIFICADO, admin, timezone.now())
+
+    def rechazar(self, admin, motivo):
+        """Solicitud rechazada y perfil rechazado con el motivo que verá el especialista."""
+        return self._cambiar_estado(
+            [self.Estado.PENDIENTE], self.Estado.RECHAZADA,
+            PerfilEspecialista.Verificacion.RECHAZADO, admin, timezone.now(), motivo)
+
+    def volver_a_pendiente(self):
+        """Deshace una revisión: solicitud y perfil vuelven a pendiente.
+
+        El perfil sale del buscador (solo se ven los verificados) y se borra el
+        motivo del rechazo. También se borran "revisada por" y la fecha de revisión,
+        porque la solicitud vuelve a estar sin revisar: quién lo hizo, cuándo y
+        por qué queda en el historial del admin (lo anota SolicitudVerificacionAdmin).
+        No se permite si el especialista ya tiene OTRA solicitud pendiente
+        (solo puede haber una a la vez).
+        """
+        otra_pendiente = SolicitudVerificacion.objects.filter(
+            especialista_id=self.especialista_id, estado=self.Estado.PENDIENTE,
+        ).exclude(pk=self.pk).exists()
+        if otra_pendiente:
+            return False
+        return self._cambiar_estado(
+            [self.Estado.APROBADA, self.Estado.RECHAZADA], self.Estado.PENDIENTE,
+            PerfilEspecialista.Verificacion.PENDIENTE, None, None)
+
+
+@receiver(post_delete, sender=SolicitudVerificacion)
+def borrar_documentos_del_disco(sender, instance, **kwargs):
+    """Al borrar una solicitud (sola, desde el admin, o al eliminar la cuenta del
+    especialista) también se borran sus dos fotos del disco.
+
+    on_commit: se borran hasta que la base de datos confirma el borrado. Así, si
+    algo falla y la base se deshace, las fotos siguen ahí.
+    """
+    titulo, cedula = instance.ruta_titulo, instance.ruta_cedula
+    transaction.on_commit(lambda: (borrar_archivo(titulo), borrar_archivo(cedula)))

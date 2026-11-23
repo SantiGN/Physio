@@ -61,9 +61,29 @@
     <button type="submit" class="boton boton-principal">Guardar cambios</button>
   </form>
 
-  {# 4. Documentos: el envío de título y cédula todavía no existe #}
-  <h2 class="subtitulo">Documentos para la verificación</h2>
-  <p class="nota">Próximamente podrás enviar aquí tu título, tu cédula y tu número de cédula.</p>
+  {# 4. Documentos (RF-04). La vista decide qué se muestra: #}
+  {#    verificado -> sin formulario; en revisión -> aviso; si no -> formulario. #}
+  <h2 class="subtitulo" id="documentos">Documentos para la verificación</h2>
+  {% if perfil.estado_verificacion == 'verificado' %}
+    <p class="nota">Tus documentos ya fueron revisados y tu cuenta está verificada.</p>
+  {% elif solicitud_en_revision %}
+    <div class="aviso" role="status">
+      <p>Documentos enviados el {{ solicitud_en_revision.fecha_envio|date:"j \d\e F \d\e Y"|lower }}, en revisión.</p>
+    </div>
+  {% elif documentos_form %}
+    <p class="nota">Envía tu número de cédula y fotos claras de tu título y de tu cédula.
+      Solo las ve el equipo de administración.</p>
+    {# multipart/form-data es necesario para poder enviar archivos #}
+    <form method="post" action="{% url 'enviar_documentos' %}" enctype="multipart/form-data"
+          class="formulario" novalidate>
+      {% csrf_token %}
+      {% for error in documentos_form.non_field_errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+      {% include 'includes/campo.html' with campo=documentos_form.numero_cedula %}
+      {% include 'includes/campo.html' with campo=documentos_form.ruta_titulo %}
+      {% include 'includes/campo.html' with campo=documentos_form.ruta_cedula %}
+      <button type="submit" class="boton boton-principal">Enviar documentos</button>
+    </form>
+  {% endif %}
 
   <p class="nota">Tu nombre, correo y teléfono se cambian en <a href="{% url 'mi_cuenta' %}">Mi cuenta</a>.</p>
 {% endblock %}

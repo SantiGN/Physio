@@ -178,3 +178,10 @@ AXES_LOCKOUT_TEMPLATE = 'usuarios/bloqueado.html'
 
 # Recuperar contraseña: solicitudes máximas por IP en una hora
 RECUPERAR_MAX_POR_HORA = 5
+
+# --- Documentos de verificación (fotos de título y cédula) ---
+# Carpeta PRIVADA: no está dentro de static/ ni tiene una URL pública, y está en
+# .gitignore. Las imágenes solo se ven con la vista ver_documento, que revisa permisos.
+DOCUMENTOS_PRIVADOS_ROOT = config(
+    'DOCUMENTOS_PRIVADOS_ROOT', default=str(BASE_DIR / 'privado' / 'documentos'))
+DOCUMENTO_MAX_BYTES = 5 * 1024 * 1024  # 5 MB por imagen

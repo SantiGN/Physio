@@ -71,6 +71,10 @@ urlpatterns = [
     # Interfaz del especialista (Fase 3, sección 3). Solo rol especialista; otro rol: 403.
     # "Mi perfil y verificación" es su pantalla de inicio.
     path('mi-perfil/', views.MiPerfilView.as_view(), name='mi_perfil'),
+    # Envío de título y cédula (RF-04): recibe el formulario de la sección "Documentos"
+    path('mi-perfil/documentos/', views.EnviarDocumentosView.as_view(), name='enviar_documentos'),
+    # Fotos de una solicitud: solo el dueño o un administrador; los demás, 404
+    path('documentos/<int:pk>/<str:tipo>/', views.ver_documento, name='ver_documento'),
     # Todavía no existen: página Próximamente que regresa a "Mi perfil y verificación"
     path('mi-agenda/', views.ProximamenteEspecialistaView.as_view(titulo='Mi agenda'),
          name='mi_agenda'),

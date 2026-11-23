@@ -4,5 +4,7 @@ __pycache__/
 .env
 db.sqlite3
 media/
+# Fotos de títulos y cédulas (datos sensibles): nunca se suben a git
+privado/
 .vscode/
 .idea/

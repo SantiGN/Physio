@@ -6,8 +6,9 @@ from django.contrib.auth.forms import (
 from django.db import transaction
 from django.utils import timezone
 
+from .almacen import limpiar_imagen
 from .especialidades import ESPECIALIDADES, OTRA
-from .models import PerfilEspecialista, Usuario
+from .models import PerfilEspecialista, SolicitudVerificacion, Usuario
 
 
 USUARIO_MIN = 4
@@ -344,6 +345,54 @@ class PerfilEspecialistaForm(EspecialidadMixin, forms.ModelForm):
             'credenciales': forms.Textarea(attrs={'rows': 3}),
             'trayectoria': forms.Textarea(attrs={'rows': 4}),
         }
+
+
+class DocumentosVerificacionForm(forms.ModelForm):
+    """Número de cédula + fotos del título y de la cédula (RF-04).
+
+    Campos explícitos: el especialista NO puede mandar estado, admin ni fechas.
+    Las fotos pasan por limpiar_imagen(): JPG o PNG real, máximo 5 MB y
+    re-guardadas sin metadatos.
+    """
+
+    TIPOS_ACEPTADOS = 'image/jpeg,image/png'
+
+    class Meta:
+        model = SolicitudVerificacion
+        fields = ['numero_cedula', 'ruta_titulo', 'ruta_cedula']
+        labels = {
+            'numero_cedula': 'Número de cédula profesional',
+            'ruta_titulo': 'Foto de tu título',
+            'ruta_cedula': 'Foto de tu cédula profesional',
+        }
+        help_texts = {
+            'numero_cedula': 'Solo números: 7 u 8 dígitos.',
+            'ruta_titulo': 'JPG o PNG, máximo 5 MB.',
+            'ruta_cedula': 'JPG o PNG, máximo 5 MB.',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['numero_cedula'].widget.attrs.update(
+            {'inputmode': 'numeric', 'maxlength': 8, 'autocomplete': 'off'})
+        for nombre in ('ruta_titulo', 'ruta_cedula'):
+            # accept solo ayuda a elegir el archivo; la revisión real es en el servidor
+            self.fields[nombre].widget = forms.FileInput(attrs={'accept': self.TIPOS_ACEPTADOS})
+            self.fields[nombre].error_messages['required'] = 'Sube la foto.'
+
+    def clean_numero_cedula(self):
+        numero = self.cleaned_data['numero_cedula'].strip()
+        # isascii() evita dígitos de otros alfabetos (como "٣") que isdigit() aceptaría
+        if not (numero.isascii() and numero.isdigit() and len(numero) in (7, 8)):
+            raise forms.ValidationError(
+                'El número de cédula debe tener 7 u 8 dígitos, solo números.')
+        return numero
+
+    def clean_ruta_titulo(self):
+        return limpiar_imagen(self.cleaned_data['ruta_titulo'])
+
+    def clean_ruta_cedula(self):
+        return limpiar_imagen(self.cleaned_data['ruta_cedula'])
 
 
 class CambiarContrasenaForm(PasswordChangeForm):
