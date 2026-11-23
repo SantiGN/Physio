@@ -11,6 +11,7 @@ Configuración sensible en .env (python-decouple). Nunca leer, mostrar ni subir 
 - Si cambias un modelo, genera la migración y súbela en el mismo commit.
 - No subir media/ (fotos de cédulas y títulos son datos sensibles).
 - Explica cada cambio de forma sencilla: el equipo es principiante.
+- En PowerShell, haz los commits siempre con git commit -F archivo, nunca con -m y texto de varias líneas.
 
 ## Diseño
 Móvil primero (390 px), responsivo. Fuente Poppins.

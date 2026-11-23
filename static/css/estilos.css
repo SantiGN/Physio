@@ -119,6 +119,36 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .barra a:focus-visible, .barra button:focus-visible { outline-color: var(--oscuro); }
 .barra-marca img { display: block; height: 36px; width: auto; }
 
+/* Menú del especialista: segunda fila de la barra. En móvil (390 px) las
+   5 opciones se acomodan en varias líneas; ninguna se sale de la pantalla. */
+.barra-rol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 12px 8px;
+}
+.barra-rol-enlace {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--alto-tocable);
+  padding: 0 12px;
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  color: var(--oscuro);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.barra-rol-enlace:hover { text-decoration: underline; }
+/* Opción de la página actual */
+.barra-rol-enlace[aria-current="page"] {
+  background: var(--oscuro);
+  color: var(--blanco);
+}
+
 /* ===== Pantallas de acceso: caja crema grande + línea divisoria ===== */
 .acceso-cabecera {
   max-width: var(--ancho-max);
@@ -302,6 +332,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 .aviso p { margin: 0; }
 .aviso p + p { margin-top: 8px; }
+/* Estado de verificación en "Mi perfil y verificación": verificado en azul claro */
+.aviso-verificado { background: var(--azul-claro); }
 
 /* ===== Tarjetas de tipo de cuenta (con icono) ===== */
 .tarjetas { display: flex; gap: 16px; }

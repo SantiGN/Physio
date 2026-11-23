@@ -82,6 +82,12 @@ class PerfilEspecialista(models.Model):
         'estado de verificación', max_length=10,
         choices=Verificacion.choices, default=Verificacion.PENDIENTE,
     )
+    # Lo escribe SOLO el administrador al rechazar: qué debe corregir el especialista.
+    # Se muestra en "Mi perfil y verificación". No está en ningún formulario del especialista.
+    motivo_rechazo = models.TextField(
+        'motivo del rechazo', blank=True,
+        help_text='Qué debe corregir el especialista. Se le muestra si el perfil está rechazado.',
+    )
 
     # Datos del perfil público (RF-06). Todos opcionales.
     precio_min = models.PositiveIntegerField(

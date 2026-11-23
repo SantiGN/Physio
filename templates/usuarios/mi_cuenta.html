@@ -6,14 +6,7 @@
 {% block contenido %}
   <h1>Mi cuenta</h1>
 
-  {# Aviso para especialistas que aún no son verificados (antes estaba en el inicio) #}
-  {% if perfil_form and perfil_form.instance.estado_verificacion == 'pendiente' %}
-    <div class="aviso" role="status">
-      <p><strong>Tu cuenta está pendiente de verificación</strong></p>
-      <p>No recibirás citas hasta enviar tu documentación y que sea verificada.</p>
-    </div>
-  {% endif %}
-
+  {# El estado de verificación y los datos profesionales del especialista están en "Mi perfil y verificación" #}
   <p class="nota">Usuario: <strong>{{ user.username }}</strong></p>
   <p class="nota">Tipo de cuenta: <strong>{{ user.get_rol_display }}</strong></p>
 
@@ -40,33 +33,13 @@
       </div>
     {% endif %}
 
-    {% if perfil_form %}
-      <h2 class="subtitulo">Datos profesionales</h2>
-      {% include 'includes/campo.html' with campo=perfil_form.especialidad %}
-      {% include 'includes/campo.html' with campo=perfil_form.especialidad_otra %}
-      {% include 'includes/campo.html' with campo=perfil_form.estado %}
-      {% include 'includes/campo.html' with campo=perfil_form.ciudad %}
-      {% include 'includes/campo.html' with campo=perfil_form.municipio %}
-      {% include 'includes/campo.html' with campo=perfil_form.direccion %}
-      {% include 'includes/campo.html' with campo=perfil_form.precio_min %}
-      {% include 'includes/campo.html' with campo=perfil_form.precio_max %}
-      {% include 'includes/campo.html' with campo=perfil_form.fecha_nacimiento %}
-      {% include 'includes/campo.html' with campo=perfil_form.credenciales %}
-      {% include 'includes/campo.html' with campo=perfil_form.trayectoria %}
+    {% if user.rol == 'doctor' %}
       <p class="nota">Si cambias tu nombre, tu cuenta vuelve a revisión, porque debe coincidir con tu cédula.</p>
+      <p class="nota">Tus datos profesionales están en <a href="{% url 'mi_perfil' %}">Mi perfil y verificación</a>.</p>
     {% endif %}
 
     <button type="submit" class="boton boton-principal">Guardar cambios</button>
   </form>
-
-  {% if perfil_form %}
-    <h2 class="subtitulo">Perfil público</h2>
-    {% if perfil_form.instance.estado_verificacion == 'verificado' %}
-      <a class="boton boton-secundario" href="{% url 'perfil_especialista' perfil_form.instance.pk %}">Ver mi perfil público</a>
-    {% else %}
-      <p class="nota">Tu perfil será público cuando se verifique tu cuenta.</p>
-    {% endif %}
-  {% endif %}
 
   <h2 class="subtitulo">Seguridad</h2>
   <div class="acciones">
@@ -78,8 +51,4 @@
     </form>
     <a class="boton boton-blanco" href="{% url 'eliminar_cuenta' %}">Eliminar mi cuenta</a>
   </div>
-{% endblock %}
-
-{% block scripts %}
-  {% if perfil_form %}<script src="{% static 'js/especialidad.js' %}"></script>{% endif %}
 {% endblock %}

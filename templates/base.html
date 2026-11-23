@@ -12,12 +12,28 @@
 <body class="{% block clase_body %}{% endblock %}">
   {% block cabecera %}
     {# Barra superior: inicio y páginas internas. Las pantallas de acceso la reemplazan. #}
+    {% comment %}
+      Cada rol tiene su propio menú (Fase 3, sección 3).
+      - Especialista (rol "doctor"): marca + Salir arriba, y debajo sus 5 opciones.
+        Solo son enlaces fijos: el menú no muestra datos de nadie.
+      - Paciente, soporte, admin y visitante: la barra de siempre (nombre o Entrar/Registrarme).
+    {% endcomment %}
+    {% with actual=request.resolver_match.url_name %}
     <header class="barra">
       <div class="barra-interior">
-        <a class="barra-marca" href="{% url 'inicio' %}">{% include 'includes/marca.html' %}</a>
+        {% if user.is_authenticated and user.rol == 'doctor' %}
+          <a class="barra-marca" href="{% url 'mi_perfil' %}">{% include 'includes/marca.html' %}</a>
+        {% else %}
+          <a class="barra-marca" href="{% url 'inicio' %}">{% include 'includes/marca.html' %}</a>
+        {% endif %}
 
         <nav class="barra-menu" aria-label="Cuenta">
-          {% if user.is_authenticated %}
+          {% if user.is_authenticated and user.rol == 'doctor' %}
+            <form method="post" action="{% url 'salir' %}">
+              {% csrf_token %}
+              <button type="submit" class="barra-enlace">Salir</button>
+            </form>
+          {% elif user.is_authenticated %}
             <a class="barra-usuario" href="{% url 'mi_cuenta' %}" title="Ir a Mi cuenta">
               {{ user.first_name|default:user.username }}
             </a>
@@ -31,7 +47,19 @@
           {% endif %}
         </nav>
       </div>
+
+      {% if user.is_authenticated and user.rol == 'doctor' %}
+        {# aria-current="page" marca (y resalta) la opción de la página actual #}
+        <nav class="barra-rol" aria-label="Menú del especialista">
+          <a class="barra-rol-enlace" href="{% url 'mi_perfil' %}"{% if actual == 'mi_perfil' %} aria-current="page"{% endif %}>Mi perfil y verificación</a>
+          <a class="barra-rol-enlace" href="{% url 'mi_agenda' %}"{% if actual == 'mi_agenda' %} aria-current="page"{% endif %}>Mi agenda</a>
+          <a class="barra-rol-enlace" href="{% url 'mis_promociones' %}"{% if actual == 'mis_promociones' %} aria-current="page"{% endif %}>Mis promociones</a>
+          <a class="barra-rol-enlace" href="{% url 'chat' %}"{% if actual == 'chat' %} aria-current="page"{% endif %}>Chat</a>
+          <a class="barra-rol-enlace" href="{% url 'mi_cuenta' %}"{% if actual == 'mi_cuenta' or actual == 'cambiar_contrasena' or actual == 'eliminar_cuenta' %} aria-current="page"{% endif %}>Mi cuenta</a>
+        </nav>
+      {% endif %}
     </header>
+    {% endwith %}
   {% endblock %}
 
   <main class="contenedor">

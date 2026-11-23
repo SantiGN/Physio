@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Mi perfil y verificación{% endblock %}
+
+{% block contenido %}
+  <h1>Mi perfil y verificación</h1>
+
+  {# 1. Estado de verificación. Solo lo cambia el administrador. #}
+  {% if perfil.estado_verificacion == 'verificado' %}
+    <div class="aviso aviso-verificado" role="status">
+      <p><strong>Perfil verificado</strong></p>
+      <p>Tu perfil es visible para los pacientes.</p>
+    </div>
+  {% elif perfil.estado_verificacion == 'rechazado' %}
+    <div class="aviso" role="status">
+      <p><strong>Tu perfil fue rechazado</strong></p>
+      {% if perfil.motivo_rechazo %}
+        <p>Esto es lo que debes corregir:</p>
+        {# linebreaksbr respeta los saltos de línea y escapa el HTML (no usamos |safe) #}
+        <p>{{ perfil.motivo_rechazo|linebreaksbr }}</p>
+      {% else %}
+        <p>Revisa que tus datos estén completos y coincidan con tu cédula.</p>
+      {% endif %}
+      <p>Cuando guardes tus correcciones, tu perfil vuelve a revisión.</p>
+    </div>
+  {% else %}
+    <div class="aviso" role="status">
+      <p><strong>Perfil pendiente de verificación</strong></p>
+      <p>Tu perfil está en revisión. Todavía no apareces en el buscador.</p>
+    </div>
+  {% endif %}
+
+  {# 2. Perfil público: el enlace solo aparece si de verdad se ve en público #}
+  {% if url_perfil_publico %}
+    <a class="boton boton-secundario" href="{{ url_perfil_publico }}">Ver mi perfil público</a>
+  {% else %}
+    <p class="nota">Ver mi perfil público: estará disponible cuando se verifique tu cuenta.</p>
+  {% endif %}
+
+  {# 3. Datos profesionales: el mismo PerfilEspecialistaForm que antes estaba en Mi cuenta #}
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    <h2 class="subtitulo">Datos profesionales</h2>
+    {% include 'includes/campo.html' with campo=perfil_form.especialidad %}
+    {% include 'includes/campo.html' with campo=perfil_form.especialidad_otra %}
+    {% include 'includes/campo.html' with campo=perfil_form.fecha_nacimiento %}
+    {% include 'includes/campo.html' with campo=perfil_form.credenciales %}
+    {% include 'includes/campo.html' with campo=perfil_form.trayectoria %}
+
+    <h2 class="subtitulo">Precios</h2>
+    {% include 'includes/campo.html' with campo=perfil_form.precio_min %}
+    {% include 'includes/campo.html' with campo=perfil_form.precio_max %}
+
+    <h2 class="subtitulo">Ubicación del consultorio</h2>
+    {% include 'includes/campo.html' with campo=perfil_form.estado %}
+    {% include 'includes/campo.html' with campo=perfil_form.ciudad %}
+    {% include 'includes/campo.html' with campo=perfil_form.municipio %}
+    {% include 'includes/campo.html' with campo=perfil_form.direccion %}
+
+    <button type="submit" class="boton boton-principal">Guardar cambios</button>
+  </form>
+
+  {# 4. Documentos: el envío de título y cédula todavía no existe #}
+  <h2 class="subtitulo">Documentos para la verificación</h2>
+  <p class="nota">Próximamente podrás enviar aquí tu título, tu cédula y tu número de cédula.</p>
+
+  <p class="nota">Tu nombre, correo y teléfono se cambian en <a href="{% url 'mi_cuenta' %}">Mi cuenta</a>.</p>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/especialidad.js' %}"></script>
+{% endblock %}
