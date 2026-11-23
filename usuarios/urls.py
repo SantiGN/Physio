@@ -44,6 +44,10 @@ urlpatterns = [
     # Sesión
     path('entrar/', views.EntrarView.as_view(), name='entrar'),
     path('salir/', LogoutView.as_view(), name='salir'),
+    path('sesion-expirada/', views.sesion_expirada, name='sesion_expirada'),
+    # Las usa js/sesion.js para avisar y mandar a Sesión expirada sin recargar
+    path('sesion/estado/', views.sesion_estado, name='sesion_estado'),
+    path('sesion/renovar/', views.sesion_renovar, name='sesion_renovar'),
     path('recuperar-contrasena/', views.RecuperarContrasenaView.as_view(), name='recuperar_contrasena'),
     path('recuperar-contrasena/enviado/', PasswordResetDoneView.as_view(
         template_name='usuarios/recuperar_enviado.html',

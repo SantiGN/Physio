@@ -10,10 +10,13 @@ from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponseServerError
+from django.http import HttpResponseServerError, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
 from .especialidades import ESPECIALIDADES
@@ -27,6 +30,7 @@ from .forms import (
     RegistroEspecialistaForm,
     RegistroPacienteForm,
 )
+from .middleware import segundos_restantes
 from .models import PerfilEspecialista, Usuario
 
 
@@ -116,6 +120,59 @@ def error_csrf(request, reason=''):
     porque son detalles técnicos internos.
     """
     return render(request, '403_csrf.html', status=403)
+
+
+def sesion_expirada(request):
+    """Página a la que llega quien perdió la sesión por inactividad (RNF-12).
+
+    El botón "Iniciar sesión" lleva a Entrar con ?next=<página donde estaba>.
+    next solo se acepta si es una ruta de ESTE sitio (empieza con "/" y no
+    apunta a otro dominio); si no, el botón lleva a Entrar sin next.
+    """
+    siguiente = request.GET.get('next', '')
+    es_ruta_local = siguiente.startswith('/') and url_has_allowed_host_and_scheme(
+        siguiente, allowed_hosts={request.get_host()}, require_https=request.is_secure())
+    url_entrar = reverse('entrar')
+    if es_ruta_local:
+        url_entrar += '?' + urlencode({'next': siguiente})
+    return render(request, 'sesion_expirada.html', {
+        'url_entrar': url_entrar,
+        'minutos': settings.SESION_INACTIVIDAD_MINUTOS,
+    })
+
+
+def respuesta_estado(request, status=200):
+    """JSON con SOLO dos datos: si la sesión sigue activa y cuántos segundos le quedan.
+    Nunca incluye nombre, correo ni nada del usuario."""
+    activa = request.user.is_authenticated
+    return JsonResponse({
+        'activa': activa,
+        'segundos_restantes': segundos_restantes(request) if activa else 0,
+    }, status=status)
+
+
+@never_cache
+@require_GET
+def sesion_estado(request):
+    """Lo consulta js/sesion.js. No renueva la hora (ver usuarios/middleware.py).
+    Si la sesión ya venció, el middleware la cerró antes y aquí sale activa: false."""
+    return respuesta_estado(request)
+
+
+@never_cache
+@require_POST
+def sesion_renovar(request):
+    """Botón "Seguir conectado". Exige sesión y token CSRF (CsrfViewMiddleware).
+
+    No hace nada más: al ser una petición válida con sesión, el middleware
+    guarda la hora actual. Por eso aquí respondemos con el tiempo completo.
+    """
+    if not request.user.is_authenticated:
+        return respuesta_estado(request, status=401)
+    return JsonResponse({
+        'activa': True,
+        'segundos_restantes': settings.SESION_INACTIVIDAD_MINUTOS * 60,
+    })
 
 
 def error_500(request):
