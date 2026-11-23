@@ -56,6 +56,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'usuarios.middleware.SesionInactivaMiddleware',  # cierra la sesión por inactividad (RNF-12)
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'axes.middleware.AxesMiddleware',  # siempre al final
@@ -146,6 +147,8 @@ LOGO_APP = ''
 LOGIN_URL = 'entrar'
 LOGIN_REDIRECT_URL = 'inicio'
 LOGOUT_REDIRECT_URL = 'inicio'
+# Minutos sin actividad antes de cerrar la sesión (RNF-12, usuarios/middleware.py)
+SESION_INACTIVIDAD_MINUTOS = 30
 
 
 # Email

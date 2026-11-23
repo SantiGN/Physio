@@ -1,0 +1,8 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+  Extiende la plantilla ORIGINAL del admin de Django (mismo nombre: Django busca
+  la siguiente, la del admin) y solo agrega el aviso de sesión por inactividad
+  al pie. Así el panel de administración también se cierra sin recargar.
+{% endcomment %}
+
+{% block footer %}{{ block.super }}{% include 'includes/sesion_script.html' %}{% endblock %}

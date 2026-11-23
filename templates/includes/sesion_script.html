@@ -1,0 +1,14 @@
+{% load static %}{% comment %}
+  Aviso y cierre de sesión por inactividad sin recargar (RNF-12). Solo con sesión.
+  Lo usan base.html (todas las páginas de la app) y admin/base_site.html (panel de administración).
+  css/sesion.css va aparte para que el aviso tenga estilo también en el admin,
+  que no carga estilos.css.
+{% endcomment %}{% if user.is_authenticated %}
+  <link rel="stylesheet" href="{% static 'css/sesion.css' %}">
+  <script src="{% static 'js/sesion.js' %}"
+          data-minutos="{{ SESION_INACTIVIDAD_MINUTOS }}"
+          data-url-estado="{% url 'sesion_estado' %}"
+          data-url-renovar="{% url 'sesion_renovar' %}"
+          data-url-expirada="{% url 'sesion_expirada' %}"
+          data-csrf="{{ csrf_token }}"></script>
+{% endif %}

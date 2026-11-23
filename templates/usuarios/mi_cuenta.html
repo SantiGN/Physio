@@ -70,6 +70,11 @@
   <h2 class="subtitulo">Seguridad</h2>
   <div class="acciones">
     <a class="boton boton-secundario" href="{% url 'cambiar_contrasena' %}">Cambiar contraseña</a>
+    {% comment %}Cerrar sesión siempre con POST y token CSRF (igual que "Salir" de la barra), nunca con un enlace{% endcomment %}
+    <form method="post" action="{% url 'salir' %}">
+      {% csrf_token %}
+      <button type="submit" class="boton boton-principal">Cerrar sesión</button>
+    </form>
     <a class="boton boton-blanco" href="{% url 'eliminar_cuenta' %}">Eliminar mi cuenta</a>
   </div>
 {% endblock %}

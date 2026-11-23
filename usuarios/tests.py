@@ -1,4 +1,5 @@
 import re
+import time
 from collections import Counter
 from datetime import date
 from unittest import mock
@@ -1774,3 +1775,355 @@ class DatosEjemploEspecialidadesTests(TestCase):
         for usuario, especialidad in especialidades.items():
             with self.subTest(usuario=usuario):
                 self.assertIn(especialidad, ESPECIALIDADES + ESPECIALIDADES_OTRA)
+
+
+# ===== Sesión expirada por inactividad (RNF-12) =====
+
+def inactivo_desde(client, minutos):
+    """Simula que la última actividad fue hace <minutos> minutos."""
+    sesion = client.session
+    sesion['ultima_actividad'] = time.time() - minutos * 60
+    sesion.save()
+
+
+# Las pruebas fijan 30 minutos, así no dependen del valor de settings.py
+# (por ejemplo, si alguien lo baja a 1 para probar a mano).
+@override_settings(SESION_INACTIVIDAD_MINUTOS=30)
+class SesionInactivaTests(TestCase):
+    """La sesión se cierra tras SESION_INACTIVIDAD_MINUTOS (30) sin actividad."""
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.url = reverse('mi_cuenta')
+
+    def inactivo_desde(self, minutos):
+        inactivo_desde(self.client, minutos)
+
+    def test_el_tiempo_sale_de_settings(self):
+        self.client.force_login(self.paciente)
+        with self.settings(SESION_INACTIVIDAD_MINUTOS=5):
+            self.inactivo_desde(4)
+            self.assertEqual(self.client.get(self.url).status_code, 200)
+            self.inactivo_desde(6)
+            self.assertRedirects(self.client.get(self.url),
+                                 f"{reverse('sesion_expirada')}?next=%2Fmi-cuenta%2F",
+                                 fetch_redirect_response=False)
+
+    def test_29_minutos_sigue_con_sesion(self):
+        self.client.force_login(self.paciente)
+        self.inactivo_desde(29)
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.wsgi_request.user, self.paciente)
+
+    def test_31_minutos_cierra_sesion_y_manda_a_sesion_expirada(self):
+        self.client.force_login(self.paciente)
+        self.inactivo_desde(31)
+        respuesta = self.client.get(self.url)
+        self.assertRedirects(respuesta, f"{reverse('sesion_expirada')}?next=%2Fmi-cuenta%2F",
+                             fetch_redirect_response=False)
+        self.assertNotIn('_auth_user_id', self.client.session)
+        # Ya sin sesión, Mi cuenta pide entrar
+        respuesta = self.client.get(self.url)
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url}")
+
+    def test_expirada_conserva_la_busqueda_en_next(self):
+        self.client.force_login(self.paciente)
+        self.inactivo_desde(31)
+        respuesta = self.client.get(reverse('buscar_especialistas'), {'q': 'luis', 'ciudad': 'Puebla'})
+        destino = respuesta['Location']
+        self.assertTrue(destino.startswith(reverse('sesion_expirada')))
+        # Al seguir la redirección, el botón lleva a Entrar con la misma búsqueda
+        respuesta = self.client.get(destino)
+        self.assertContains(
+            respuesta,
+            'href="/entrar/?next=%2Fespecialistas%2F%3Fq%3Dluis%26ciudad%3DPuebla"')
+
+    def test_cada_peticion_renueva_el_tiempo(self):
+        self.client.force_login(self.paciente)
+        self.inactivo_desde(29)
+        antes = self.client.session['ultima_actividad']
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        despues = self.client.session['ultima_actividad']
+        self.assertGreater(despues, antes + 28 * 60)
+        # Pasan otros 29 minutos desde la renovación: sigue dentro (58 en total)
+        sesion = self.client.session
+        sesion['ultima_actividad'] = despues - 29 * 60
+        sesion.save()
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_al_iniciar_sesion_se_guarda_la_hora(self):
+        self.client.post(reverse('entrar'), {'username': 'ana', 'password': CONTRASENA})
+        self.assertIn('ultima_actividad', self.client.session)
+
+    def test_visitante_sin_sesion_no_se_ve_afectado(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        # Aunque tuviera una hora vieja guardada, sin sesión no pasa nada
+        self.inactivo_desde(500)
+        publicas = [reverse('inicio'), reverse('buscar_especialistas'),
+                    reverse('perfil_especialista', args=[perfil.pk]),
+                    reverse('terminos'), reverse('privacidad'), reverse('ayuda')]
+        for ruta in publicas:
+            with self.subTest(ruta=ruta):
+                respuesta = self.client.get(ruta)
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertNotContains(respuesta, 'Tu sesión se cerró por inactividad')
+
+    def test_formulario_post_expirado_no_conserva_next(self):
+        self.client.force_login(self.paciente)
+        self.inactivo_desde(31)
+        respuesta = self.client.post(self.url, {'email': 'otro@example.com'})
+        self.assertRedirects(respuesta, reverse('sesion_expirada'), fetch_redirect_response=False)
+        self.paciente.refresh_from_db()
+        self.assertEqual(self.paciente.email, 'ana@example.com')  # no se guardó nada
+
+
+@override_settings(SESION_INACTIVIDAD_MINUTOS=30)
+class PaginaSesionExpiradaTests(TestCase):
+    url = reverse('sesion_expirada')
+
+    def test_contenido(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'errores/base_error.html')
+        self.assertContains(respuesta, 'Tu sesión se cerró por inactividad')
+        self.assertContains(
+            respuesta, 'Por tu seguridad, cerramos tu sesión después de 30 minutos sin '
+                       'actividad. Vuelve a iniciar sesión para continuar.')
+        self.assertContains(respuesta, '<svg class="error-icono"')
+        self.assertContains(respuesta, 'Iniciar sesión')
+        self.assertNotContains(respuesta, '{#')
+        self.assertNotContains(respuesta, 'Recuérdame')
+
+    def boton(self, siguiente):
+        respuesta = self.client.get(self.url, {'next': siguiente})
+        return re.search(r'class="boton boton-principal" href="([^"]*)"',
+                         respuesta.content.decode()).group(1)
+
+    def test_boton_conserva_next(self):
+        self.assertEqual(self.boton('/mi-cuenta/'), '/entrar/?next=%2Fmi-cuenta%2F')
+
+    def test_boton_rechaza_rutas_externas(self):
+        for malo in ('https://malo.example.com/', '//malo.example.com/', '/\\malo.example.com',
+                     'javascript:alert(1)', 'mi-cuenta/', ''):
+            with self.subTest(next=malo):
+                self.assertEqual(self.boton(malo), reverse('entrar'))
+
+    def test_entrar_regresa_a_la_pagina(self):
+        Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        respuesta = self.client.post(f"{reverse('entrar')}?next=%2Fmi-cuenta%2F",
+                                     {'username': 'ana', 'password': CONTRASENA,
+                                      'next': '/mi-cuenta/'})
+        self.assertRedirects(respuesta, reverse('mi_cuenta'), fetch_redirect_response=False)
+
+
+class EscribirRequiereSesionTests(TestCase):
+    """Chat y Solicitar cita sin sesión llevan a Entrar con next."""
+
+    def test_chat_y_cita_sin_sesion_llevan_a_entrar_con_next(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        for ruta in ('chat', 'solicitar_cita'):
+            with self.subTest(ruta=ruta):
+                url = reverse(ruta)
+                respuesta = self.client.get(url, {'perfil': perfil.pk})
+                self.assertRedirects(
+                    respuesta, f"{reverse('entrar')}?next={url}%3Fperfil%3D{perfil.pk}",
+                    fetch_redirect_response=False)
+
+
+class CerrarSesionEnMiCuentaTests(TestCase):
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(self.paciente)
+
+    def test_boton_en_formulario_post_entre_cambiar_y_eliminar(self):
+        html = self.client.get(reverse('mi_cuenta')).content.decode()
+        seguridad = html[html.index('Seguridad</h2>'):]
+        formulario = re.search(
+            r'<form method="post" action="/salir/">\s*<input type="hidden" '
+            r'name="csrfmiddlewaretoken"[^>]*>\s*<button type="submit" '
+            r'class="boton boton-principal">Cerrar sesión</button>\s*</form>', seguridad)
+        self.assertIsNotNone(formulario)
+        cambiar = seguridad.index('Cambiar contraseña')
+        eliminar = seguridad.index('Eliminar mi cuenta')
+        self.assertLess(cambiar, formulario.start())
+        self.assertLess(formulario.end(), eliminar)
+        # No hay enlace GET para cerrar sesión
+        self.assertNotIn('href="/salir/"', html)
+
+    def test_al_pulsarlo_cierra_sesion_y_llega_al_inicio(self):
+        respuesta = self.client.post(reverse('salir'))
+        self.assertRedirects(respuesta, reverse('inicio'))
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+
+# ===== Aviso y cierre sin recargar: /sesion/estado/, /sesion/renovar/, js/sesion.js =====
+
+@override_settings(SESION_INACTIVIDAD_MINUTOS=30)
+class SesionEstadoTests(TestCase):
+    url = reverse('sesion_estado')
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user(
+            'ana', 'ana@example.com', CONTRASENA, first_name='Ana', last_name='López')
+
+    def test_con_sesion_regresa_activa_y_segundos(self):
+        self.client.force_login(self.paciente)
+        inactivo_desde(self.client, 10)
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        datos = respuesta.json()
+        self.assertEqual(set(datos), {'activa', 'segundos_restantes'})
+        self.assertIs(datos['activa'], True)
+        self.assertAlmostEqual(datos['segundos_restantes'], 20 * 60, delta=5)
+
+    def test_no_incluye_datos_del_usuario(self):
+        self.client.force_login(self.paciente)
+        texto = self.client.get(self.url).content.decode()
+        for dato in ('ana', 'Ana', 'López', 'example.com', 'usuario', 'email'):
+            self.assertNotIn(dato, texto)
+
+    def test_no_renueva_la_hora(self):
+        self.client.force_login(self.paciente)
+        inactivo_desde(self.client, 10)
+        antes = self.client.session['ultima_actividad']
+        self.client.get(self.url)
+        self.client.get(self.url)
+        self.assertEqual(self.client.session['ultima_actividad'], antes)
+
+    def test_si_vencio_cierra_la_sesion_y_regresa_activa_false(self):
+        self.client.force_login(self.paciente)
+        inactivo_desde(self.client, 31)
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)  # JSON, no redirección
+        self.assertEqual(respuesta.json(), {'activa': False, 'segundos_restantes': 0})
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_sin_sesion_regresa_activa_false(self):
+        self.assertEqual(self.client.get(self.url).json(),
+                         {'activa': False, 'segundos_restantes': 0})
+
+    def test_no_se_guarda_en_cache(self):
+        self.assertIn('no-store', self.client.get(self.url)['Cache-Control'])
+
+    def test_solo_get(self):
+        self.client.force_login(self.paciente)
+        self.assertEqual(self.client.post(self.url).status_code, 405)
+
+
+@override_settings(SESION_INACTIVIDAD_MINUTOS=30)
+class SesionRenovarTests(TestCase):
+    url = reverse('sesion_renovar')
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        # Este cliente SÍ revisa el token CSRF (el normal de pruebas se lo salta)
+        self.client = Client(enforce_csrf_checks=True)
+
+    def token(self):
+        """Visita una página con formulario para obtener la cookie y el token CSRF
+        (Entrar sin sesión; el inicio con sesión, por el botón Salir)."""
+        self.client.get(reverse('entrar'))
+        self.client.get(reverse('inicio'))
+        return self.client.cookies['csrftoken'].value
+
+    def test_con_sesion_y_csrf_renueva(self):
+        self.client.force_login(self.paciente)
+        token = self.token()
+        inactivo_desde(self.client, 20)
+        antes = self.client.session['ultima_actividad']
+        respuesta = self.client.post(self.url, HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json(), {'activa': True, 'segundos_restantes': 30 * 60})
+        self.assertGreater(self.client.session['ultima_actividad'], antes + 19 * 60)
+
+    def test_sin_csrf_se_rechaza_y_no_renueva(self):
+        self.client.force_login(self.paciente)
+        inactivo_desde(self.client, 20)
+        antes = self.client.session['ultima_actividad']
+        self.assertEqual(self.client.post(self.url).status_code, 403)
+        self.assertEqual(self.client.session['ultima_actividad'], antes)
+
+    def test_sin_sesion_se_rechaza(self):
+        token = self.token()
+        respuesta = self.client.post(self.url, HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(respuesta.status_code, 401)
+        self.assertEqual(respuesta.json(), {'activa': False, 'segundos_restantes': 0})
+
+    def test_si_ya_vencio_no_la_revive(self):
+        self.client.force_login(self.paciente)
+        token = self.token()
+        inactivo_desde(self.client, 31)
+        respuesta = self.client.post(self.url, HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(respuesta.status_code, 401)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_get_no_permitido(self):
+        self.client.force_login(self.paciente)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+
+@override_settings(SESION_INACTIVIDAD_MINUTOS=30)
+class ScriptSesionEnBaseTests(TestCase):
+
+    def test_sin_sesion_no_se_carga(self):
+        for ruta in (reverse('inicio'), reverse('entrar'), reverse('sesion_expirada')):
+            with self.subTest(ruta=ruta):
+                self.assertNotContains(self.client.get(ruta), 'js/sesion.js')
+
+    def test_con_sesion_se_carga_con_datos(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        for ruta in (reverse('inicio'), reverse('mi_cuenta')):
+            with self.subTest(ruta=ruta):
+                respuesta = self.client.get(ruta)
+                self.assertContains(respuesta, 'js/sesion.js')
+                self.assertContains(respuesta, 'data-minutos="30"')
+                self.assertContains(respuesta, f'data-url-estado="{reverse("sesion_estado")}"')
+                self.assertContains(respuesta, f'data-url-renovar="{reverse("sesion_renovar")}"')
+                self.assertContains(respuesta, f'data-url-expirada="{reverse("sesion_expirada")}"')
+                self.assertContains(respuesta, 'data-csrf="')
+                self.assertNotContains(respuesta, '{#')
+
+    def test_con_sesion_todas_las_paginas_lo_cargan_una_vez(self):
+        """Páginas con otra plantilla base (acceso, error, Próximamente, admin)
+        también cargan el aviso, una sola vez y con los mismos atributos."""
+        admin = Usuario.objects.create_user('jefa', 'jefa@example.com', CONTRASENA,
+                                            is_staff=True, is_superuser=True)
+        self.client.force_login(admin)
+        paginas = {
+            'cambiar contraseña': reverse('cambiar_contrasena'),
+            'eliminar cuenta': reverse('eliminar_cuenta'),
+            'Próximamente (chat)': reverse('chat'),
+            'Próximamente (ayuda)': reverse('ayuda'),
+            'términos': reverse('terminos'),
+            '403': '/prueba/403/',
+            '404': '/no-existe-esta-pagina/',
+            'admin': reverse('admin:index'),
+            'admin (lista de usuarios)': reverse('admin:usuarios_usuario_changelist'),
+        }
+        with self.settings(ROOT_URLCONF=__name__, DEBUG=False):
+            for nombre, ruta in paginas.items():
+                with self.subTest(pagina=nombre):
+                    html = self.client.get(ruta).content.decode()
+                    self.assertEqual(html.count('js/sesion.js'), 1)
+                    self.assertEqual(html.count('css/sesion.css'), 1)
+                    self.assertIn('data-minutos="30"', html)
+                    self.assertIn(f'data-url-estado="{reverse("sesion_estado")}"', html)
+                    self.assertIn(f'data-url-renovar="{reverse("sesion_renovar")}"', html)
+                    self.assertIn(f'data-url-expirada="{reverse("sesion_expirada")}"', html)
+                    self.assertRegex(html, r'data-csrf="[^"]+"')
+
+    def test_sin_sesion_el_login_del_admin_no_lo_carga(self):
+        respuesta = self.client.get(reverse('admin:login'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotContains(respuesta, 'js/sesion.js')
+
+    def test_el_js_no_tiene_tiempos_ni_rutas_fijas_ni_localstorage(self):
+        from django.conf import settings
+        js = (settings.BASE_DIR / 'static' / 'js' / 'sesion.js').read_text(encoding='utf-8')
+        for prohibido in ('/sesion/', '/sesion-expirada/', 'localStorage', 'sessionStorage',
+                          'innerHTML'):
+            with self.subTest(prohibido=prohibido):
+                self.assertNotIn(prohibido, js)
