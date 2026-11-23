@@ -131,7 +131,7 @@ class RegistroEspecialistaTests(TestCase):
     def test_registro_correcto_crea_doctor_y_perfil_pendiente(self):
         respuesta = self.client.post(self.url, datos_especialista())
 
-        self.assertRedirects(respuesta, reverse('mi_cuenta'))
+        self.assertRedirects(respuesta, reverse('mi_perfil'))
         usuario = Usuario.objects.get(username='luis_perez')
         self.assertEqual(usuario.rol, Usuario.Rol.DOCTOR)
         self.assertIsNotNone(usuario.terminos_aceptados_en)
@@ -148,26 +148,26 @@ class RegistroEspecialistaTests(TestCase):
         # Quedó con la sesión iniciada
         self.assertEqual(int(self.client.session['_auth_user_id']), usuario.pk)
 
-    def test_recien_registrado_llega_a_mi_cuenta_con_el_aviso(self):
+    def test_recien_registrado_llega_a_mi_perfil_con_el_aviso(self):
         # follow=True sigue la redirección y devuelve la página final
         respuesta = self.client.post(self.url, datos_especialista(), follow=True)
-        self.assertEqual(respuesta.redirect_chain, [(reverse('mi_cuenta'), 302)])
-        self.assertTemplateUsed(respuesta, 'usuarios/mi_cuenta.html')
-        self.assertContains(respuesta, 'Tu cuenta está pendiente de verificación')
+        self.assertEqual(respuesta.redirect_chain, [(reverse('mi_perfil'), 302)])
+        self.assertTemplateUsed(respuesta, 'usuarios/mi_perfil.html')
+        self.assertContains(respuesta, 'Tu perfil está en revisión. Todavía no apareces en el buscador.')
 
-    def test_aviso_ya_no_esta_en_el_inicio(self):
+    def test_recien_registrado_no_ve_el_buscador_en_el_inicio(self):
         self.client.post(self.url, datos_especialista())
-        self.assertNotContains(self.client.get(reverse('inicio')), 'pendiente de verificación')
+        self.assertRedirects(self.client.get(reverse('inicio')), reverse('mi_perfil'))
 
     def test_aviso_no_aparece_si_esta_verificado_ni_a_pacientes(self):
         self.client.post(self.url, datos_especialista())
         PerfilEspecialista.objects.update(
             estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
-        self.assertNotContains(self.client.get(reverse('mi_cuenta')), 'pendiente de verificación')
+        self.assertNotContains(self.client.get(reverse('mi_perfil')), 'en revisión')
 
         self.client.logout()
         self.client.post(reverse('registro_paciente'), datos_registro())
-        self.assertNotContains(self.client.get(reverse('mi_cuenta')), 'pendiente de verificación')
+        self.assertNotContains(self.client.get(reverse('mi_cuenta')), 'en revisión')
 
     def test_sin_terminos_no_crea_nada(self):
         datos = datos_especialista()
@@ -659,6 +659,7 @@ class MiCuentaTests(TestCase):
     """RF-03: cada quien edita o elimina SOLO su propia cuenta."""
 
     url = reverse('mi_cuenta')
+    url_perfil = reverse('mi_perfil')  # los datos profesionales ahora viven aquí
 
     def setUp(self):
         self.paciente = Usuario.objects.create_user(
@@ -701,7 +702,8 @@ class MiCuentaTests(TestCase):
         self.client.force_login(self.paciente)
         respuesta = self.client.get(self.url)
         self.assertNotIn('mostrar_telefono', respuesta.context['form'].fields)
-        self.assertIsNone(respuesta.context['perfil_form'])
+        self.assertNotContains(respuesta, 'Datos profesionales')
+        self.assertNotContains(respuesta, reverse('mi_perfil'))
 
     def test_correo_de_otra_cuenta_se_rechaza(self):
         self.client.force_login(self.paciente)
@@ -720,9 +722,11 @@ class MiCuentaTests(TestCase):
 
     def test_especialista_edita_perfil_sin_perder_verificacion(self):
         self.client.force_login(self.doctor)
-        respuesta = self.client.post(
-            self.url, self.datos_doctor(municipio='Zapopan', mostrar_telefono='on'))
+        # Teléfono visible: en Mi cuenta. Municipio: en Mi perfil y verificación.
+        respuesta = self.client.post(self.url, self.datos_doctor(mostrar_telefono='on'))
         self.assertRedirects(respuesta, self.url)
+        respuesta = self.client.post(self.url_perfil, self.datos_doctor(municipio='Zapopan'))
+        self.assertRedirects(respuesta, self.url_perfil)
         self.perfil.refresh_from_db()
         self.doctor.refresh_from_db()
         self.assertEqual(self.perfil.municipio, 'Zapopan')
@@ -741,10 +745,15 @@ class MiCuentaTests(TestCase):
         PerfilEspecialista.objects.update(
             estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
         self.client.force_login(self.doctor)
-        self.client.post(self.url, self.datos_doctor(estado_verificacion='verificado'))
+        for url in (self.url, self.url_perfil):
+            self.client.post(url, self.datos_doctor(
+                estado_verificacion='verificado', motivo_rechazo='nada', rol='admin'))
         self.perfil.refresh_from_db()
+        self.doctor.refresh_from_db()
         self.assertEqual(self.perfil.estado_verificacion,
                          PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertEqual(self.perfil.motivo_rechazo, '')
+        self.assertEqual(self.doctor.rol, Usuario.Rol.DOCTOR)
 
     def test_cambiar_contrasena(self):
         self.client.force_login(self.paciente)
@@ -775,14 +784,14 @@ class MiCuentaTests(TestCase):
         self.client.force_login(self.paciente)
         self.assertContains(self.client.get(reverse('inicio')), f'href="{self.url}"')
 
-    # --- Campos del perfil público (RF-06) ---
+    # --- Campos del perfil público (RF-06), ahora en Mi perfil y verificación ---
 
     def test_especialista_guarda_datos_del_perfil_publico(self):
         self.client.force_login(self.doctor)
-        respuesta = self.client.post(self.url, self.datos_doctor(
+        respuesta = self.client.post(self.url_perfil, self.datos_doctor(
             precio_min='500', precio_max='800', fecha_nacimiento='1990-05-10',
             credenciales='Licenciatura', trayectoria='5 años'))
-        self.assertRedirects(respuesta, self.url)
+        self.assertRedirects(respuesta, self.url_perfil)
         self.perfil.refresh_from_db()
         self.assertEqual((self.perfil.precio_min, self.perfil.precio_max), (500, 800))
         self.assertEqual(self.perfil.fecha_nacimiento, date(1990, 5, 10))
@@ -791,7 +800,7 @@ class MiCuentaTests(TestCase):
     def test_rechaza_precio_minimo_mayor_que_maximo(self):
         self.client.force_login(self.doctor)
         respuesta = self.client.post(
-            self.url, self.datos_doctor(precio_min='900', precio_max='500'))
+            self.url_perfil, self.datos_doctor(precio_min='900', precio_max='500'))
         self.assertEqual(respuesta.status_code, 200)  # no redirige: hay error
         self.assertFormError(respuesta.context['perfil_form'], 'precio_min',
                              'El precio mínimo no puede ser mayor que el máximo.')
@@ -800,25 +809,34 @@ class MiCuentaTests(TestCase):
 
     def test_fecha_con_selector_y_textos_largos(self):
         self.client.force_login(self.doctor)
-        respuesta = self.client.get(self.url)
+        respuesta = self.client.get(self.url_perfil)
         self.assertContains(respuesta, 'type="date"')
         self.assertContains(respuesta, '<textarea name="credenciales"')
         self.assertContains(respuesta, '<textarea name="trayectoria"')
 
     def test_verificado_ve_boton_de_perfil_publico(self):
         self.client.force_login(self.doctor)
-        respuesta = self.client.get(self.url)
+        respuesta = self.client.get(self.url_perfil)
         self.assertContains(respuesta, 'Ver mi perfil público')
         self.assertContains(
-            respuesta, reverse('perfil_especialista', args=[self.perfil.pk]))
+            respuesta, f'href="{reverse("perfil_especialista", args=[self.perfil.pk])}"')
 
     def test_pendiente_ve_aviso_en_lugar_del_boton(self):
         PerfilEspecialista.objects.update(
             estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
         self.client.force_login(self.doctor)
+        respuesta = self.client.get(self.url_perfil)
+        self.assertNotContains(
+            respuesta, f'href="{reverse("perfil_especialista", args=[self.perfil.pk])}"')
+        self.assertContains(respuesta, 'estará disponible cuando se verifique tu cuenta.')
+
+    def test_mi_cuenta_ya_no_tiene_datos_profesionales(self):
+        self.client.force_login(self.doctor)
         respuesta = self.client.get(self.url)
-        self.assertNotContains(respuesta, 'Ver mi perfil público')
-        self.assertContains(respuesta, 'Tu perfil será público cuando se verifique tu cuenta.')
+        self.assertNotIn('perfil_form', respuesta.context)
+        self.assertNotContains(respuesta, 'name="especialidad"')
+        # Pero enlaza a donde están ahora
+        self.assertContains(respuesta, f'href="{self.url_perfil}"')
 
     def test_paciente_no_ve_seccion_de_perfil_publico(self):
         self.client.force_login(self.paciente)
@@ -1487,8 +1505,10 @@ class MiCuentaTipoDeCuentaTests(TestCase):
         self.client.force_login(perfil.usuario)
         html = self.client.get(reverse('mi_cuenta')).content.decode()
         self.assertIn('Tipo de cuenta: <strong>Especialista</strong>', html)
-        # El aviso va arriba: antes del formulario
-        self.assertLess(html.index('pendiente de verificación'), html.index('<form method="post" class="formulario"'))
+        # El aviso de verificación ahora está arriba en "Mi perfil y verificación"
+        html = self.client.get(reverse('mi_perfil')).content.decode()
+        self.assertLess(html.index('Tu perfil está en revisión'),
+                        html.index('<form method="post" class="formulario"'))
 
 
 class SinComentariosVisiblesTests(TestCase):
@@ -1504,19 +1524,19 @@ class SinComentariosVisiblesTests(TestCase):
         for ruta in rutas:
             with self.subTest(ruta=ruta):
                 self.assertNotContains(self.client.get(ruta), '{#')
-        # Con sesión: inicio, perfil y Mi cuenta (de paciente y de especialista)
-        for usuario in (paciente, perfil.usuario):
+        # Con sesión: la pantalla de inicio de cada rol, perfil y Mi cuenta
+        for usuario, inicio in ((paciente, 'inicio'), (perfil.usuario, 'mi_perfil')):
             self.client.force_login(usuario)
-            for ruta in (reverse('inicio'), reverse('mi_cuenta'), rutas[2]):
+            for ruta in (reverse(inicio), reverse('mi_cuenta'), rutas[2]):
                 with self.subTest(usuario=usuario.username, ruta=ruta):
                     self.assertNotContains(self.client.get(ruta), '{#')
 
 
 class EspecialidadesTests(TestCase):
-    """Lista única de especialidades: selector con "Otra" en registro y Mi cuenta."""
+    """Lista única de especialidades: selector con "Otra" en registro y Mi perfil y verificación."""
 
     url_registro = reverse('registro_especialista')
-    url_cuenta = reverse('mi_cuenta')
+    url_perfil = reverse('mi_perfil')
 
     def test_lista_tiene_17_sin_repetir(self):
         from .especialidades import ESPECIALIDADES
@@ -1530,14 +1550,14 @@ class EspecialidadesTests(TestCase):
     def test_registro_con_especialidad_de_la_lista(self):
         respuesta = self.client.post(self.url_registro, datos_especialista(
             especialidad='Acupuntura y punción seca', especialidad_otra='se ignora'))
-        self.assertRedirects(respuesta, self.url_cuenta)
+        self.assertRedirects(respuesta, self.url_perfil)
         self.assertEqual(PerfilEspecialista.objects.get().especialidad,
                          'Acupuntura y punción seca')
 
     def test_registro_con_otra_guarda_el_texto(self):
         respuesta = self.client.post(self.url_registro, datos_especialista(
             especialidad='otra', especialidad_otra='  Fisioterapia vestibular  '))
-        self.assertRedirects(respuesta, self.url_cuenta)
+        self.assertRedirects(respuesta, self.url_perfil)
         self.assertEqual(PerfilEspecialista.objects.get().especialidad, 'Fisioterapia vestibular')
 
     def test_otra_sin_texto_da_error(self):
@@ -1571,7 +1591,7 @@ class EspecialidadesTests(TestCase):
         self.assertContains(respuesta, 'Escribe tu especialidad')
         self.assertContains(respuesta, 'js/especialidad.js')
 
-    # --- Mi cuenta ---
+    # --- Mi perfil y verificación ---
 
     def crear_doctor(self, especialidad):
         perfil = crear_especialista('luis', 'Luis', 'Pérez', especialidad=especialidad)
@@ -1586,47 +1606,47 @@ class EspecialidadesTests(TestCase):
         datos.update(cambios)
         return datos
 
-    def test_mi_cuenta_preselecciona_la_de_la_lista(self):
+    def test_mi_perfil_preselecciona_la_de_la_lista(self):
         self.crear_doctor('Fisioterapia pediátrica')
-        respuesta = self.client.get(self.url_cuenta)
+        respuesta = self.client.get(self.url_perfil)
         form = respuesta.context['perfil_form']
         self.assertEqual(form['especialidad'].value(), 'Fisioterapia pediátrica')
         self.assertFalse(form['especialidad_otra'].value())
         self.assertContains(respuesta,
                             '<option value="Fisioterapia pediátrica" selected>')
 
-    def test_mi_cuenta_preselecciona_otra_con_su_texto(self):
+    def test_mi_perfil_preselecciona_otra_con_su_texto(self):
         self.crear_doctor('Fisioterapia vestibular')
-        respuesta = self.client.get(self.url_cuenta)
+        respuesta = self.client.get(self.url_perfil)
         form = respuesta.context['perfil_form']
         self.assertEqual(form['especialidad'].value(), 'otra')
         self.assertEqual(form['especialidad_otra'].value(), 'Fisioterapia vestibular')
         self.assertContains(respuesta, '<option value="otra" selected>Otra</option>')
         self.assertContains(respuesta, 'value="Fisioterapia vestibular"')
 
-    def test_mi_cuenta_cambia_a_otra_y_de_vuelta_a_la_lista(self):
+    def test_mi_perfil_cambia_a_otra_y_de_vuelta_a_la_lista(self):
         perfil = self.crear_doctor('Fisioterapia deportiva')
-        self.client.post(self.url_cuenta, self.datos_cuenta(
+        self.client.post(self.url_perfil, self.datos_cuenta(
             especialidad='otra', especialidad_otra='Fisioterapia vestibular'))
         perfil.refresh_from_db()
         self.assertEqual(perfil.especialidad, 'Fisioterapia vestibular')
 
-        self.client.post(self.url_cuenta, self.datos_cuenta(
+        self.client.post(self.url_perfil, self.datos_cuenta(
             especialidad='Fisioterapia geriátrica', especialidad_otra='Fisioterapia vestibular'))
         perfil.refresh_from_db()
         self.assertEqual(perfil.especialidad, 'Fisioterapia geriátrica')
 
-    def test_mi_cuenta_otra_sin_texto_no_guarda(self):
+    def test_mi_perfil_otra_sin_texto_no_guarda(self):
         perfil = self.crear_doctor('Fisioterapia deportiva')
-        respuesta = self.client.post(self.url_cuenta, self.datos_cuenta(
+        respuesta = self.client.post(self.url_perfil, self.datos_cuenta(
             especialidad='otra', especialidad_otra=''))
         self.assertIn('especialidad_otra', respuesta.context['perfil_form'].errors)
         perfil.refresh_from_db()
         self.assertEqual(perfil.especialidad, 'Fisioterapia deportiva')
 
-    def test_mi_cuenta_rechaza_valor_fuera_de_la_lista(self):
+    def test_mi_perfil_rechaza_valor_fuera_de_la_lista(self):
         perfil = self.crear_doctor('Fisioterapia deportiva')
-        respuesta = self.client.post(self.url_cuenta, self.datos_cuenta(especialidad='Brujería'))
+        respuesta = self.client.post(self.url_perfil, self.datos_cuenta(especialidad='Brujería'))
         self.assertIn('especialidad', respuesta.context['perfil_form'].errors)
         perfil.refresh_from_db()
         self.assertEqual(perfil.especialidad, 'Fisioterapia deportiva')
@@ -2313,24 +2333,23 @@ class MunicipioEnFormulariosTests(TestCase):
                          datos_especialista(municipio='  Zapopan '))
         self.assertEqual(PerfilEspecialista.objects.get().municipio, 'Zapopan')
 
-    def test_mi_cuenta_en_orden_y_guarda(self):
+    def test_mi_perfil_en_orden_y_guarda(self):
         perfil = crear_especialista('luis', 'Luis', 'Pérez')  # perfil viejo: municipio vacío
         self.assertEqual(perfil.municipio, '')
         self.client.force_login(perfil.usuario)
-        html = self.client.get(reverse('mi_cuenta')).content.decode()
+        url = reverse('mi_perfil')
+        html = self.client.get(url).content.decode()
         self.assertLess(html.index('id="id_estado"'), html.index('id="id_ciudad"'))
         self.assertLess(html.index('id="id_ciudad"'), html.index('id="id_municipio"'))
         self.assertLess(html.index('id="id_municipio"'), html.index('id="id_direccion"'))
-        datos = {'email': 'luis@correo-privado.example', 'first_name': 'Luis',
-                 'last_name': 'Pérez', 'telefono': '55 9876 5432',
-                 'especialidad': 'Fisioterapia geriátrica', 'estado': 'Jalisco',
+        datos = {'especialidad': 'Fisioterapia geriátrica', 'estado': 'Jalisco',
                  'ciudad': 'Guadalajara', 'direccion': 'Calle 1'}
-        # Obligatorio también en Mi cuenta
-        respuesta = self.client.post(reverse('mi_cuenta'), {**datos, 'municipio': ''})
+        # Obligatorio también en Mi perfil y verificación
+        respuesta = self.client.post(url, {**datos, 'municipio': ''})
         self.assertIn('municipio', respuesta.context['perfil_form'].errors)
         # Con municipio se guarda
-        respuesta = self.client.post(reverse('mi_cuenta'), {**datos, 'municipio': 'Zapopan'})
-        self.assertRedirects(respuesta, reverse('mi_cuenta'))
+        respuesta = self.client.post(url, {**datos, 'municipio': 'Zapopan'})
+        self.assertRedirects(respuesta, url)
         perfil.refresh_from_db()
         self.assertEqual(perfil.municipio, 'Zapopan')
 
@@ -2396,3 +2415,337 @@ class DatosEjemploMunicipiosTests(TestCase):
         nombres = [p.usuario.get_full_name() for p in r.context['pagina'].object_list]
         self.assertIn('Carlos Hernández Soto', nombres)
         self.assertContains(r, 'Especialistas en Coyoacán, Ciudad de México')
+
+
+# ===== Interfaz del especialista (Fase 3, sección 3) =====
+
+class PantallaDeInicioDelEspecialistaTests(TestCase):
+    """El especialista llega a "Mi perfil y verificación"; paciente y visitante, al buscador."""
+
+    url_perfil = reverse('mi_perfil')
+
+    def setUp(self):
+        self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        self.doctor = self.perfil.usuario
+        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+
+    def entrar(self, usuario, siguiente=None):
+        datos = {'username': usuario, 'password': CONTRASENA}
+        url = reverse('entrar')
+        if siguiente is not None:
+            datos['next'] = siguiente
+        return self.client.post(url, datos)
+
+    def test_ruta(self):
+        self.assertEqual(self.url_perfil, '/mi-perfil/')
+
+    def test_especialista_llega_a_su_pantalla_al_entrar(self):
+        respuesta = self.entrar('luis')
+        self.assertRedirects(respuesta, self.url_perfil)
+
+    def test_especialista_que_abre_el_inicio_va_a_su_pantalla(self):
+        self.client.force_login(self.doctor)
+        self.assertRedirects(self.client.get(reverse('inicio')), self.url_perfil)
+        # También con filtros en la dirección
+        self.assertRedirects(self.client.get(reverse('inicio'), {'q': 'luis'}), self.url_perfil)
+
+    def test_especialista_ya_con_sesion_que_abre_entrar_va_a_su_pantalla(self):
+        self.client.force_login(self.doctor)
+        self.assertRedirects(self.client.get(reverse('entrar')), self.url_perfil)
+
+    def test_paciente_llega_al_buscador(self):
+        self.assertRedirects(self.entrar('ana'), reverse('inicio'))
+        respuesta = self.client.get(reverse('inicio'))
+        self.assertTemplateUsed(respuesta, 'usuarios/buscar_especialistas.html')
+
+    def test_visitante_ve_el_buscador(self):
+        respuesta = self.client.get(reverse('inicio'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'usuarios/buscar_especialistas.html')
+
+    def test_next_se_respeta(self):
+        siguiente = reverse('mi_cuenta')
+        self.assertRedirects(self.entrar('luis', siguiente), siguiente)
+
+    def test_next_con_parametros_se_respeta(self):
+        siguiente = f"{reverse('chat')}?perfil={self.perfil.pk}"
+        self.assertRedirects(self.entrar('luis', siguiente), siguiente,
+                             fetch_redirect_response=False)
+
+    def test_next_de_otro_sitio_se_ignora(self):
+        for malo in ('https://malo.example.com/', '//malo.example.com/'):
+            with self.subTest(next=malo):
+                self.client.logout()
+                self.assertRedirects(self.entrar('luis', malo), self.url_perfil)
+
+    def test_sin_sesion_pide_entrar_y_luego_regresa(self):
+        respuesta = self.client.get(self.url_perfil)
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url_perfil}")
+        self.assertRedirects(self.entrar('luis', self.url_perfil), self.url_perfil)
+
+    def test_registro_de_especialista_llega_a_su_pantalla(self):
+        self.client.logout()
+        respuesta = self.client.post(reverse('registro_especialista'), datos_especialista())
+        self.assertRedirects(respuesta, self.url_perfil)
+
+
+class SoloEspecialistaTests(TestCase):
+    """Las pantallas del especialista dan 403 a cualquier otro rol."""
+
+    RUTAS = ('mi_perfil', 'mi_agenda', 'mis_promociones')
+
+    def test_otros_roles_reciben_403(self):
+        for rol in (Usuario.Rol.PACIENTE, Usuario.Rol.SOPORTE, Usuario.Rol.ADMIN):
+            usuario = Usuario.objects.create_user(
+                f'u_{rol}', f'{rol}@example.com', CONTRASENA, rol=rol)
+            self.client.force_login(usuario)
+            for ruta in self.RUTAS:
+                with self.subTest(rol=rol, ruta=ruta):
+                    respuesta = self.client.get(reverse(ruta))
+                    self.assertEqual(respuesta.status_code, 403)
+                    self.assertTemplateUsed(respuesta, '403.html')
+                    self.assertContains(respuesta, 'No tienes permiso para ver esta página',
+                                        status_code=403)
+                    # Tampoco puede guardar nada por POST
+                    self.assertEqual(self.client.post(reverse(ruta), {}).status_code, 403)
+
+    def test_superusuario_paciente_tambien_recibe_403(self):
+        """is_staff o is_superuser no cuentan: la pantalla es del ROL especialista."""
+        admin = Usuario.objects.create_superuser('jefe', 'jefe@example.com', CONTRASENA)
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(reverse('mi_perfil')).status_code, 403)
+
+    def test_visitante_va_a_entrar_con_next(self):
+        for ruta in self.RUTAS:
+            with self.subTest(ruta=ruta):
+                url = reverse(ruta)
+                self.assertRedirects(self.client.get(url), f"{reverse('entrar')}?next={url}")
+
+    def test_especialista_sin_perfil_recibe_404(self):
+        doctor = Usuario.objects.create_user(
+            'sinperfil', 'sp@example.com', CONTRASENA, rol=Usuario.Rol.DOCTOR)
+        self.client.force_login(doctor)
+        self.assertEqual(self.client.get(reverse('mi_perfil')).status_code, 404)
+
+
+class EstadoDeVerificacionTests(TestCase):
+    """Aviso de arriba de "Mi perfil y verificación" según el estado."""
+
+    url = reverse('mi_perfil')
+    PENDIENTE = 'Tu perfil está en revisión. Todavía no apareces en el buscador.'
+    VERIFICADO = 'Tu perfil es visible para los pacientes.'
+    RECHAZADO = 'Tu perfil fue rechazado'
+
+    def ver(self, estado, **datos):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez', verificacion=estado, **datos)
+        self.client.force_login(perfil.usuario)
+        return perfil, self.client.get(self.url)
+
+    def test_pendiente(self):
+        _, respuesta = self.ver(PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertContains(respuesta, self.PENDIENTE)
+        self.assertNotContains(respuesta, self.VERIFICADO)
+        self.assertNotContains(respuesta, self.RECHAZADO)
+
+    def test_verificado(self):
+        perfil, respuesta = self.ver(PerfilEspecialista.Verificacion.VERIFICADO)
+        self.assertContains(respuesta, self.VERIFICADO)
+        self.assertNotContains(respuesta, self.PENDIENTE)
+        self.assertNotContains(respuesta, self.RECHAZADO)
+        self.assertContains(respuesta, 'Ver mi perfil público')
+        self.assertContains(
+            respuesta, f'href="{reverse("perfil_especialista", args=[perfil.pk])}"')
+
+    def test_rechazado_muestra_que_corregir(self):
+        _, respuesta = self.ver(PerfilEspecialista.Verificacion.RECHAZADO,
+                                motivo_rechazo='La cédula no se lee bien.')
+        self.assertContains(respuesta, self.RECHAZADO)
+        self.assertContains(respuesta, 'Esto es lo que debes corregir:')
+        self.assertContains(respuesta, 'La cédula no se lee bien.')
+        self.assertNotContains(respuesta, self.PENDIENTE)
+        self.assertNotContains(respuesta, self.VERIFICADO)
+
+    def test_rechazado_sin_motivo_da_indicacion_general(self):
+        _, respuesta = self.ver(PerfilEspecialista.Verificacion.RECHAZADO)
+        self.assertContains(respuesta, 'Revisa que tus datos estén completos')
+
+    def test_motivo_no_permite_html(self):
+        _, respuesta = self.ver(PerfilEspecialista.Verificacion.RECHAZADO,
+                                motivo_rechazo='<script>alert(1)</script>')
+        self.assertNotContains(respuesta, '<script>alert(1)</script>')
+        self.assertContains(respuesta, '&lt;script&gt;')
+
+    def test_motivo_no_se_muestra_si_no_esta_rechazado(self):
+        _, respuesta = self.ver(PerfilEspecialista.Verificacion.PENDIENTE,
+                                motivo_rechazo='Motivo viejo')
+        self.assertNotContains(respuesta, 'Motivo viejo')
+
+    def test_pendiente_y_rechazado_no_enlazan_al_perfil_publico(self):
+        for estado in (PerfilEspecialista.Verificacion.PENDIENTE,
+                       PerfilEspecialista.Verificacion.RECHAZADO):
+            with self.subTest(estado=estado):
+                Usuario.objects.all().delete()
+                perfil, respuesta = self.ver(estado)
+                self.assertNotContains(
+                    respuesta, f'href="{reverse("perfil_especialista", args=[perfil.pk])}"')
+
+    def test_rechazado_que_corrige_vuelve_a_revision(self):
+        perfil, _ = self.ver(PerfilEspecialista.Verificacion.RECHAZADO,
+                             motivo_rechazo='Falta tu trayectoria.')
+        respuesta = self.client.post(self.url, {
+            'especialidad': perfil.especialidad, 'estado': 'Jalisco', 'ciudad': 'Guadalajara',
+            'municipio': 'Zapopan', 'direccion': 'Calle 1', 'trayectoria': '10 años'},
+            follow=True)
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.estado_verificacion, PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertContains(respuesta, 'tu perfil vuelve a revisión')
+        self.assertContains(respuesta, self.PENDIENTE)
+
+    def test_muestra_los_campos_del_perfil_y_documentos(self):
+        _, respuesta = self.ver(PerfilEspecialista.Verificacion.PENDIENTE)
+        for campo in ('fecha_nacimiento', 'especialidad', 'credenciales', 'trayectoria',
+                      'precio_min', 'precio_max', 'estado', 'ciudad', 'municipio', 'direccion'):
+            self.assertContains(respuesta, f'name="{campo}"')
+        # El formulario nunca deja cambiar el estado ni el motivo
+        self.assertNotContains(respuesta, 'name="estado_verificacion"')
+        self.assertNotContains(respuesta, 'name="motivo_rechazo"')
+        self.assertContains(respuesta, 'Documentos para la verificación')
+        self.assertContains(respuesta, 'js/especialidad.js')
+
+
+class SoloSuPropioPerfilTests(TestCase):
+    """Cada especialista ve y cambia SOLO su perfil (no hay número en la dirección)."""
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez', trayectoria='Trayectoria de Luis')
+        self.marta = crear_especialista(
+            'marta', 'Marta', 'Ruiz', especialidad='Fisioterapia deportiva',
+            ciudad='Monterrey', estado='Nuevo León', trayectoria='Trayectoria de Marta',
+            precio_min=777)
+
+    def test_ve_solo_sus_datos(self):
+        self.client.force_login(self.luis.usuario)
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertEqual(respuesta.context['perfil'], self.luis)
+        self.assertContains(respuesta, 'Trayectoria de Luis')
+        for ajeno in ('Marta', 'Ruiz', 'Trayectoria de Marta', 'Monterrey', 'value="777"',
+                      reverse('perfil_especialista', args=[self.marta.pk])):
+            self.assertNotContains(respuesta, ajeno)
+
+    def test_guardar_no_toca_el_perfil_de_otro(self):
+        self.client.force_login(self.luis.usuario)
+        self.client.post(reverse('mi_perfil'), {
+            'especialidad': 'Fisioterapia geriátrica', 'estado': 'Jalisco',
+            'ciudad': 'Guadalajara', 'municipio': 'Zapopan', 'direccion': 'Calle 1',
+            'usuario': self.marta.usuario.pk, 'pk': self.marta.pk, 'id': self.marta.pk})
+        self.marta.refresh_from_db()
+        self.luis.refresh_from_db()
+        self.assertEqual(self.marta.municipio, '')
+        self.assertEqual(self.marta.usuario.username, 'marta')
+        self.assertEqual(self.luis.municipio, 'Zapopan')
+        self.assertEqual(self.luis.usuario.username, 'luis')
+
+
+class MenuPorRolTests(TestCase):
+    """Cada rol tiene su propio menú superior (Fase 3, sección 3)."""
+
+    OPCIONES = [
+        ('mi_perfil', 'Mi perfil y verificación'),
+        ('mi_agenda', 'Mi agenda'),
+        ('mis_promociones', 'Mis promociones'),
+        ('chat', 'Chat'),
+        ('mi_cuenta', 'Mi cuenta'),
+    ]
+
+    def setUp(self):
+        self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        self.otro = crear_especialista('marta', 'Marta', 'Ruiz', trayectoria='Secreto de Marta')
+
+    def menu(self, html):
+        """Devuelve solo el HTML del menú del especialista (o None si no está)."""
+        encontrado = re.search(r'<nav class="barra-rol".*?</nav>', html, re.S)
+        return encontrado.group(0) if encontrado else None
+
+    def test_especialista_tiene_sus_5_opciones_en_orden(self):
+        self.client.force_login(self.perfil.usuario)
+        for ruta in ('mi_perfil', 'mi_cuenta', 'cambiar_contrasena'):
+            with self.subTest(ruta=ruta):
+                menu = self.menu(self.client.get(reverse(ruta)).content.decode())
+                enlaces = re.findall(r'href="([^"]*)"[^>]*>([^<]*)</a>', menu)
+                self.assertEqual(enlaces, [(reverse(r), texto) for r, texto in self.OPCIONES])
+
+    def test_especialista_tiene_salir(self):
+        self.client.force_login(self.perfil.usuario)
+        html = self.client.get(reverse('mi_perfil')).content.decode()
+        self.assertIn(f'action="{reverse("salir")}"', html)
+        self.assertIn('>Salir</button>', html)
+
+    def test_marca_la_opcion_actual(self):
+        self.client.force_login(self.perfil.usuario)
+        menu = self.menu(self.client.get(reverse('mi_cuenta')).content.decode())
+        self.assertIn(f'href="{reverse("mi_cuenta")}" aria-current="page"', menu)
+        self.assertEqual(menu.count('aria-current'), 1)
+
+    def test_menu_no_muestra_datos_de_otros_especialistas(self):
+        self.client.force_login(self.perfil.usuario)
+        menu = self.menu(self.client.get(reverse('mi_perfil')).content.decode())
+        for ajeno in ('Marta', 'Ruiz', 'marta', 'Secreto de Marta',
+                      reverse('perfil_especialista', args=[self.otro.pk])):
+            self.assertNotIn(ajeno, menu)
+        # Ni siquiera datos propios: solo enlaces fijos
+        self.assertNotIn('Luis', menu)
+
+    def test_especialista_no_ve_el_buscador(self):
+        self.client.force_login(self.perfil.usuario)
+        html = self.client.get(reverse('mi_perfil')).content.decode()
+        self.assertNotIn('name="q"', html)
+        self.assertIn(f'class="barra-marca" href="{reverse("mi_perfil")}"', html)
+
+    def test_paciente_y_visitante_no_tienen_menu_de_especialista(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA,
+                                               first_name='Ana')
+        html = self.client.get(reverse('inicio')).content.decode()
+        self.assertIsNone(self.menu(html))
+        self.assertIn('>Entrar</a>', html)
+        self.assertIn('>Registrarme</a>', html)
+
+        self.client.force_login(paciente)
+        html = self.client.get(reverse('inicio')).content.decode()
+        self.assertIsNone(self.menu(html))
+        self.assertNotIn('Mis promociones', html)
+        self.assertIn(f'class="barra-usuario" href="{reverse("mi_cuenta")}"', html)
+        self.assertIn(f'class="barra-marca" href="{reverse("inicio")}"', html)
+
+
+class ProximamenteDelEspecialistaTests(TestCase):
+    """Mi agenda, Mis promociones y Chat: Próximamente, y Regresar va a Mi perfil."""
+
+    def setUp(self):
+        self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        self.client.force_login(self.perfil.usuario)
+
+    def regresar(self, respuesta):
+        return re.search(r'class="boton-regresar" href="([^"]*)"',
+                         respuesta.content.decode()).group(1)
+
+    def test_paginas_proximamente(self):
+        for ruta, titulo in (('mi_agenda', 'Mi agenda'), ('mis_promociones', 'Mis promociones'),
+                             ('chat', 'Chat')):
+            with self.subTest(ruta=ruta):
+                respuesta = self.client.get(reverse(ruta))
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertContains(respuesta, 'Próximamente')
+                self.assertContains(respuesta, f'<h1>{titulo}</h1>')
+                self.assertEqual(self.regresar(respuesta), reverse('mi_perfil'))
+
+    def test_regresar_no_acepta_direcciones_del_usuario(self):
+        for valor in ('https://malo.example.com', '//malo.example.com', str(self.perfil.pk)):
+            for ruta in ('mi_agenda', 'chat'):
+                with self.subTest(ruta=ruta, valor=valor):
+                    respuesta = self.client.get(
+                        reverse(ruta), {'perfil': valor, 'next': valor, 'desde': valor})
+                    self.assertEqual(self.regresar(respuesta), reverse('mi_perfil'))
+
+    def test_rutas(self):
+        self.assertEqual(reverse('mi_agenda'), '/mi-agenda/')
+        self.assertEqual(reverse('mis_promociones'), '/mis-promociones/')

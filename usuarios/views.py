@@ -7,6 +7,7 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, PasswordChangeView, PasswordResetView
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
@@ -49,7 +50,28 @@ class RegistroPacienteView(CreateView):
 class RegistroEspecialistaView(RegistroPacienteView):
     form_class = RegistroEspecialistaForm
     template_name = 'usuarios/registro_especialista.html'
-    destino = 'mi_cuenta'  # ahí ve el aviso "pendiente de verificación"
+    destino = 'mi_perfil'  # su pantalla de inicio: ahí ve "Tu perfil está en revisión"
+
+
+# ===== Pantallas por rol (Fase 3, sección 3) =====
+
+def es_especialista(usuario):
+    """True si la persona tiene sesión y su rol es especialista (doctor)."""
+    return usuario.is_authenticated and usuario.rol == Usuario.Rol.DOCTOR
+
+
+class EspecialistaRequeridoMixin(LoginRequiredMixin):
+    """Para las pantallas que son SOLO del especialista.
+
+    - Sin sesión: LoginRequiredMixin manda a Entrar con ?next= (y luego regresa aquí).
+    - Con sesión pero otro rol (paciente, soporte, admin): error 403
+      (la página templates/403.html, "No tienes permiso para ver esta página").
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not es_especialista(request.user):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
 
 
 # Pantallas desde las que se puede llegar a Términos/Privacidad.
@@ -85,6 +107,17 @@ class EntrarView(LoginView):
     template_name = 'usuarios/entrar.html'
     authentication_form = EntrarForm
     redirect_authenticated_user = True  # si ya hay sesión, manda al inicio
+
+    def get_default_redirect_url(self):
+        """A dónde va al entrar cuando NO hay ?next= válido.
+
+        Si hay ?next= (por ejemplo, venía del chat), Django lo usa primero y no
+        llega aquí. Sin next: el especialista va a "Mi perfil y verificación"
+        y los demás al inicio (el buscador).
+        """
+        if es_especialista(self.request.user):
+            return reverse('mi_perfil')
+        return super().get_default_redirect_url()
 
 
 class RecuperarContrasenaView(PasswordResetView):
@@ -192,44 +225,107 @@ def error_500(request):
 # así que nadie puede abrir ni cambiar la cuenta de otra persona.
 
 class MiCuentaView(LoginRequiredMixin, TemplateView):
+    """Datos personales y seguridad (todos los roles).
+
+    Los datos profesionales del especialista ya no están aquí: viven en
+    "Mi perfil y verificación" (MiPerfilView), con el mismo PerfilEspecialistaForm.
+    """
+
     template_name = 'usuarios/mi_cuenta.html'
 
-    def _formularios(self, datos=None):
-        # Copias frescas de la base: si hay errores, no se "ensucia" el usuario de la barra
+    def _formulario(self, datos=None):
+        # Copia fresca de la base: si hay errores, no se "ensucia" el usuario de la barra
         usuario = Usuario.objects.get(pk=self.request.user.pk)
-        perfil = PerfilEspecialista.objects.filter(usuario=usuario).first()
-        form = MiCuentaForm(datos, instance=usuario)
-        perfil_form = PerfilEspecialistaForm(datos, instance=perfil) if perfil else None
-        return form, perfil_form
+        return MiCuentaForm(datos, instance=usuario)
 
     def get(self, request, *args, **kwargs):
-        form, perfil_form = self._formularios()
-        return self.render_to_response(
-            self.get_context_data(form=form, perfil_form=perfil_form))
+        return self.render_to_response(self.get_context_data(form=self._formulario()))
 
     def post(self, request, *args, **kwargs):
-        form, perfil_form = self._formularios(request.POST)
-        form_ok = form.is_valid()
-        perfil_ok = perfil_form is None or perfil_form.is_valid()
-        if not (form_ok and perfil_ok):
-            return self.render_to_response(
-                self.get_context_data(form=form, perfil_form=perfil_form))
+        form = self._formulario(request.POST)
+        if not form.is_valid():
+            return self.render_to_response(self.get_context_data(form=form))
 
         cambio_nombre = bool({'first_name', 'last_name'} & set(form.changed_data))
         with transaction.atomic():
-            form.save()
-            if perfil_form:
-                perfil = perfil_form.save(commit=False)
-                # El nombre debe coincidir con la cédula: si cambia, el admin revisa de nuevo
-                if cambio_nombre and perfil.estado_verificacion == PerfilEspecialista.Verificacion.VERIFICADO:
-                    perfil.estado_verificacion = PerfilEspecialista.Verificacion.PENDIENTE
+            usuario = form.save()
+            if cambio_nombre:
+                # El nombre debe coincidir con la cédula: si cambia, el admin revisa de nuevo.
+                # update() devuelve cuántos perfiles cambió (0 si no era especialista verificado).
+                cambiados = PerfilEspecialista.objects.filter(
+                    usuario=usuario,
+                    estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
+                ).update(estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+                if cambiados:
                     messages.warning(
                         request,
                         'Cambiaste tu nombre: tu cuenta vuelve a revisión porque '
                         'debe coincidir con tu cédula.')
-                perfil.save()
         messages.success(request, 'Tus cambios se guardaron.')
         return redirect('mi_cuenta')
+
+
+# ===== Mi perfil y verificación (pantalla de inicio del especialista) =====
+
+class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
+    """Estado de verificación + datos profesionales del especialista.
+
+    Trabaja SOLO con el perfil de request.user (no hay número en la dirección),
+    así nadie puede ver ni cambiar el perfil de otro especialista.
+    El estado de verificación y el motivo del rechazo NO están en el formulario:
+    solo los cambia el administrador.
+    """
+
+    template_name = 'usuarios/mi_perfil.html'
+
+    def get_perfil(self):
+        # Un especialista creado a mano en el admin podría no tener perfil: 404
+        return get_object_or_404(PerfilEspecialista, usuario=self.request.user)
+
+    def mostrar(self, perfil, form):
+        # El enlace al perfil público solo sirve si de verdad se ve en público
+        # (verificado y cuenta activa); si no, daría 404.
+        es_publico = perfiles_publicos().filter(pk=perfil.pk).exists()
+        return self.render_to_response(self.get_context_data(
+            perfil=perfil, perfil_form=form,
+            url_perfil_publico=reverse('perfil_especialista', args=[perfil.pk]) if es_publico else None,
+        ))
+
+    def get(self, request, *args, **kwargs):
+        perfil = self.get_perfil()
+        return self.mostrar(perfil, PerfilEspecialistaForm(instance=perfil))
+
+    def post(self, request, *args, **kwargs):
+        perfil = self.get_perfil()
+        estado_antes = perfil.estado_verificacion
+        form = PerfilEspecialistaForm(request.POST, instance=perfil)
+        if not form.is_valid():
+            return self.mostrar(perfil, form)
+
+        perfil = form.save(commit=False)
+        # Si estaba rechazado y corrige sus datos, vuelve a revisión
+        if estado_antes == PerfilEspecialista.Verificacion.RECHAZADO and form.has_changed():
+            perfil.estado_verificacion = PerfilEspecialista.Verificacion.PENDIENTE
+            messages.info(request, 'Enviamos tus correcciones: tu perfil vuelve a revisión.')
+        perfil.save()
+        messages.success(request, 'Tus cambios se guardaron.')
+        return redirect('mi_perfil')
+
+
+class ProximamenteEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
+    """"Mi agenda" y "Mis promociones" todavía no existen.
+
+    "Regresar" siempre lleva a "Mi perfil y verificación" (un nombre de ruta fijo,
+    nunca una dirección que venga del usuario).
+    """
+
+    template_name = 'paginas/proximamente.html'
+    titulo = ''
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        contexto.update(titulo=self.titulo, regresar='mi_perfil')
+        return contexto
 
 
 # ===== Perfil público del especialista (RF-06) =====
@@ -424,6 +520,12 @@ def buscar_especialistas(request):
     La base usa la colación utf8mb4_unicode_ci, que no distingue mayúsculas
     ni acentos: "perez" encuentra "Pérez".
     """
+    es_inicio = request.resolver_match.url_name == 'inicio'
+    # La búsqueda es de la interfaz del paciente: el especialista que abre "/"
+    # va a su propia pantalla de inicio.
+    if es_inicio and es_especialista(request.user):
+        return redirect('mi_perfil')
+
     ubicaciones = ubicaciones_publicas()
     filtros = leer_filtros(request.GET, ubicaciones)
     # Listas de los selectores, ya limitadas por lo elegido (sirven sin JavaScript)
@@ -458,7 +560,6 @@ def buscar_especialistas(request):
     sin_pagina = {campo: filtros[campo] for campo in ('q', 'estado', 'ciudad', 'municipio')}
     filtros_url = filtros_en_url(sin_pagina)
     # Lo que se agrega a "Ver perfil" para que Regresar vuelva a ESTA página con todo
-    es_inicio = request.resolver_match.url_name == 'inicio'
     desde = 'inicio' if es_inicio else 'busqueda'
     pagina_actual = str(pagina.number) if pagina.number > 1 else ''
     url_desde_busqueda = filtros_en_url(dict(desde=desde, **sin_pagina, pagina=pagina_actual))
@@ -513,7 +614,11 @@ class ProximamentePerfilView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
-        contexto.update(titulo=self.titulo, regresar='inicio', regresar_url=self.url_perfil())
+        if es_especialista(self.request.user):
+            # El especialista entra al Chat desde su menú: regresa a su pantalla de inicio
+            contexto.update(titulo=self.titulo, regresar='mi_perfil')
+        else:
+            contexto.update(titulo=self.titulo, regresar='inicio', regresar_url=self.url_perfil())
         return contexto
 
 

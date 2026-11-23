@@ -68,6 +68,16 @@ urlpatterns = [
     path('mi-cuenta/contrasena/', views.CambiarContrasenaView.as_view(), name='cambiar_contrasena'),
     path('mi-cuenta/eliminar/', views.EliminarCuentaView.as_view(), name='eliminar_cuenta'),
 
+    # Interfaz del especialista (Fase 3, sección 3). Solo rol especialista; otro rol: 403.
+    # "Mi perfil y verificación" es su pantalla de inicio.
+    path('mi-perfil/', views.MiPerfilView.as_view(), name='mi_perfil'),
+    # Todavía no existen: página Próximamente que regresa a "Mi perfil y verificación"
+    path('mi-agenda/', views.ProximamenteEspecialistaView.as_view(titulo='Mi agenda'),
+         name='mi_agenda'),
+    path('mis-promociones/', views.ProximamenteEspecialistaView.as_view(titulo='Mis promociones'),
+         name='mis_promociones'),
+    # El "Chat" del menú del especialista usa la ruta 'chat' de abajo
+
     # Directorio y búsqueda (RF-07) y perfil público (RF-06): no piden sesión
     path('especialistas/', views.buscar_especialistas, name='buscar_especialistas'),
     path('especialistas/<int:pk>/', views.perfil_especialista, name='perfil_especialista'),
