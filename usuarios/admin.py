@@ -1,6 +1,18 @@
-from django.contrib import admin
+from django import forms
+from django.contrib import admin, messages
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
-from .models import PerfilEspecialista, Usuario
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count
+from django.http import Http404
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.html import format_html
+from django.views.decorators.http import require_POST
+
+from .models import PerfilEspecialista, SolicitudVerificacion, Usuario
 
 @admin.register(Usuario)
 class UsuarioAdmin(UserAdmin):
@@ -18,6 +30,19 @@ class UsuarioAdmin(UserAdmin):
     list_display = ('username', 'email', 'first_name', 'last_name', 'rol', 'is_staff')
     list_filter = ('rol', 'is_staff', 'is_active')
 
+    def get_deleted_objects(self, objs, request):
+        """Permite eliminar la cuenta de un especialista aunque tenga solicitudes.
+
+        Las solicitudes de verificación no se pueden borrar solas desde el panel
+        (SolicitudVerificacionAdmin.has_delete_permission), así que Django diría
+        "no tienes permiso para borrar los objetos relacionados". Al eliminar la
+        CUENTA sí deben borrarse con ella (y sus fotos), así que quitamos ese aviso.
+        """
+        eliminados, conteo, permisos_faltantes, protegidos = super().get_deleted_objects(
+            objs, request)
+        permisos_faltantes.discard(SolicitudVerificacion._meta.verbose_name)
+        return eliminados, conteo, permisos_faltantes, protegidos
+
 
 @admin.register(PerfilEspecialista)
 class PerfilEspecialistaAdmin(admin.ModelAdmin):
@@ -25,6 +50,317 @@ class PerfilEspecialistaAdmin(admin.ModelAdmin):
     list_filter = ('estado_verificacion', 'estado')
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad', 'municipio')
+
+
+# --- Solicitudes de verificación (RF-05) ---
+
+Estado = SolicitudVerificacion.Estado
+
+
+class MotivoForm(forms.Form):
+    """Motivo obligatorio para Rechazar y para Volver a pendiente."""
+
+    motivo = forms.CharField(
+        label='Motivo', max_length=1000,
+        widget=forms.Textarea(attrs={'rows': 4, 'cols': 60}),
+    )
+
+
+# Pantallas que piden un motivo. clave -> textos de la pantalla.
+PANTALLAS_MOTIVO = {
+    'rechazar': {
+        'titulo': 'Rechazar solicitudes de verificación',
+        'explicacion': 'El perfil de cada especialista quedará como "Rechazado" y verá '
+                       'el motivo en "Mi perfil y verificación". Dile qué debe corregir.',
+        'etiqueta': 'Motivo del rechazo',
+        'boton': 'Rechazar',
+    },
+    'volver_a_pendiente': {
+        'titulo': 'Volver a pendiente',
+        'explicacion': 'La solicitud y el perfil del especialista vuelven a "Pendiente": '
+                       'el perfil sale del buscador hasta que lo revises otra vez y se borra '
+                       'el motivo de rechazo anterior. El motivo que escribas aquí NO lo ve '
+                       'el especialista: queda en el historial del panel.',
+        'etiqueta': 'Motivo para volver a pendiente',
+        'boton': 'Volver a pendiente',
+    },
+}
+
+# Cómo se ve cada estado en la lista: ícono + texto (no solo color).
+# Colores oscuros sobre fondo claro: contraste mayor a 7:1 (WCAG AAA).
+ESTILOS_ESTADO = {
+    Estado.PENDIENTE: ('●', '#0A1D36', '#D3E2F5'),
+    Estado.APROBADA: ('✓', '#14532D', '#DCFCE7'),
+    Estado.RECHAZADA: ('✗', '#7F1D1D', '#FEE2E2'),
+}
+
+
+# Vistas de la lista, en este orden: (estado, texto del enlace)
+VISTAS_ESTADO = [(Estado.PENDIENTE, 'Pendientes'), (Estado.APROBADA, 'Aprobadas'),
+                 (Estado.RECHAZADA, 'Rechazadas')]
+
+
+class EstadoSolicitudFilter(admin.SimpleListFilter):
+    """Filtro por estado que, si no se elige nada, muestra solo las PENDIENTES.
+
+    Usa ?estado=pendiente|aprobada|rechazada (los enlaces de arriba de la lista).
+    No tiene opción "Todas": la lista siempre muestra un solo estado.
+    """
+
+    title = 'estado'
+    parameter_name = 'estado'
+
+    def lookups(self, request, model_admin):
+        return VISTAS_ESTADO
+
+    def elegido(self):
+        """El estado de la dirección, o "pendiente" si no viene o no es válido."""
+        valor = self.value()
+        return valor if valor in Estado.values else Estado.PENDIENTE
+
+    def queryset(self, request, queryset):
+        return queryset.filter(estado=self.elegido())
+
+    def choices(self, changelist):
+        # Igual que el filtro normal, pero sin "Todos" y con Pendientes elegida por defecto
+        for valor, texto in self.lookup_choices:
+            yield {
+                'selected': self.elegido() == valor,
+                'query_string': changelist.get_query_string({self.parameter_name: valor}),
+                'display': texto,
+            }
+
+
+def foto(solicitud, tipo, texto, ancho):
+    """<img> de una foto servida por la vista protegida ver_documento.
+
+    format_html escapa los valores (nunca usamos mark_safe con datos del usuario).
+    """
+    url = reverse('ver_documento', args=[solicitud.pk, tipo])
+    return format_html(
+        '<a href="{}" target="_blank" rel="noopener">'
+        '<img src="{}" alt="{}" style="max-width:{}px;width:100%;height:auto"></a>',
+        url, url, texto, ancho)
+
+
+@admin.register(SolicitudVerificacion)
+class SolicitudVerificacionAdmin(admin.ModelAdmin):
+    """Revisión de solicitudes: lista por estado, Aprobar, Rechazar y Volver a pendiente.
+
+    La solicitud NO se puede editar: el detalle es de solo lectura y el estado solo
+    cambia con los botones / acciones (que exigen el permiso "change").
+    """
+
+    change_list_template = 'admin/usuarios/solicitudverificacion/change_list.html'
+    change_form_template = 'admin/usuarios/solicitudverificacion/change_form.html'
+
+    list_display = ('especialista', 'numero_cedula', 'miniatura_titulo', 'miniatura_cedula',
+                    'estado_con_icono', 'fecha_envio', 'admin', 'fecha_revision')
+    list_filter = (EstadoSolicitudFilter,)
+    search_fields = ('especialista__username', 'especialista__first_name',
+                     'especialista__last_name', 'numero_cedula')
+    list_select_related = ('especialista', 'admin')
+    actions = ['aprobar', 'rechazar', 'volver_a_pendiente']
+    fields = ('especialista', 'numero_cedula', 'foto_titulo', 'foto_cedula',
+              'estado', 'fecha_envio', 'admin', 'fecha_revision')
+    readonly_fields = fields
+
+    # --- Columnas y campos que se muestran ---
+
+    @admin.display(description='Título')
+    def miniatura_titulo(self, obj):
+        return foto(obj, 'titulo', 'Foto del título', 160)
+
+    @admin.display(description='Cédula')
+    def miniatura_cedula(self, obj):
+        return foto(obj, 'cedula', 'Foto de la cédula', 160)
+
+    @admin.display(description='Foto del título')
+    def foto_titulo(self, obj):
+        return foto(obj, 'titulo', 'Foto del título', 480)
+
+    @admin.display(description='Foto de la cédula')
+    def foto_cedula(self, obj):
+        return foto(obj, 'cedula', 'Foto de la cédula', 480)
+
+    @admin.display(description='Estado', ordering='estado')
+    def estado_con_icono(self, obj):
+        icono, color, fondo = ESTILOS_ESTADO[obj.estado]
+        # El ícono es decorativo (aria-hidden): el lector de pantalla lee solo el texto
+        return format_html(
+            '<span style="color:{};background:{};padding:2px 8px;border-radius:12px;'
+            'font-weight:600;white-space:nowrap"><span aria-hidden="true">{}</span> {}</span>',
+            color, fondo, icono, obj.get_estado_display())
+
+    # --- Permisos ---
+
+    def has_add_permission(self, request):
+        return False  # las solicitudes solo las crea el especialista desde Mi perfil
+
+    def has_delete_permission(self, request, obj=None):
+        # Nadie las borra desde aquí (ni el botón Eliminar ni la acción de la lista).
+        # Solo se borran, con sus fotos, al eliminar la cuenta del especialista.
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        # Con obj (la página de detalle): nadie puede editar, se ve en modo lectura.
+        # Sin obj: es el permiso que piden las acciones y los botones de revisión.
+        if obj is not None:
+            return False
+        return super().has_change_permission(request)
+
+    def puede_revisar(self, request):
+        return self.has_change_permission(request)
+
+    # --- Lista: enlaces "Pendientes (n) · Aprobadas (n) · Rechazadas (n)" ---
+
+    def changelist_view(self, request, extra_context=None):
+        conteos = dict(SolicitudVerificacion.objects.values_list('estado')
+                       .annotate(total=Count('pk')).values_list('estado', 'total'))
+        elegido = request.GET.get('estado')
+        if elegido not in Estado.values:
+            elegido = Estado.PENDIENTE
+        vistas = [
+            {'estado': valor, 'texto': texto, 'total': conteos.get(valor, 0),
+             'url': f'?estado={valor}', 'actual': valor == elegido}
+            for valor, texto in VISTAS_ESTADO
+        ]
+        return super().changelist_view(request, {**(extra_context or {}), 'vistas_estado': vistas})
+
+    # --- Detalle: botones Aprobar / Rechazar / Volver a pendiente ---
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        contexto = dict(extra_context or {})
+        solicitud = self.get_object(request, unquote(object_id))
+        if solicitud is not None and self.puede_revisar(request):
+            contexto['solicitud'] = solicitud
+            contexto['urls_revision'] = {
+                nombre: reverse(f'admin:usuarios_solicitudverificacion_{nombre}',
+                                args=[solicitud.pk])
+                for nombre in ('aprobar', 'rechazar', 'volver_a_pendiente')
+            }
+        return super().change_view(request, object_id, form_url, contexto)
+
+    def get_urls(self):
+        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        vista = self.admin_site.admin_view
+        return [
+            path('<int:pk>/aprobar/', vista(require_POST(self.vista_aprobar)),
+                 name='usuarios_solicitudverificacion_aprobar'),
+            path('<int:pk>/rechazar/', vista(self.vista_rechazar),
+                 name='usuarios_solicitudverificacion_rechazar'),
+            path('<int:pk>/volver-a-pendiente/', vista(self.vista_volver_a_pendiente),
+                 name='usuarios_solicitudverificacion_volver_a_pendiente'),
+        ] + super().get_urls()
+
+    def _solicitud_para_revisar(self, request, pk):
+        """La solicitud del botón, revisando el mismo permiso que las acciones."""
+        if not self.puede_revisar(request):
+            raise PermissionDenied
+        solicitud = SolicitudVerificacion.objects.filter(pk=pk).first()
+        if solicitud is None:
+            raise Http404
+        return solicitud
+
+    def _url_detalle(self, solicitud):
+        return reverse('admin:usuarios_solicitudverificacion_change', args=[solicitud.pk])
+
+    def vista_aprobar(self, request, pk):
+        solicitud = self._solicitud_para_revisar(request, pk)
+        self.aplicar(request, [solicitud], 'aprobar')
+        return redirect(self._url_detalle(solicitud))
+
+    def vista_rechazar(self, request, pk):
+        return self._vista_con_motivo(request, pk, 'rechazar')
+
+    def vista_volver_a_pendiente(self, request, pk):
+        return self._vista_con_motivo(request, pk, 'volver_a_pendiente')
+
+    def _vista_con_motivo(self, request, pk, accion):
+        """GET: pantalla del motivo. POST con motivo válido: aplica y vuelve al detalle."""
+        solicitud = self._solicitud_para_revisar(request, pk)
+        se_puede = solicitud.esta_pendiente if accion == 'rechazar' else solicitud.esta_revisada
+        if not se_puede:
+            self.message_user(request, 'Esta acción no aplica al estado actual de la solicitud.',
+                              messages.WARNING)
+            return redirect(self._url_detalle(solicitud))
+        form = MotivoForm(request.POST if request.method == 'POST' else None)
+        if request.method == 'POST' and form.is_valid():
+            self.aplicar(request, [solicitud], accion, form.cleaned_data['motivo'])
+            return redirect(self._url_detalle(solicitud))
+        return self.pantalla_motivo(request, form, [solicitud], accion,
+                                    cancelar=self._url_detalle(solicitud))
+
+    # --- Lógica común de acciones y botones ---
+
+    def aplicar(self, request, solicitudes, accion, motivo=''):
+        """Aplica una acción a cada solicitud, la anota en el historial y avisa el resultado.
+
+        El historial del admin (LogEntry) guarda quién lo hizo y cuándo;
+        aquí le agregamos qué se hizo y el motivo.
+        """
+        hacer, hecho = {
+            'aprobar': (lambda s: s.aprobar(request.user), 'aprobada'),
+            'rechazar': (lambda s: s.rechazar(request.user, motivo), 'rechazada'),
+            'volver_a_pendiente': (lambda s: s.volver_a_pendiente(), 'vuelta a pendiente'),
+        }[accion]
+        cambiadas = omitidas = 0
+        for solicitud in solicitudes:
+            if hacer(solicitud):
+                cambiadas += 1
+                nota = f'Solicitud {hecho}.' + (f' Motivo: {motivo}' if motivo else '')
+                self.log_change(request, solicitud, nota)
+            else:
+                omitidas += 1
+        if cambiadas:
+            self.message_user(request, f'{cambiadas} solicitud(es) {hecho}(s).', messages.SUCCESS)
+        if omitidas:
+            if accion == 'volver_a_pendiente':
+                razon = ('no estaban aprobadas o rechazadas, o el especialista ya tiene '
+                         'otra solicitud pendiente')
+            else:
+                razon = 'no estaban pendientes'
+            self.message_user(request, f'{omitidas} solicitud(es) {razon} y no cambiaron.',
+                              messages.WARNING)
+
+    def pantalla_motivo(self, request, form, solicitudes, accion, cancelar, en_lista=False):
+        textos = PANTALLAS_MOTIVO[accion]
+        form.fields['motivo'].label = textos['etiqueta']
+        return TemplateResponse(request, 'admin/usuarios/solicitudverificacion/motivo.html', {
+            **self.admin_site.each_context(request),
+            **textos,
+            'title': textos['titulo'],
+            'opts': self.model._meta,
+            'form': form,
+            'solicitudes': solicitudes,
+            'accion': accion,
+            'en_lista': en_lista,  # True: viene de la lista y hay que reenviar las casillas
+            'action_checkbox_name': ACTION_CHECKBOX_NAME,
+            'cancelar': cancelar,
+        })
+
+    def _accion_con_motivo(self, request, queryset, accion):
+        """Acciones de la lista que piden motivo: primero la pantalla, luego se aplica."""
+        form = MotivoForm(request.POST if 'confirmar' in request.POST else None)
+        if form.is_bound and form.is_valid():
+            self.aplicar(request, queryset, accion, form.cleaned_data['motivo'])
+            return None  # None = vuelve a la lista
+        return self.pantalla_motivo(request, form, queryset, accion,
+                                    cancelar=request.get_full_path(), en_lista=True)
+
+    # --- Acciones de la lista ---
+
+    @admin.action(description='Aprobar (perfil verificado)', permissions=['change'])
+    def aprobar(self, request, queryset):
+        self.aplicar(request, queryset, 'aprobar')
+
+    @admin.action(description='Rechazar (pide el motivo)', permissions=['change'])
+    def rechazar(self, request, queryset):
+        return self._accion_con_motivo(request, queryset, 'rechazar')
+
+    @admin.action(description='Volver a pendiente (pide el motivo)', permissions=['change'])
+    def volver_a_pendiente(self, request, queryset):
+        return self._accion_con_motivo(request, queryset, 'volver_a_pendiente')
 
 
 # --- Desbloquear cuentas (django-axes) ---

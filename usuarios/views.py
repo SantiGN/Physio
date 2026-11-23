@@ -4,6 +4,7 @@ from axes.helpers import get_client_ip_address
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, PasswordChangeView, PasswordResetView
 from django.core.cache import cache
@@ -11,7 +12,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponseServerError, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseServerError, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
@@ -23,6 +24,7 @@ from django.views.generic import CreateView, FormView, TemplateView
 from .especialidades import ESPECIALIDADES
 from .forms import (
     CambiarContrasenaForm,
+    DocumentosVerificacionForm,
     EliminarCuentaForm,
     EntrarForm,
     MiCuentaForm,
@@ -32,7 +34,9 @@ from .forms import (
     RegistroPacienteForm,
 )
 from .middleware import segundos_restantes
-from .models import PerfilEspecialista, Usuario, formatear_ubicacion, normalizar_texto
+from .models import (
+    PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion, normalizar_texto,
+)
 
 
 class RegistroPacienteView(CreateView):
@@ -282,14 +286,23 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
         # Un especialista creado a mano en el admin podría no tener perfil: 404
         return get_object_or_404(PerfilEspecialista, usuario=self.request.user)
 
-    def mostrar(self, perfil, form):
+    def mostrar(self, perfil, form, documentos_form=None, status=200):
         # El enlace al perfil público solo sirve si de verdad se ve en público
         # (verificado y cuenta activa); si no, daría 404.
         es_publico = perfiles_publicos().filter(pk=perfil.pk).exists()
-        return self.render_to_response(self.get_context_data(
+        # Sección "Documentos": solicitud en revisión (si hay) y si puede enviar otra
+        en_revision = solicitud_pendiente(self.request.user)
+        puede_enviar = puede_enviar_documentos(perfil, en_revision)
+        if puede_enviar and documentos_form is None:
+            documentos_form = DocumentosVerificacionForm()
+        respuesta = self.render_to_response(self.get_context_data(
             perfil=perfil, perfil_form=form,
             url_perfil_publico=reverse('perfil_especialista', args=[perfil.pk]) if es_publico else None,
+            solicitud_en_revision=en_revision,
+            documentos_form=documentos_form if puede_enviar else None,
         ))
+        respuesta.status_code = status
+        return respuesta
 
     def get(self, request, *args, **kwargs):
         perfil = self.get_perfil()
@@ -310,6 +323,96 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
         perfil.save()
         messages.success(request, 'Tus cambios se guardaron.')
         return redirect('mi_perfil')
+
+
+# ===== Documentos de verificación (RF-04) =====
+
+def solicitud_pendiente(usuario):
+    """La solicitud de verificación del usuario que está en revisión, o None."""
+    return SolicitudVerificacion.objects.filter(
+        especialista=usuario, estado=SolicitudVerificacion.Estado.PENDIENTE,
+    ).first()
+
+
+def puede_enviar_documentos(perfil, en_revision):
+    """Solo si su perfil está pendiente o rechazado y no tiene otra solicitud en revisión."""
+    return (perfil.estado_verificacion != PerfilEspecialista.Verificacion.VERIFICADO
+            and en_revision is None)
+
+
+class EnviarDocumentosView(MiPerfilView):
+    """Recibe el formulario de la sección "Documentos" de Mi perfil.
+
+    Igual que MiPerfilView: trabaja SOLO con request.user (no hay número en la
+    dirección) y solo la usa el rol especialista.
+    """
+
+    def get(self, request, *args, **kwargs):
+        # El formulario vive en Mi perfil; esta ruta solo recibe el envío
+        return redirect('mi_perfil')
+
+    def post(self, request, *args, **kwargs):
+        form = DocumentosVerificacionForm(request.POST, request.FILES)
+        with transaction.atomic():
+            # select_for_update "aparta" el perfil: si llegan dos envíos al mismo
+            # tiempo (doble clic), el segundo espera y ya ve la primera solicitud.
+            perfil = get_object_or_404(
+                PerfilEspecialista.objects.select_for_update(), usuario=request.user)
+            if not puede_enviar_documentos(perfil, solicitud_pendiente(request.user)):
+                messages.info(request, 'Ya no puedes enviar documentos: tu cuenta ya está '
+                                       'verificada o tus documentos están en revisión.')
+                return redirect('mi_perfil')
+            if not form.is_valid():
+                return self.mostrar(perfil, PerfilEspecialistaForm(instance=perfil),
+                                    documentos_form=form, status=400)
+            solicitud = form.save(commit=False)
+            solicitud.especialista = request.user  # siempre el usuario de la sesión
+            solicitud.save()
+            if perfil.estado_verificacion == PerfilEspecialista.Verificacion.RECHAZADO:
+                # Mandó documentos nuevos: su perfil vuelve a revisión
+                perfil.estado_verificacion = PerfilEspecialista.Verificacion.PENDIENTE
+                perfil.save(update_fields=['estado_verificacion'])
+        messages.success(request, 'Enviamos tus documentos. Te avisaremos cuando se revisen.')
+        return redirect('mi_perfil')
+
+
+# Qué foto se pide en la dirección -> campo del modelo. Lista cerrada.
+TIPOS_DOCUMENTO = {'titulo': 'ruta_titulo', 'cedula': 'ruta_cedula'}
+
+
+@never_cache
+@login_required  # sin sesión: a Entrar con ?next= y luego regresa aquí
+def ver_documento(request, pk, tipo):
+    """Muestra la foto del título o de la cédula de una solicitud.
+
+    Solo la ven:
+    - El especialista dueño de la solicitud.
+    - Un administrador (is_staff) con permiso para ver solicitudes en el panel.
+    Cualquier otra persona recibe 404 (igual que si no existiera: no revelamos nada).
+    Las fotos NUNCA se sirven desde una carpeta pública: siempre pasan por aquí.
+    """
+    campo = TIPOS_DOCUMENTO.get(tipo)
+    if campo is None:
+        raise Http404
+    solicitudes = SolicitudVerificacion.objects.all()
+    es_admin = (request.user.is_staff
+                and request.user.has_perm('usuarios.view_solicitudverificacion'))
+    if not es_admin:
+        solicitudes = solicitudes.filter(especialista=request.user)
+    solicitud = get_object_or_404(solicitudes, pk=pk)
+
+    archivo = getattr(solicitud, campo)
+    try:
+        abierto = archivo.storage.open(archivo.name, 'rb')
+    except (FileNotFoundError, ValueError):
+        raise Http404
+    tipo_contenido = 'image/png' if archivo.name.endswith('.png') else 'image/jpeg'
+    respuesta = FileResponse(abierto, content_type=tipo_contenido)
+    respuesta['Content-Disposition'] = 'inline'  # sin el nombre del archivo en disco
+    # Que el navegador no la guarde en caché compartida ni la "adivine" como otro tipo
+    respuesta['Cache-Control'] = 'private, no-store'
+    respuesta['X-Content-Type-Options'] = 'nosniff'
+    return respuesta
 
 
 class ProximamenteEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
