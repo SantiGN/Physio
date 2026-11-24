@@ -28,8 +28,9 @@ from .agenda import (
     es_horario_libre, fecha_hora_mexico, horarios_libres, leer_fecha, leer_hora,
 )
 from .citas import (
-    HorarioNoDisponible, LimiteDeCitas, PacienteOcupado, agendar, paciente_tiene_cita,
-    revisar_limites, texto_de_cita,
+    CitaNoReprogramable, HorarioNoDisponible, LimiteDeCitas, MismoHorario, PacienteOcupado,
+    agendar, horarios_para_reprogramar, paciente_tiene_cita, reprogramar, revisar_limites,
+    revisar_reprogramar, texto_de_cita,
 )
 from .especialidades import ESPECIALIDADES
 from .forms import (
@@ -1082,18 +1083,23 @@ class MisCitasView(PacienteRequeridoMixin, TemplateView):
         citas = list(Cita.objects.filter(paciente=self.request.user)
                      .select_related('especialista').order_by('fecha_hora'))
 
-        # "Elegir otro horario" en las rechazadas: lleva a Agendar cita del especialista.
-        # La dirección se ARMA aquí con reverse() y solo si su perfil sigue siendo
-        # público (verificado y cuenta activa); si no, daría 404 y no se muestra.
-        rechazadas = {c.especialista_id for c in citas if c.estado == Cita.Estado.RECHAZADA}
-        perfil_de = dict(perfiles_publicos().filter(usuario_id__in=rechazadas)
+        # "Elegir otro horario" (rechazadas) y "Reprogramar" (futuras solicitadas o
+        # confirmadas) llevan al calendario del especialista. Las direcciones se ARMAN
+        # aquí con reverse() y solo si su perfil sigue siendo público (verificado y
+        # cuenta activa); si no, no hay calendario que mostrar y no aparecen.
+        perfil_de = dict(perfiles_publicos()
+                         .filter(usuario_id__in={c.especialista_id for c in citas})
                          .values_list('usuario_id', 'pk'))
         for cita in citas:
             cita.se_puede_cancelar = cita.puede_cancelarse(ahora)
+            es_publico = cita.especialista_id in perfil_de
             cita.url_otro_horario = None
-            if cita.estado == Cita.Estado.RECHAZADA and cita.especialista_id in perfil_de:
+            if cita.estado == Cita.Estado.RECHAZADA and es_publico:
                 cita.url_otro_horario = reverse('agendar_cita',
                                                 args=[perfil_de[cita.especialista_id]])
+            cita.url_reprogramar = None
+            if cita.puede_reprogramarse(ahora) and es_publico:
+                cita.url_reprogramar = reverse('reprogramar_cita', args=[cita.pk])
 
         futuras = [c for c in citas if c.fecha_hora > ahora]
         contexto.update(
@@ -1128,22 +1134,27 @@ def cancelar_cita(request, pk):
 # ===== Pestaña "Citas" del especialista (RF-15, CU-17) =====
 
 class CitasEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
-    """Solicitudes pendientes (Confirmar / Rechazar) y próximas confirmadas (Cancelar).
-
-    Solo las citas FUTURAS de request.user (no hay número de especialista en la
-    dirección). Del paciente solo se muestra el nombre: nunca correo ni teléfono.
+    """Tres secciones, solo con citas de request.user (no hay número de especialista
+    en la dirección). Del paciente solo se muestra el nombre: nunca correo ni teléfono.
+    - Solicitudes pendientes (futuras): Confirmar, Rechazar, Reprogramar.
+    - Próximas confirmadas (futuras): Reprogramar, Cancelar.
+    - Por marcar como completadas: confirmadas cuya hora ya terminó.
     """
 
     template_name = 'usuarios/citas_especialista.html'
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
-        citas = list(Cita.objects.filter(especialista=self.request.user,
-                                         fecha_hora__gt=agenda.ahora_local())
-                     .select_related('paciente').order_by('fecha_hora'))
+        ahora = agenda.ahora_local()
+        mias = Cita.objects.filter(especialista=self.request.user).select_related('paciente')
+        citas = list(mias.filter(fecha_hora__gt=ahora).order_by('fecha_hora'))
         contexto.update(
             solicitudes=[c for c in citas if c.estado == Cita.Estado.SOLICITADA],
             confirmadas=[c for c in citas if c.estado == Cita.Estado.CONFIRMADA],
+            # "Ya terminó" = empezó hace una hora o más (igual que Cita.puede_completarse)
+            por_completar=mias.filter(
+                estado=Cita.Estado.CONFIRMADA,
+                fecha_hora__lte=ahora - agenda.DURACION_CITA).order_by('fecha_hora'),
         )
         return contexto
 
@@ -1158,12 +1169,15 @@ ACCIONES_ESPECIALISTA = {
     'cancelar': ('cancelar', 'Cancelaste la cita con {paciente} del {cuando}. '
                              'El horario vuelve a estar libre.',
                  'Esta cita ya no se puede cancelar.'),
+    'completar': ('completar', 'Marcaste como completada la cita con {paciente} del {cuando}.',
+                  'Solo se marcan como completadas las citas confirmadas que ya terminaron.'),
 }
 
 
 @require_POST
 def responder_cita(request, pk, accion):
-    """Botones Confirmar, Rechazar y Cancelar de la pestaña Citas. Solo POST (con token CSRF).
+    """Botones Confirmar, Rechazar, Cancelar y Marcar como completada de la pestaña
+    Citas. Solo POST (con token CSRF).
 
     Busca la cita ENTRE LAS DEL ESPECIALISTA: la de otro da 404. La acción viene
     de una lista cerrada (otra palabra también da 404). El modelo revisa el estado
@@ -1184,6 +1198,225 @@ def responder_cita(request, pk, accion):
     else:
         messages.info(request, texto_no)
     return redirect('citas_especialista')
+
+
+# ===== Reprogramar una cita (RF-08, CU-10) =====
+#
+# Cuatro pantallas, dos por cada lado:
+#   Paciente:     /mis-citas/<n>/reprogramar/            calendario ("Agendar cita" en modo reprogramar)
+#                 /mis-citas/<n>/reprogramar/confirmar/  "Antes" y "Ahora" + Confirmar cambio (POST)
+#   Especialista: /citas/<n>/reprogramar/                calendario de su propio horario
+#                 /citas/<n>/reprogramar/confirmar/      "Antes" y "Ahora" + Confirmar cambio (POST)
+# Las reglas están en usuarios/citas.py (revisar_reprogramar y reprogramar).
+
+AVISO_NO_REPROGRAMABLE = 'Esta cita ya no se puede reprogramar: ya pasó o ya no está activa.'
+AVISO_MISMO_HORARIO = 'Esa ya es la hora de la cita. Elige otra.'
+AVISO_ESPECIALISTA_NO_PUBLICO = ('Este especialista ya no recibe citas. '
+                                 'Si lo necesitas, puedes cancelar tu cita.')
+
+
+class ReprogramarMixin(LoginRequiredMixin):
+    """Lo que comparten las pantallas de reprogramar del paciente y del especialista.
+
+    - Sin sesión: a Entrar con ?next= y, al entrar, regresa al calendario de la cita.
+    - Con otro rol: error 403.
+    - La cita se busca ENTRE LAS DEL USUARIO CON SESIÓN (campo_dueno). Aunque el
+      número venga en la dirección, la cita de otra persona da 404.
+    - Solo citas futuras solicitadas o confirmadas; si no, regresa a la lista con aviso.
+    """
+
+    por = ''              # Cita.ReprogramadaPor.PACIENTE o .ESPECIALISTA
+    campo_dueno = ''      # 'paciente' o 'especialista'
+    ruta_lista = ''       # a dónde regresa: Mis citas o Citas
+    ruta_calendario = ''
+    ruta_confirmar = ''
+
+    def tiene_rol(self, usuario):
+        raise NotImplementedError
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not self.tiene_rol(request.user):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def handle_no_permission(self):
+        """Sin sesión. Con POST, la dirección no sirve para regresar: usamos el calendario."""
+        if self.request.method == 'POST':
+            return redirect_to_login(reverse(self.ruta_calendario, args=[self.kwargs['pk']]))
+        return super().handle_no_permission()
+
+    def cita_del_usuario(self):
+        return get_object_or_404(
+            Cita.objects.select_related('paciente', 'especialista'),
+            pk=self.kwargs['pk'], **{self.campo_dueno: self.request.user})
+
+    def datos_extra(self, cita):
+        """Datos de más para la plantilla. None si ya no se puede reprogramar."""
+        return {}
+
+    def revisar_cita(self, cita):
+        """(datos extra, None) si se puede seguir; (None, redirección con aviso) si no."""
+        if not cita.puede_reprogramarse(agenda.ahora_local()):
+            messages.info(self.request, AVISO_NO_REPROGRAMABLE)
+            return None, redirect(self.ruta_lista)
+        extra = self.datos_extra(cita)
+        if extra is None:
+            messages.info(self.request, AVISO_ESPECIALISTA_NO_PUBLICO)
+            return None, redirect(self.ruta_lista)
+        return extra, None
+
+    def url_hora(self, cita, fecha, hora):
+        """/…/reprogramar/confirmar/?fecha=2026-11-30&hora=09:00 (datos armados aquí)."""
+        datos = {'fecha': fecha.isoformat(), 'hora': f'{hora:%H:%M}'}
+        return (f"{reverse(self.ruta_confirmar, args=[cita.pk])}?"
+                f"{urlencode(datos, safe=':')}")
+
+
+class ReprogramarCalendarioMixin(ReprogramarMixin, TemplateView):
+    """Calendario para elegir la hora nueva. La propia cita no tapa horas para sí
+    misma, y la hora que ya tiene no aparece (ver citas.horarios_para_reprogramar)."""
+
+    def get(self, request, *args, **kwargs):
+        cita = self.cita_del_usuario()
+        extra, respuesta = self.revisar_cita(cita)
+        if respuesta:
+            return respuesta
+        calendario = [
+            (fecha, [(hora, self.url_hora(cita, fecha, hora)) for hora in horas])
+            for fecha, horas in horarios_para_reprogramar(cita)
+        ]
+        return self.render_to_response(self.get_context_data(
+            cita=cita, calendario=calendario, reprogramar=True,
+            tiene_horario=HorarioAtencion.objects.filter(especialista=cita.especialista).exists(),
+            url_lista=reverse(self.ruta_lista), **extra))
+
+
+class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
+    """GET:  muestra "Antes" y "Ahora" (si la hora nueva pasa todas las reglas).
+    POST: botón "Confirmar cambio" (con token CSRF): reprograma dentro de una transacción.
+    La fecha y la hora nuevas se leen con formato estricto y se revisan en el servidor
+    las dos veces; nunca confiamos en lo que llega."""
+
+    template_name = 'usuarios/confirmar_reprogramar.html'
+    aviso_paciente_ocupado = ''
+
+    def mensaje_listo(self, cita):
+        raise NotImplementedError
+
+    def avisar(self, error, cita):
+        """Mensaje según lo que falló. Si la cita ya no se puede, a la lista; si no,
+        de regreso al calendario para elegir otra hora."""
+        if isinstance(error, CitaNoReprogramable):
+            messages.info(self.request, AVISO_NO_REPROGRAMABLE)
+            return redirect(self.ruta_lista)
+        if isinstance(error, MismoHorario):
+            texto = AVISO_MISMO_HORARIO
+        elif isinstance(error, PacienteOcupado):
+            texto = self.aviso_paciente_ocupado
+        elif isinstance(error, LimiteDeCitas):
+            texto = str(error)
+        else:
+            texto = 'Ese horario ya no está disponible, elige otro.'
+        messages.error(self.request, texto)
+        return redirect(self.ruta_calendario, cita.pk)
+
+    def leer(self, datos):
+        return leer_fecha(datos.get('fecha')), leer_hora(datos.get('hora'))
+
+    def get(self, request, *args, **kwargs):
+        cita = self.cita_del_usuario()
+        extra, respuesta = self.revisar_cita(cita)
+        if respuesta:
+            return respuesta
+        fecha, hora = self.leer(request.GET)
+        try:
+            if fecha is None or hora is None:
+                raise HorarioNoDisponible
+            nueva = revisar_reprogramar(cita, fecha, hora, self.por)
+        except (CitaNoReprogramable, MismoHorario, HorarioNoDisponible,
+                PacienteOcupado, LimiteDeCitas) as error:
+            return self.avisar(error, cita)
+        return self.render_to_response(self.get_context_data(
+            cita=cita, antes=cita.fecha_hora, nueva=nueva,
+            por_paciente=self.por == Cita.ReprogramadaPor.PACIENTE,
+            # Los campos ocultos del formulario (los mismos formatos que en la dirección)
+            fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
+            url_confirmar=reverse(self.ruta_confirmar, args=[cita.pk]),
+            url_lista=reverse(self.ruta_lista), **extra))
+
+    def post(self, request, *args, **kwargs):
+        cita = self.cita_del_usuario()
+        _, respuesta = self.revisar_cita(cita)
+        if respuesta:
+            return respuesta
+        fecha, hora = self.leer(request.POST)
+        try:
+            if fecha is None or hora is None:
+                raise HorarioNoDisponible
+            cita = reprogramar(cita, fecha, hora, self.por)
+        except (CitaNoReprogramable, MismoHorario, HorarioNoDisponible,
+                PacienteOcupado, LimiteDeCitas) as error:
+            return self.avisar(error, cita)
+        messages.success(request, self.mensaje_listo(cita))
+        return redirect(self.ruta_lista)
+
+
+class ReprogramarPacienteMixin(ReprogramarMixin):
+    """Lado del paciente: solo sus citas. Queda "solicitada" y aplican sus límites."""
+
+    por = Cita.ReprogramadaPor.PACIENTE
+    campo_dueno = 'paciente'
+    ruta_lista = 'mis_citas'
+    ruta_calendario = 'reprogramar_cita'
+    ruta_confirmar = 'reprogramar_cita_confirmar'
+
+    def tiene_rol(self, usuario):
+        return es_paciente(usuario)
+
+    def datos_extra(self, cita):
+        """El perfil público del especialista (para el resumen). None si ya no es público."""
+        perfil = perfiles_publicos().filter(usuario=cita.especialista).first()
+        return None if perfil is None else {'perfil': perfil}
+
+
+class ReprogramarCitaView(ReprogramarPacienteMixin, ReprogramarCalendarioMixin):
+    """"Agendar cita" del mismo especialista en modo reprogramar."""
+
+    template_name = 'usuarios/agendar_cita.html'
+
+
+class ReprogramarCitaConfirmarView(ReprogramarPacienteMixin, ReprogramarConfirmarMixin):
+    aviso_paciente_ocupado = AVISO_PACIENTE_OCUPADO
+
+    def mensaje_listo(self, cita):
+        return (f'Cambiaste tu cita al {texto_de_cita(cita)}. Queda solicitada hasta '
+                'que el especialista la confirme.')
+
+
+class ReprogramarEspecialistaMixin(ReprogramarMixin):
+    """Lado del especialista: solo sus citas. Queda "confirmada"; los límites del
+    paciente no aplican, pero el paciente no puede quedar con dos citas a la misma hora."""
+
+    por = Cita.ReprogramadaPor.ESPECIALISTA
+    campo_dueno = 'especialista'
+    ruta_lista = 'citas_especialista'
+    ruta_calendario = 'reprogramar_cita_especialista'
+    ruta_confirmar = 'reprogramar_cita_especialista_confirmar'
+
+    def tiene_rol(self, usuario):
+        return es_especialista(usuario)
+
+
+class ReprogramarCitaEspecialistaView(ReprogramarEspecialistaMixin, ReprogramarCalendarioMixin):
+    template_name = 'usuarios/reprogramar_especialista.html'
+
+
+class ReprogramarCitaEspecialistaConfirmarView(ReprogramarEspecialistaMixin,
+                                               ReprogramarConfirmarMixin):
+    aviso_paciente_ocupado = 'El paciente ya tiene otra cita a esa hora. Elige otro horario.'
+
+    def mensaje_listo(self, cita):
+        return f'Cambiaste la cita de {cita.paciente.get_full_name()} al {texto_de_cita(cita)}.'
 
 
 class CambiarContrasenaView(PasswordChangeView):

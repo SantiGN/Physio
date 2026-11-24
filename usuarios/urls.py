@@ -101,10 +101,22 @@ urlpatterns = [
     # Citas del paciente (RF-08). Solo las suyas; la de otro da 404.
     path('mis-citas/', views.MisCitasView.as_view(), name='mis_citas'),
     path('mis-citas/<int:pk>/cancelar/', views.cancelar_cita, name='cancelar_cita'),
-    # Pestaña "Citas" del especialista (RF-15): solicitudes pendientes y próximas
-    # confirmadas. Solo rol especialista; otro rol: 403.
+    # Reprogramar (CU-10): calendario y luego "Antes"/"Ahora" con Confirmar cambio (POST)
+    path('mis-citas/<int:pk>/reprogramar/', views.ReprogramarCitaView.as_view(),
+         name='reprogramar_cita'),
+    path('mis-citas/<int:pk>/reprogramar/confirmar/',
+         views.ReprogramarCitaConfirmarView.as_view(), name='reprogramar_cita_confirmar'),
+    # Pestaña "Citas" del especialista (RF-15): solicitudes pendientes, próximas
+    # confirmadas y por marcar como completadas. Solo rol especialista; otro rol: 403.
     path('citas/', views.CitasEspecialistaView.as_view(), name='citas_especialista'),
-    # Botones Confirmar, Rechazar y Cancelar de esa pestaña (solo POST)
+    # Reprogramar desde el especialista. Va ANTES de responder_cita: si no,
+    # "citas/5/reprogramar/" la tomaría esa ruta como si "reprogramar" fuera una acción.
+    path('citas/<int:pk>/reprogramar/', views.ReprogramarCitaEspecialistaView.as_view(),
+         name='reprogramar_cita_especialista'),
+    path('citas/<int:pk>/reprogramar/confirmar/',
+         views.ReprogramarCitaEspecialistaConfirmarView.as_view(),
+         name='reprogramar_cita_especialista_confirmar'),
+    # Botones Confirmar, Rechazar, Cancelar y Marcar como completada (solo POST)
     path('citas/<int:pk>/<str:accion>/', views.responder_cita, name='responder_cita'),
 
     # Legales

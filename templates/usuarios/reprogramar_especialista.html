@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+  Reprogramar cita, lado del especialista (CU-10). Calendario de SU propio horario
+  con las mismas reglas que "Agendar cita" (28 días, horas libres, bloques de una
+  hora). La cita que se está cambiando no tapa horas para sí misma.
+  Del paciente se muestra SOLO el nombre (nunca correo ni teléfono).
+{% endcomment %}
+
+{% block titulo %}Reprogramar cita{% endblock %}
+
+{% block contenido %}
+  <h1>Reprogramar cita</h1>
+
+  <div class="aviso">
+    <p>Cita de <strong>{{ cita.paciente.get_full_name }}</strong>.</p>
+    <p>Ahora es el <strong>{{ cita.fecha_hora|date:"l j \d\e F"|lower }}</strong>
+      a las <strong>{{ cita.fecha_hora|time:"G:i" }}</strong>.</p>
+    <p>Elige la nueva hora. La cita quedará confirmada.</p>
+  </div>
+
+  {% include 'includes/calendario.html' with texto_sin_horario='Todavía no publicas tu horario de atención.' %}
+
+  <div class="perfil-regresar">
+    {% include 'includes/regresar.html' with url=url_lista %}
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  {% if calendario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
+{% endblock %}

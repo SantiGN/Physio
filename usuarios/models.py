@@ -1,4 +1,5 @@
 import unicodedata
+from datetime import timedelta
 from urllib.parse import quote
 
 from django.contrib.auth.models import AbstractUser
@@ -11,6 +12,8 @@ from django.utils import timezone
 
 from .almacen import almacen_documentos, borrar_archivo, ruta_documento
 
+# Cada cita dura una hora. agenda.py también la usa (agenda.DURACION_CITA).
+DURACION_CITA = timedelta(hours=1)
 
 def normalizar_texto(texto):
     """Texto para comparar sin acentos, mayúsculas ni espacios de más.
@@ -376,11 +379,16 @@ class Cita(models.Model):
       estado        -> estado                codigoID       -> codigo (sin usar todavía)
       fechaCreacion -> fecha_creacion
     Reglas:
-    - Cada cita dura una hora (DURACION_CITA en usuarios/agenda.py).
+    - Cada cita dura una hora (DURACION_CITA, aquí abajo).
     - Nace "solicitada"; el especialista la confirma o la rechaza.
-    - Solo las solicitadas y confirmadas ocupan el horario. Si se rechaza o se
-      cancela, la hora vuelve a quedar libre en el calendario.
-    Para crear una cita usa usuarios/citas.py (agendar), que revisa todas las reglas.
+    - Solo las solicitadas y confirmadas ocupan el horario. Si se rechaza, se
+      cancela o se completa, la hora vuelve a quedar libre en el calendario.
+    - Reprogramar (CU-10) cambia fecha_hora de ESTA MISMA cita y guarda la hora
+      anterior y quién la cambió. Si la cambia el paciente queda "solicitada";
+      si la cambia el especialista queda "confirmada".
+    - "Completada" la marca el especialista cuando la cita confirmada ya terminó.
+    Para crear o reprogramar una cita usa usuarios/citas.py (agendar, reprogramar),
+    que revisa todas las reglas.
     """
 
     class Estado(models.TextChoices):
@@ -388,7 +396,11 @@ class Cita(models.Model):
         CONFIRMADA = 'confirmada', 'Confirmada'
         RECHAZADA = 'rechazada', 'Rechazada'
         CANCELADA = 'cancelada', 'Cancelada'
-        COMPLETADA = 'completada', 'Completada'  # se usará en otra rama
+        COMPLETADA = 'completada', 'Completada'
+
+    class ReprogramadaPor(models.TextChoices):
+        PACIENTE = 'paciente', 'Paciente'
+        ESPECIALISTA = 'especialista', 'Especialista'
 
     # Estados que "apartan" la hora: no se puede pedir otra cita a esa hora
     ESTADOS_QUE_OCUPAN = (Estado.SOLICITADA, Estado.CONFIRMADA)
@@ -412,6 +424,13 @@ class Cita(models.Model):
     codigo = models.PositiveIntegerField(
         'código de descuento', null=True, blank=True, editable=False, db_column='codigo_id')
     fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
+    # Solo se llenan al reprogramar (vacíos si nunca se cambió la hora).
+    # Si se reprograma dos veces, guarda la hora inmediatamente anterior.
+    fecha_hora_anterior = models.DateTimeField(
+        'fecha y hora anterior', null=True, blank=True, editable=False)
+    reprogramada_por = models.CharField(
+        'reprogramada por', max_length=12, choices=ReprogramadaPor.choices,
+        blank=True, default='', editable=False)
 
     # Columna que CALCULA la propia base de datos (no se escribe a mano):
     #   1    si la cita está solicitada o confirmada (ocupa la hora)
@@ -469,9 +488,18 @@ class Cita(models.Model):
         """Solicitada o confirmada y todavía no empieza."""
         return self.ocupa and self.fecha_hora > ahora
 
+    def puede_reprogramarse(self, ahora):
+        """Igual que cancelar: solicitada o confirmada y todavía no empieza."""
+        return self.puede_cancelarse(ahora)
+
     def puede_responderse(self, ahora):
         """El especialista solo confirma o rechaza una cita solicitada que no ha pasado."""
         return self.estado == self.Estado.SOLICITADA and self.fecha_hora > ahora
+
+    def puede_completarse(self, ahora):
+        """Solo una cita confirmada cuya hora ya terminó (empezó hace una hora o más)."""
+        return (self.estado == self.Estado.CONFIRMADA
+                and self.fecha_hora + DURACION_CITA <= ahora)
 
     def _cambiar_estado(self, nuevo, se_puede, ahora):
         """Cambia el estado solo si se_puede(cita, ahora) sigue siendo cierto.
@@ -497,6 +525,9 @@ class Cita(models.Model):
 
     def cancelar(self, ahora):
         return self._cambiar_estado(self.Estado.CANCELADA, Cita.puede_cancelarse, ahora)
+
+    def completar(self, ahora):
+        return self._cambiar_estado(self.Estado.COMPLETADA, Cita.puede_completarse, ahora)
 
 
 @receiver(post_delete, sender=SolicitudVerificacion)

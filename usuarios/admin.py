@@ -71,8 +71,9 @@ class CitaAdmin(admin.ModelAdmin):
     """Citas (RF-08, RF-15): el administrador solo las CONSULTA.
 
     Nadie las crea ni las edita desde aquí: las crea el paciente desde "Agendar cita"
-    y el estado lo cambian el paciente (cancelar) y el especialista (confirmar,
-    rechazar, cancelar) desde sus pantallas, que revisan todas las reglas.
+    y el estado lo cambian el paciente (cancelar, reprogramar) y el especialista
+    (confirmar, rechazar, cancelar, reprogramar, marcar como completada) desde sus
+    pantallas, que revisan todas las reglas.
     """
 
     list_display = ('fecha_hora', 'especialista', 'paciente', 'estado', 'fecha_creacion')
@@ -81,7 +82,8 @@ class CitaAdmin(admin.ModelAdmin):
                      'especialista__last_name', 'paciente__username',
                      'paciente__first_name', 'paciente__last_name')
     list_select_related = ('especialista', 'paciente')
-    fields = ('paciente', 'especialista', 'fecha_hora', 'estado', 'codigo', 'fecha_creacion')
+    fields = ('paciente', 'especialista', 'fecha_hora', 'estado', 'fecha_hora_anterior',
+              'reprogramada_por', 'codigo', 'fecha_creacion')
     readonly_fields = fields
 
     def has_add_permission(self, request):
