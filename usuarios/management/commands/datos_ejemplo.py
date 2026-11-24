@@ -13,7 +13,7 @@ Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 
 import unicodedata
 from collections import Counter
-from datetime import date
+from datetime import date, time
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
@@ -22,7 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from usuarios.especialidades import ESPECIALIDADES
-from usuarios.models import PerfilEspecialista, Usuario
+from usuarios.models import HorarioAtencion, PerfilEspecialista, Usuario
 
 CONTRASENA_EJEMPLO = 'Physio-Ejemplo-2026'
 PREFIJO = 'ejemplo_'  # así se distinguen de las cuentas reales
@@ -258,6 +258,36 @@ NUEVOS = [
     ('Pablo', 'Treviño Leal', ACUPUNTURA, 'Oaxaca', RECHAZADO, True),
 ]
 
+# ===== Horarios de atención (RF-14), solo para los VERIFICADOS =====
+# Días: 0 = lunes ... 5 = sábado, 6 = domingo (como HorarioAtencion.DiaSemana).
+# Cada plantilla es una lista de (días, hora de inicio, hora de fin).
+LUNES_A_VIERNES = (0, 1, 2, 3, 4)
+PLANTILLAS_HORARIO = [
+    # Solo mañanas
+    [(LUNES_A_VIERNES, 9, 13)],
+    # Solo tardes
+    [(LUNES_A_VIERNES, 15, 20)],
+    # Mañana y tarde el mismo día (dos rangos)
+    [(LUNES_A_VIERNES, 9, 13), (LUNES_A_VIERNES, 16, 19)],
+    # Mañanas, también el sábado
+    [(LUNES_A_VIERNES, 8, 12), ((5,), 9, 14)],
+    # Tardes de martes y jueves, y sábado en la mañana
+    [((1, 3), 14, 19), ((5,), 10, 14)],
+    # Lunes, miércoles y viernes todo el día (con descanso a mediodía)
+    [((0, 2, 4), 10, 14), ((0, 2, 4), 15, 18)],
+]
+
+
+def horario_de(posicion):
+    """Rangos (día, inicio, fin) del especialista verificado número `posicion`.
+
+    Se reparten las plantillas en orden (no al azar): siempre da lo mismo.
+    """
+    plantilla = PLANTILLAS_HORARIO[posicion % len(PLANTILLAS_HORARIO)]
+    return [(dia, time(inicio), time(fin))
+            for dias, inicio, fin in plantilla for dia in dias]
+
+
 # usuario, nombre, apellidos
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
@@ -359,6 +389,7 @@ class Command(BaseCommand):
             for usuario, nombre, apellidos in PACIENTES:
                 self._cuenta(usuario, nombre, apellidos, Usuario.Rol.PACIENTE)
 
+            verificados = 0
             for datos in especialistas:
                 cuenta = self._cuenta(
                     datos['usuario'], datos['nombre'], datos['apellidos'], Usuario.Rol.DOCTOR,
@@ -366,6 +397,17 @@ class Command(BaseCommand):
                 # update_or_create: si el perfil ya existe lo actualiza (no duplica)
                 PerfilEspecialista.objects.update_or_create(
                     usuario=cuenta, defaults=datos['perfil'])
+
+                # Horario: se borra y se vuelve a crear, así correrlo otra vez no duplica.
+                # Solo los verificados tienen horario (RF-14 depende de RF-05).
+                HorarioAtencion.objects.filter(especialista=cuenta).delete()
+                if datos['perfil']['estado_verificacion'] == VERIFICADO:
+                    HorarioAtencion.objects.bulk_create([
+                        HorarioAtencion(especialista=cuenta, dia_semana=dia,
+                                        hora_inicio=inicio, hora_fin=fin)
+                        for dia, inicio, fin in horario_de(verificados)
+                    ])
+                    verificados += 1
 
         self._resumen(especialistas)
 
@@ -395,6 +437,8 @@ class Command(BaseCommand):
             f'Listo: {len(especialistas)} especialistas y {len(PACIENTES)} pacientes de ejemplo.'))
         self.stdout.write(f'Contraseña de todas las cuentas: {CONTRASENA_EJEMPLO}')
         self.stdout.write('Usuarios: ejemplo_<nombre> (por ejemplo ejemplo_laura, ejemplo_ana).')
+        self.stdout.write('Los especialistas verificados tienen horario de atención '
+                          '(mañanas, tardes, algunos con sábado).')
 
         self.stdout.write('\nPor estado:')
         for estado, etiqueta in PerfilEspecialista.Verificacion.choices:

@@ -1,0 +1,22 @@
+{% comment %}
+  Formulario Desde / Hasta dentro de una tarjeta de día de "Mi agenda".
+  Uso: {% include 'includes/form_horario.html' with form=form action=url dia=dia titulo='...' %}
+  - action: a dónde se guarda (agregar_horario o editar_horario). El día va en
+    esa dirección, no en el formulario: no hay campo de día que se pueda cambiar.
+  - Los errores (por ejemplo, rangos encimados) salen aquí, en la misma tarjeta.
+  - Cancelar es un enlace normal: vuelve a Mi agenda sin guardar nada.
+{% endcomment %}
+<form method="post" action="{{ action }}" class="formulario agenda-form" novalidate
+      aria-labelledby="titulo-form-{{ dia.numero }}">
+  {% csrf_token %}
+  <p class="agenda-form-titulo" id="titulo-form-{{ dia.numero }}">{{ titulo }}</p>
+  {% for error in form.non_field_errors %}<p class="error-campo" role="alert">{{ error }}</p>{% endfor %}
+  <div class="agenda-fila">
+    {% include 'includes/campo.html' with campo=form.hora_inicio %}
+    {% include 'includes/campo.html' with campo=form.hora_fin %}
+  </div>
+  <div class="agenda-form-botones">
+    <button type="submit" class="boton boton-principal">Guardar</button>
+    <a class="boton boton-secundario" href="{% url 'mi_agenda' %}#dia-{{ dia.numero }}">Cancelar</a>
+  </div>
+</form>

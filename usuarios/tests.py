@@ -5,8 +5,10 @@ import shutil
 import tempfile
 import time
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, time as hora_del_dia, timedelta
 from unittest import mock
+from urllib.parse import parse_qs, quote, urlparse
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
@@ -17,13 +19,17 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from PIL import Image
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Count
 from django.http import HttpResponse
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import include, path, reverse
 from django.views.defaults import permission_denied
 
-from .models import PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion
+from .models import (
+    HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion,
+)
+from .agenda import DIAS_CALENDARIO, horarios_libres, horas_del_rango
 from .almacen import almacen_documentos
 from .views import error_500
 
@@ -938,18 +944,27 @@ class PerfilPublicoTests(TestCase):
         entrar = reverse('entrar')
         # next lleva la página Próximamente con ?perfil= codificado (%3F = "?", %3D = "=")
         self.assertContains(respuesta, f'href="{entrar}?next=/chat/%3Fperfil%3D{pk}"')
-        self.assertContains(respuesta, f'href="{entrar}?next=/citas/solicitar/%3Fperfil%3D{pk}"')
         self.assertContains(respuesta, '¡Escríbeme!')
-        self.assertContains(respuesta, 'Solicitar cita')
+        # "Agendar cita" lleva a la página del calendario, que se ve sin sesión
+        self.assertContains(respuesta, f'href="/especialistas/{pk}/agendar/">Agendar cita</a>')
 
-    def test_botones_con_sesion_llevan_a_proximamente(self):
+    def test_botones_con_sesion(self):
         paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
         self.client.force_login(paciente)
         respuesta = self.client.get(self.url)
         self.assertContains(respuesta, f'href="/chat/?perfil={self.perfil.pk}"')
-        self.assertContains(respuesta, f'href="/citas/solicitar/?perfil={self.perfil.pk}"')
+        self.assertContains(
+            respuesta, f'href="/especialistas/{self.perfil.pk}/agendar/">Agendar cita</a>')
         self.assertContains(self.client.get(reverse('chat')), 'Próximamente')
-        self.assertContains(self.client.get(reverse('solicitar_cita')), 'Próximamente')
+
+    def test_ya_no_tiene_calendario_ni_dice_solicitar_cita(self):
+        HorarioAtencion.objects.create(especialista=self.doctor, dia_semana=0,
+                                       hora_inicio=hora_del_dia(9), hora_fin=hora_del_dia(13))
+        respuesta = self.client.get(self.url)
+        for texto in ('id="calendario"', 'Horarios disponibles', 'class="boton-hora"',
+                      'js/calendario.js', '/citas/solicitar/', 'Solicitar cita',
+                      'todavía no publica su horario'):
+            self.assertNotContains(respuesta, texto)
 
     def test_sin_datos_opcionales_no_muestra_edad_ni_precio(self):
         PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(
@@ -967,7 +982,8 @@ class PerfilPublicoTests(TestCase):
 
 
 class ProximamenteRegresarAlPerfilTests(TestCase):
-    """"Regresar" en Chat y Solicitar cita vuelve al perfil de ?perfil=<número>."""
+    """"Regresar" en Chat vuelve al perfil de ?perfil=<número>.
+    (Agendar cita tiene sus propias pruebas: AgendarCitaTests y SolicitarCitaTests.)"""
 
     def setUp(self):
         self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
@@ -989,8 +1005,7 @@ class ProximamenteRegresarAlPerfilTests(TestCase):
                          respuesta.content.decode()).group(1)
 
     def test_regresar_apunta_al_perfil(self):
-        for ruta in ('chat', 'solicitar_cita'):
-            self.assertEqual(self.regresar(ruta, self.perfil.pk), self.url_perfil)
+        self.assertEqual(self.regresar('chat', self.perfil.pk), self.url_perfil)
 
     def test_numero_inexistente_regresa_al_inicio(self):
         self.assertEqual(self.regresar('chat', self.perfil.pk + 999), reverse('inicio'))
@@ -1004,7 +1019,7 @@ class ProximamenteRegresarAlPerfilTests(TestCase):
         for valor in ('hola', 'https://malo.example.com', '//malo.example.com',
                       '-1', '1.5', '²', '9' * 30, ''):
             with self.subTest(valor=valor):
-                self.assertEqual(self.regresar('solicitar_cita', valor), reverse('inicio'))
+                self.assertEqual(self.regresar('chat', valor), reverse('inicio'))
 
     def test_sin_parametro_regresa_al_inicio(self):
         self.client.force_login(self.paciente)
@@ -1954,7 +1969,7 @@ class PaginaSesionExpiradaTests(TestCase):
 
 
 class EscribirRequiereSesionTests(TestCase):
-    """Chat y Solicitar cita sin sesión llevan a Entrar con next."""
+    """Chat y Agendar cita (ruta solicitar_cita) sin sesión llevan a Entrar con next."""
 
     def test_chat_y_cita_sin_sesion_llevan_a_entrar_con_next(self):
         perfil = crear_especialista('luis', 'Luis', 'Pérez')
@@ -2730,7 +2745,7 @@ class MenuPorRolTests(TestCase):
 
 
 class ProximamenteDelEspecialistaTests(TestCase):
-    """Mi agenda, Mis promociones y Chat: Próximamente, y Regresar va a Mi perfil."""
+    """Mis promociones y Chat: Próximamente, y Regresar va a Mi perfil."""
 
     def setUp(self):
         self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
@@ -2741,8 +2756,7 @@ class ProximamenteDelEspecialistaTests(TestCase):
                          respuesta.content.decode()).group(1)
 
     def test_paginas_proximamente(self):
-        for ruta, titulo in (('mi_agenda', 'Mi agenda'), ('mis_promociones', 'Mis promociones'),
-                             ('chat', 'Chat')):
+        for ruta, titulo in (('mis_promociones', 'Mis promociones'), ('chat', 'Chat')):
             with self.subTest(ruta=ruta):
                 respuesta = self.client.get(reverse(ruta))
                 self.assertEqual(respuesta.status_code, 200)
@@ -2752,7 +2766,7 @@ class ProximamenteDelEspecialistaTests(TestCase):
 
     def test_regresar_no_acepta_direcciones_del_usuario(self):
         for valor in ('https://malo.example.com', '//malo.example.com', str(self.perfil.pk)):
-            for ruta in ('mi_agenda', 'chat'):
+            for ruta in ('mis_promociones', 'chat'):
                 with self.subTest(ruta=ruta, valor=valor):
                     respuesta = self.client.get(
                         reverse(ruta), {'perfil': valor, 'next': valor, 'desde': valor})
@@ -3533,3 +3547,799 @@ class NoBorrarSolicitudesDesdeElPanelTests(PanelSolicitudesBase):
         self.assertFalse(Usuario.objects.filter(pk=self.perfil.usuario.pk).exists())
         self.assertFalse(SolicitudVerificacion.objects.exists())
         self.assertEqual(self.archivos_guardados(), [])
+
+
+# ===== Horario de atención y calendario (RF-14, CU-16) =====
+
+MEXICO = ZoneInfo('America/Mexico_City')
+# "Ahora" fijo para las pruebas: lunes 23 de noviembre de 2026, 10:30 en México
+AHORA = datetime(2026, 11, 23, 10, 30, tzinfo=MEXICO)
+LUNES, MARTES, MIERCOLES, JUEVES, SABADO = 0, 1, 2, 3, 5
+
+
+def h(texto):
+    """'09:00' -> time(9, 0), para escribir las pruebas más cortas."""
+    return hora_del_dia.fromisoformat(texto)
+
+
+def agregar_horario(perfil, dia, inicio, fin):
+    return HorarioAtencion.objects.create(
+        especialista=perfil.usuario, dia_semana=dia, hora_inicio=h(inicio), hora_fin=h(fin))
+
+
+class HorarioAtencionModeloTests(TestCase):
+    """Validaciones de los rangos: fin después del inicio y sin encimarse."""
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+
+    def rango(self, perfil, dia, inicio, fin):
+        return HorarioAtencion(especialista=perfil.usuario, dia_semana=dia,
+                               hora_inicio=h(inicio), hora_fin=h(fin))
+
+    def test_fin_igual_o_antes_del_inicio_no_es_valido(self):
+        for inicio, fin in (('13:00', '09:00'), ('09:00', '09:00')):
+            with self.subTest(inicio=inicio, fin=fin):
+                with self.assertRaises(ValidationError) as error:
+                    self.rango(self.luis, LUNES, inicio, fin).full_clean()
+                self.assertIn('hora_fin', error.exception.message_dict)
+
+    def test_menos_de_una_hora_no_es_valido(self):
+        with self.assertRaises(ValidationError):
+            self.rango(self.luis, LUNES, '09:00', '09:30').full_clean()
+        self.rango(self.luis, LUNES, '09:00', '10:00').full_clean()  # una hora exacta sí
+
+    def test_rangos_encimados_el_mismo_dia_no_son_validos(self):
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        for inicio, fin in (('12:00', '15:00'), ('08:00', '10:00'), ('10:00', '11:00'),
+                            ('08:00', '14:00'), ('09:00', '13:00')):
+            with self.subTest(inicio=inicio, fin=fin):
+                with self.assertRaises(ValidationError) as error:
+                    self.rango(self.luis, LUNES, inicio, fin).full_clean()
+                self.assertIn('se encima', str(error.exception))
+
+    def test_varios_rangos_el_mismo_dia_si_no_se_enciman(self):
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.rango(self.luis, LUNES, '16:00', '19:00').full_clean()
+        self.rango(self.luis, LUNES, '13:00', '15:00').full_clean()  # empieza justo al terminar
+
+    def test_otro_dia_u_otro_especialista_no_se_enciman(self):
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.rango(self.luis, MARTES, '09:00', '13:00').full_clean()
+        self.rango(self.marta, LUNES, '09:00', '13:00').full_clean()
+
+    def test_editar_un_rango_no_choca_consigo_mismo(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        rango.hora_fin = h('14:00')
+        rango.full_clean()
+
+    def test_solo_un_especialista_puede_tener_horario(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        with self.assertRaises(ValidationError):
+            HorarioAtencion(especialista=paciente, dia_semana=LUNES,
+                            hora_inicio=h('09:00'), hora_fin=h('13:00')).full_clean()
+
+    def test_la_base_de_datos_tambien_rechaza_fin_antes_del_inicio(self):
+        from django.db import IntegrityError
+        with self.assertRaises(IntegrityError):
+            agregar_horario(self.luis, LUNES, '13:00', '09:00')
+
+
+def tarjeta_de_dia(html, dia):
+    """Solo el HTML de la tarjeta de un día de Mi agenda (0 = lunes)."""
+    pedazos = html.split('<li class="agenda-dia" id="dia-')
+    for pedazo in pedazos[1:]:
+        if pedazo.startswith(f'{dia}"'):
+            return pedazo.split('Solicitudes de cita')[0]
+    raise AssertionError(f'No se encontró la tarjeta del día {dia}')
+
+
+class MiAgendaTests(TestCase):
+    """Mi agenda: una tarjeta por día para ver, agregar y eliminar rangos."""
+
+    url = reverse('mi_agenda')
+    DIA_LIBRE = 'Este día no recibes citas. ¡Aprovéchalo para descansar! 😉'
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        self.client.force_login(self.luis.usuario)
+
+    def agregar(self, dia, inicio, fin, **extra):
+        return self.client.post(reverse('agregar_horario', args=[dia]),
+                                {'hora_inicio': inicio, 'hora_fin': fin, **extra})
+
+    def ver(self, **parametros):
+        return self.client.get(self.url, parametros).content.decode()
+
+    def test_ya_no_es_proximamente_y_tiene_espacio_para_solicitudes(self):
+        respuesta = self.client.get(self.url)
+        self.assertTemplateUsed(respuesta, 'usuarios/mi_agenda.html')
+        self.assertContains(respuesta, '<h1>Mi agenda</h1>')
+        self.assertContains(respuesta, 'Solicitudes de cita')
+        self.assertContains(respuesta, 'Próximamente')
+        # Enlace a su página pública de Agendar cita
+        self.assertContains(
+            respuesta, f'href="{reverse("agendar_cita", args=[self.luis.pk])}">Agendar cita</a>')
+
+    def test_muestra_los_dias_de_lunes_a_domingo(self):
+        dias = re.findall(r'<h3>([^<]+)</h3>', self.ver())
+        self.assertEqual(dias, ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes',
+                                'Sábado', 'Domingo'])
+
+    def test_ya_no_hay_formulario_general_con_selector_de_dia(self):
+        html = self.ver()
+        self.assertNotIn('name="dia_semana"', html)
+        self.assertNotIn('Agregar un rango', html)
+        self.assertNotIn('name="hora_inicio"', html)  # ningún formulario abierto
+
+    def test_dia_libre(self):
+        tarjeta = tarjeta_de_dia(self.ver(), MARTES)
+        self.assertIn('<strong>Día libre</strong>', tarjeta)
+        self.assertIn(self.DIA_LIBRE, tarjeta)
+        self.assertIn(f'href="{self.url}?agregar={MARTES}#dia-{MARTES}"', tarjeta)
+        self.assertIn('Agregar horario', tarjeta)
+        self.assertNotIn('No atiendes este día', tarjeta)
+
+    def test_dia_con_rangos_tiene_editar_eliminar_y_agregar_otro(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        tarjeta = tarjeta_de_dia(self.ver(), LUNES)
+        self.assertIn('9:00 a 13:00', tarjeta)
+        self.assertIn(f'href="{self.url}?editar={rango.pk}#dia-{LUNES}"', tarjeta)
+        self.assertIn(f'action="{reverse("eliminar_horario", args=[rango.pk])}"', tarjeta)
+        self.assertIn('+ Agregar otro rango', tarjeta)
+        self.assertIn(f'href="{self.url}?agregar={LUNES}#dia-{LUNES}"', tarjeta)
+        self.assertNotIn('Día libre', tarjeta)
+
+    def test_agregar_abre_el_formulario_en_esa_tarjeta(self):
+        html = self.ver(agregar=JUEVES)
+        tarjeta = tarjeta_de_dia(html, JUEVES)
+        self.assertIn(f'action="{reverse("agregar_horario", args=[JUEVES])}"', tarjeta)
+        self.assertIn('name="hora_inicio"', tarjeta)
+        self.assertIn('name="hora_fin"', tarjeta)
+        self.assertIn('>Guardar</button>', tarjeta)
+        self.assertIn(f'href="{self.url}#dia-{JUEVES}">Cancelar</a>', tarjeta)
+        self.assertNotIn('name="dia_semana"', tarjeta)
+        self.assertEqual(html.count('name="hora_inicio"'), 1)  # solo en esa tarjeta
+
+    def test_parametros_invalidos_se_ignoran(self):
+        for valor in ('7', '9', '-1', 'hola', '²', '0' * 20, ''):
+            with self.subTest(valor=valor):
+                self.assertNotIn('name="hora_inicio"', self.ver(agregar=valor))
+                self.assertNotIn('name="hora_inicio"', self.ver(editar=valor))
+
+    def test_agregar_rango(self):
+        respuesta = self.agregar(LUNES, '09:00', '13:00')
+        self.assertRedirects(respuesta, f'{self.url}#dia-{LUNES}', fetch_redirect_response=False)
+        rango = HorarioAtencion.objects.get()
+        self.assertEqual((rango.especialista, rango.dia_semana, rango.hora_inicio, rango.hora_fin),
+                         (self.luis.usuario, LUNES, h('09:00'), h('13:00')))
+        self.assertIn('9:00 a 13:00', tarjeta_de_dia(self.ver(), LUNES))
+
+    def test_agregar_usa_el_dia_de_la_tarjeta_aunque_manden_otro(self):
+        self.agregar(SABADO, '09:00', '13:00', dia_semana=LUNES)
+        self.assertEqual(HorarioAtencion.objects.get().dia_semana, SABADO)
+
+    def test_agregar_a_un_dia_que_no_existe_da_404(self):
+        for dia in (7, 9, 99):
+            with self.subTest(dia=dia):
+                self.assertEqual(self.agregar(dia, '09:00', '13:00').status_code, 404)
+        self.assertFalse(HorarioAtencion.objects.exists())
+
+    def test_dos_rangos_el_mismo_dia(self):
+        self.agregar(LUNES, '09:00', '13:00')
+        self.agregar(LUNES, '16:00', '19:00')
+        self.assertEqual(HorarioAtencion.objects.count(), 2)
+
+    def test_rango_encimado_muestra_error_en_esa_tarjeta(self):
+        self.agregar(LUNES, '09:00', '13:00')
+        respuesta = self.agregar(LUNES, '12:00', '15:00')
+        self.assertEqual(respuesta.status_code, 400)
+        tarjeta = tarjeta_de_dia(respuesta.content.decode(), LUNES)
+        # Horas sin cero al inicio, también en el error
+        self.assertIn('Ese rango se encima con otro que ya tienes el lunes: 9:00 a 13:00.', tarjeta)
+        self.assertIn(f'action="{reverse("agregar_horario", args=[LUNES])}"', tarjeta)
+        self.assertNotIn('se encima', tarjeta_de_dia(respuesta.content.decode(), MARTES))
+        self.assertEqual(HorarioAtencion.objects.count(), 1)
+
+    def test_fin_antes_del_inicio_muestra_error(self):
+        respuesta = self.agregar(LUNES, '13:00', '09:00')
+        self.assertContains(respuesta, 'La hora de fin debe ser después', status_code=400)
+        self.assertFalse(HorarioAtencion.objects.exists())
+
+    def test_horas_fuera_de_la_lista_se_rechazan(self):
+        for inicio, fin in (('09:30', '13:00'), ('09:00', '25:00'), ('<b>', '13:00')):
+            with self.subTest(inicio=inicio, fin=fin):
+                self.assertEqual(self.agregar(LUNES, inicio, fin).status_code, 400)
+        self.assertFalse(HorarioAtencion.objects.exists())
+
+    def test_horas_sin_cero_al_inicio_en_toda_la_pagina(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        for parametros in ({}, {'editar': rango.pk}, {'agregar': MARTES}):
+            with self.subTest(parametros=parametros):
+                html = self.ver(**parametros)
+                # Texto visible: >09:00 o " 09:00" no aparecen (value="09:00" sí, es interno)
+                self.assertNotRegex(html, r'[>\s]0\d:\d\d')
+        respuesta = self.agregar(LUNES, '10:00', '11:00')
+        self.assertNotRegex(respuesta.content.decode(), r'[>\s]0\d:\d\d')
+        self.agregar(MARTES, '09:00', '13:00')
+        self.assertContains(self.client.get(self.url),
+                            'Agregaste el horario: Martes de 9:00 a 13:00.')
+
+    def test_eliminar_rango(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        respuesta = self.client.post(reverse('eliminar_horario', args=[rango.pk]))
+        self.assertRedirects(respuesta, f'{self.url}#dia-{LUNES}', fetch_redirect_response=False)
+        self.assertFalse(HorarioAtencion.objects.exists())
+
+    def test_eliminar_solo_por_post(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        respuesta = self.client.get(reverse('eliminar_horario', args=[rango.pk]))
+        self.assertEqual(respuesta.status_code, 405)
+        self.assertTrue(HorarioAtencion.objects.exists())
+
+    def test_guardar_exige_token_csrf(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.luis.usuario)
+        datos = {'hora_inicio': '10:00', 'hora_fin': '12:00'}
+        for url in (reverse('eliminar_horario', args=[rango.pk]),
+                    reverse('editar_horario', args=[rango.pk]),
+                    reverse('agregar_horario', args=[MARTES])):
+            with self.subTest(url=url):
+                self.assertEqual(cliente.post(url, datos).status_code, 403)
+        rango.refresh_from_db()
+        self.assertEqual((rango.hora_inicio, rango.hora_fin), (h('09:00'), h('13:00')))
+        self.assertEqual(HorarioAtencion.objects.count(), 1)
+
+    def test_formularios_usan_post_con_csrf(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        for parametros in ({}, {'editar': rango.pk}, {'agregar': MARTES}):
+            with self.subTest(parametros=parametros):
+                html = self.ver(**parametros)
+                self.assertEqual(html.count('name="csrfmiddlewaretoken"'),
+                                 html.count('<form method="post"'))
+                self.assertNotIn('name="especialista"', html)
+                self.assertNotIn('name="dia_semana"', html)
+
+    def test_rutas_de_guardar_con_get_abren_el_formulario(self):
+        rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.assertRedirects(self.client.get(reverse('agregar_horario', args=[MARTES])),
+                             f'{self.url}?agregar={MARTES}#dia-{MARTES}',
+                             fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(reverse('editar_horario', args=[rango.pk])),
+                             f'{self.url}?editar={rango.pk}', fetch_redirect_response=False)
+
+
+class EditarHorarioTests(TestCase):
+    """Editar un rango: solo Desde y Hasta, mismas reglas, solo el dueño."""
+
+    url = reverse('mi_agenda')
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        self.manana = agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.tarde = agregar_horario(self.luis, LUNES, '16:00', '19:00')
+        self.client.force_login(self.luis.usuario)
+
+    def editar(self, rango, inicio, fin, **extra):
+        return self.client.post(reverse('editar_horario', args=[rango.pk]),
+                                {'hora_inicio': inicio, 'hora_fin': fin, **extra})
+
+    def test_editar_abre_el_formulario_en_lugar_del_rango(self):
+        html = self.client.get(self.url, {'editar': self.manana.pk}).content.decode()
+        tarjeta = tarjeta_de_dia(html, LUNES)
+        self.assertIn(f'action="{reverse("editar_horario", args=[self.manana.pk])}"', tarjeta)
+        # Las listas ya marcan las horas actuales del rango
+        self.assertIn('<option value="09:00" selected>9:00</option>', tarjeta)
+        self.assertIn('<option value="13:00" selected>13:00</option>', tarjeta)
+        self.assertIn('>Guardar</button>', tarjeta)
+        self.assertIn('Cancelar</a>', tarjeta)
+        self.assertIn('16:00 a 19:00', tarjeta)       # el otro rango sigue a la vista
+        self.assertNotIn('9:00 a 13:00', tarjeta)     # este se cambió por el formulario
+        self.assertNotIn('+ Agregar otro rango', tarjeta)
+        self.assertEqual(html.count('name="hora_inicio"'), 1)
+
+    def test_editar_un_rango_propio(self):
+        respuesta = self.editar(self.manana, '08:00', '12:00')
+        self.assertRedirects(respuesta, f'{self.url}#dia-{LUNES}', fetch_redirect_response=False)
+        self.manana.refresh_from_db()
+        self.assertEqual((self.manana.dia_semana, self.manana.hora_inicio, self.manana.hora_fin),
+                         (LUNES, h('08:00'), h('12:00')))
+        self.assertEqual(HorarioAtencion.objects.count(), 2)  # editó, no creó otro
+
+    def test_editar_sin_encimarse_consigo_mismo(self):
+        """9-13 -> 10-14 se cruza con el 9-13 de antes, pero ES el mismo rango: se permite."""
+        self.assertEqual(self.editar(self.manana, '10:00', '14:00').status_code, 302)
+        self.manana.refresh_from_db()
+        self.assertEqual((self.manana.hora_inicio, self.manana.hora_fin), (h('10:00'), h('14:00')))
+
+    def test_editar_encimandose_con_otro_rango_da_error_en_la_tarjeta(self):
+        respuesta = self.editar(self.manana, '10:00', '17:00')
+        self.assertEqual(respuesta.status_code, 400)
+        tarjeta = tarjeta_de_dia(respuesta.content.decode(), LUNES)
+        self.assertIn('Ese rango se encima con otro que ya tienes el lunes: 16:00 a 19:00.', tarjeta)
+        self.assertIn(f'action="{reverse("editar_horario", args=[self.manana.pk])}"', tarjeta)
+        self.manana.refresh_from_db()
+        self.assertEqual((self.manana.hora_inicio, self.manana.hora_fin), (h('09:00'), h('13:00')))
+
+    def test_editar_con_fin_antes_del_inicio_da_error(self):
+        respuesta = self.editar(self.manana, '13:00', '09:00')
+        self.assertContains(respuesta, 'La hora de fin debe ser después', status_code=400)
+
+    def test_el_dia_y_el_dueno_no_cambian_aunque_los_manden(self):
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.editar(self.manana, '08:00', '12:00', dia_semana=SABADO,
+                    especialista=marta.usuario.pk, especialista_id=marta.usuario.pk)
+        self.manana.refresh_from_db()
+        self.assertEqual(self.manana.dia_semana, LUNES)
+        self.assertEqual(self.manana.especialista, self.luis.usuario)
+
+    def test_editar_el_rango_de_otro_especialista_da_404(self):
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        rango_marta = agregar_horario(marta, MARTES, '15:00', '20:00')
+        respuesta = self.editar(rango_marta, '08:00', '12:00')
+        self.assertEqual(respuesta.status_code, 404)
+        rango_marta.refresh_from_db()
+        self.assertEqual((rango_marta.hora_inicio, rango_marta.hora_fin), (h('15:00'), h('20:00')))
+        # Tampoco puede abrir el formulario de ese rango con ?editar=
+        html = self.client.get(self.url, {'editar': rango_marta.pk}).content.decode()
+        self.assertNotIn('name="hora_inicio"', html)
+        self.assertNotIn('15:00', html)
+
+    def test_editar_inexistente_da_404(self):
+        respuesta = self.client.post(reverse('editar_horario', args=[self.tarde.pk + 99]),
+                                     {'hora_inicio': '08:00', 'hora_fin': '12:00'})
+        self.assertEqual(respuesta.status_code, 404)
+
+    def test_no_verificado_no_puede_editar(self):
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        respuesta = self.editar(self.manana, '08:00', '12:00')
+        self.assertRedirects(respuesta, self.url)
+        self.manana.refresh_from_db()
+        self.assertEqual(self.manana.hora_inicio, h('09:00'))
+
+    def test_otros_roles_reciben_403_y_sin_sesion_va_a_entrar(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        self.assertEqual(self.editar(self.manana, '08:00', '12:00').status_code, 403)
+        self.client.logout()
+        respuesta = self.editar(self.manana, '08:00', '12:00')
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertTrue(respuesta.url.startswith(reverse('entrar')))
+        self.manana.refresh_from_db()
+        self.assertEqual(self.manana.hora_inicio, h('09:00'))
+
+
+class AgendaNoVerificadoTests(TestCase):
+    """RF-14 depende de RF-05: sin verificación no se define horario."""
+
+    url = reverse('mi_agenda')
+    AVISO = 'Podrás definir tu horario de atención cuando se verifique tu cuenta.'
+
+    def test_pendiente_y_rechazado_ven_aviso_sin_formulario(self):
+        for estado in (PerfilEspecialista.Verificacion.PENDIENTE,
+                       PerfilEspecialista.Verificacion.RECHAZADO):
+            with self.subTest(estado=estado):
+                Usuario.objects.all().delete()
+                perfil = crear_especialista('luis', 'Luis', 'Pérez', verificacion=estado)
+                self.client.force_login(perfil.usuario)
+                # Ni con ?agregar= se abre un formulario
+                respuesta = self.client.get(self.url, {'agregar': LUNES})
+                self.assertContains(respuesta, self.AVISO)
+                for texto in ('name="hora_inicio"', 'Agregar horario', 'Día libre',
+                              'class="agenda-dia"'):
+                    self.assertNotContains(respuesta, texto)
+                self.assertContains(respuesta, 'Solicitudes de cita')
+
+    def test_no_puede_agregar_aunque_mande_el_formulario(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez',
+                                    verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(perfil.usuario)
+        respuesta = self.client.post(reverse('agregar_horario', args=[LUNES]),
+                                     {'hora_inicio': '09:00', 'hora_fin': '13:00'})
+        self.assertRedirects(respuesta, self.url)
+        self.assertFalse(HorarioAtencion.objects.exists())
+
+    def test_no_puede_eliminar(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        rango = agregar_horario(perfil, LUNES, '09:00', '13:00')
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(perfil.usuario)
+        self.client.post(reverse('eliminar_horario', args=[rango.pk]))
+        self.assertTrue(HorarioAtencion.objects.exists())
+
+    def test_su_calendario_no_es_publico(self):
+        perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        agregar_horario(perfil, LUNES, '09:00', '13:00')
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        for ruta in ('perfil_especialista', 'agendar_cita'):
+            with self.subTest(ruta=ruta):
+                url = reverse(ruta, args=[perfil.pk])
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+
+class AgendaDeOtroTests(TestCase):
+    """Nadie ve ni cambia el horario de otro especialista."""
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.rango_marta = agregar_horario(self.marta, MARTES, '15:00', '20:00')
+        self.client.force_login(self.luis.usuario)
+
+    def test_no_ve_el_horario_de_otro(self):
+        respuesta = self.client.get(reverse('mi_agenda'))
+        self.assertNotContains(respuesta, '15:00 a 20:00')
+        self.assertNotContains(respuesta, reverse('eliminar_horario', args=[self.rango_marta.pk]))
+
+    def test_eliminar_el_de_otro_da_404(self):
+        respuesta = self.client.post(reverse('eliminar_horario', args=[self.rango_marta.pk]))
+        self.assertEqual(respuesta.status_code, 404)
+        self.assertTrue(HorarioAtencion.objects.filter(pk=self.rango_marta.pk).exists())
+
+    def test_eliminar_inexistente_da_404(self):
+        respuesta = self.client.post(reverse('eliminar_horario', args=[self.rango_marta.pk + 99]))
+        self.assertEqual(respuesta.status_code, 404)
+
+    def test_agregar_siempre_es_para_el_usuario_de_la_sesion(self):
+        self.client.post(reverse('agregar_horario', args=[LUNES]), {
+            'hora_inicio': '09:00', 'hora_fin': '13:00',
+            'especialista': self.marta.usuario.pk, 'especialista_id': self.marta.usuario.pk})
+        nuevo = HorarioAtencion.objects.exclude(pk=self.rango_marta.pk).get()
+        self.assertEqual(nuevo.especialista, self.luis.usuario)
+        self.assertEqual(HorarioAtencion.objects.filter(especialista=self.marta.usuario).count(), 1)
+
+    def test_otros_roles_no_pueden_eliminar_editar_ni_agregar(self):
+        datos = {'hora_inicio': '08:00', 'hora_fin': '12:00'}
+        for rol in (Usuario.Rol.PACIENTE, Usuario.Rol.ADMIN):
+            otro = Usuario.objects.create_user(f'u_{rol}', f'{rol}@example.com',
+                                               CONTRASENA, rol=rol)
+            self.client.force_login(otro)
+            for url in (reverse('eliminar_horario', args=[self.rango_marta.pk]),
+                        reverse('editar_horario', args=[self.rango_marta.pk]),
+                        reverse('agregar_horario', args=[LUNES])):
+                with self.subTest(rol=rol, url=url):
+                    self.assertEqual(self.client.post(url, datos).status_code, 403)
+        self.rango_marta.refresh_from_db()
+        self.assertEqual(self.rango_marta.hora_inicio, h('15:00'))
+        self.assertEqual(HorarioAtencion.objects.count(), 1)
+
+    def test_sin_sesion_eliminar_pide_entrar(self):
+        self.client.logout()
+        respuesta = self.client.post(reverse('eliminar_horario', args=[self.rango_marta.pk]))
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={reverse('mi_agenda')}",
+                             fetch_redirect_response=False)
+        self.assertTrue(HorarioAtencion.objects.filter(pk=self.rango_marta.pk).exists())
+
+
+class HorasDelRangoTests(TestCase):
+    """Cada rango se parte en citas de una hora."""
+
+    def test_bloques_de_una_hora(self):
+        self.assertEqual(horas_del_rango(h('09:00'), h('13:00')),
+                         [h('09:00'), h('10:00'), h('11:00'), h('12:00')])
+
+    def test_el_pedazo_final_de_menos_de_una_hora_no_cuenta(self):
+        self.assertEqual(horas_del_rango(h('09:30'), h('12:00')), [h('09:30'), h('10:30')])
+
+    def test_hasta_la_medianoche(self):
+        self.assertEqual(horas_del_rango(h('22:00'), h('23:59')), [h('22:00')])
+
+
+@mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)
+class CalendarioTests(TestCase):
+    """Horas libres de los próximos 28 días, en México (lunes 23 de nov. 2026, 10:30)."""
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        agregar_horario(self.luis, LUNES, '16:00', '18:00')
+        agregar_horario(self.luis, MIERCOLES, '15:00', '17:00')
+        self.url = reverse('agendar_cita', args=[self.luis.pk])
+
+    def calendario(self):
+        return dict(horarios_libres(self.luis.usuario))
+
+    def test_settings_en_hora_de_mexico(self, _ahora):
+        self.assertEqual(settings.TIME_ZONE, 'America/Mexico_City')
+        self.assertTrue(settings.USE_TZ)
+
+    def test_solo_28_dias_empezando_hoy(self, _ahora):
+        fechas = list(self.calendario())
+        hoy = AHORA.date()
+        self.assertEqual(fechas[0], hoy)
+        self.assertLessEqual(fechas[-1], hoy + timedelta(days=DIAS_CALENDARIO - 1))
+        # 4 lunes (23, 30 nov; 7, 14 dic) y 4 miércoles (25 nov; 2, 9, 16 dic).
+        # El lunes 21 de diciembre ya es el día 29: no aparece.
+        self.assertEqual(len(fechas), 8)
+        self.assertNotIn(date(2026, 12, 21), fechas)
+        self.assertIn(date(2026, 12, 16), fechas)
+        self.assertTrue(all(f.weekday() in (LUNES, MIERCOLES) for f in fechas))
+
+    def test_hoy_solo_horas_que_no_han_pasado(self, _ahora):
+        # Son las 10:30: 9:00 y 10:00 ya empezaron
+        self.assertEqual(self.calendario()[AHORA.date()],
+                         [h('11:00'), h('12:00'), h('16:00'), h('17:00')])
+
+    def test_otros_dias_todas_las_horas_en_bloques_de_una_hora(self, _ahora):
+        calendario = self.calendario()
+        self.assertEqual(calendario[date(2026, 11, 30)],
+                         [h('09:00'), h('10:00'), h('11:00'), h('12:00'), h('16:00'), h('17:00')])
+        self.assertEqual(calendario[date(2026, 11, 25)], [h('15:00'), h('16:00')])
+
+    def test_dia_sin_horas_libres_no_aparece(self, _ahora):
+        with mock.patch('usuarios.agenda.ahora_local',
+                        return_value=datetime(2026, 11, 23, 17, 30, tzinfo=MEXICO)):
+            self.assertNotIn(AHORA.date(), self.calendario())
+
+    def test_la_funcion_descuenta_horas_ocupadas(self, _ahora):
+        """Preparada para la siguiente rama: lo que regrese horas_ocupadas() no aparece."""
+        ocupada = {(date(2026, 11, 30), h('10:00'))}
+        with mock.patch('usuarios.agenda.horas_ocupadas', return_value=ocupada):
+            self.assertNotIn(h('10:00'), self.calendario()[date(2026, 11, 30)])
+
+    def test_la_pagina_muestra_las_horas_como_botones(self, _ahora):
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Horarios disponibles')
+        self.assertContains(respuesta, 'id="calendario"')
+        self.assertContains(respuesta, 'js/calendario.js')
+        html = respuesta.content.decode()
+        horas = re.findall(r'class="boton-hora"[^>]*>([^<]+)</a>', html)
+        self.assertEqual(len(horas), 4 + 6 * 3 + 2 * 4)  # hoy + otros 3 lunes + 4 miércoles
+        self.assertEqual(horas[:4], ['11:00', '12:00', '16:00', '17:00'])
+        self.assertNotIn('9:00', horas[:4])
+
+    def test_con_sesion_la_hora_lleva_a_solicitar_cita(self, _ahora):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        respuesta = self.client.get(self.url)
+        self.assertContains(
+            respuesta,
+            f'href="/citas/solicitar/?perfil={self.luis.pk}&amp;fecha=2026-11-30&amp;hora=09:00"')
+
+    def test_sin_sesion_la_hora_pasa_por_entrar_y_regresa_al_horario(self, _ahora):
+        respuesta = self.client.get(self.url)
+        siguiente = f'/citas/solicitar/?perfil={self.luis.pk}&fecha=2026-11-30&hora=09:00'
+        self.assertContains(respuesta, f'href="{reverse("entrar")}?next={quote(siguiente, safe="/")}"')
+
+    def test_no_muestra_datos_personales(self, _ahora):
+        html = self.client.get(self.url).content.decode()
+        self.assertNotIn('luis@correo-privado.example', html)
+        self.assertNotIn('>luis<', html)
+
+    def test_sin_horario(self, _ahora):
+        HorarioAtencion.objects.all().delete()
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Este especialista todavía no publica su horario.')
+        self.assertNotContains(respuesta, 'class="boton-hora"')
+        self.assertNotContains(respuesta, 'js/calendario.js')
+
+
+@mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)
+class AgendarCitaTests(TestCase):
+    """Página "Agendar cita": pública, solo verificados, y Regresar va al perfil."""
+
+    def setUp(self):
+        self.luis = crear_especialista(
+            'luis', 'Luis', 'Pérez', especialidad='Fisioterapia deportiva',
+            precio_min=600, precio_max=900, municipio='Zapopan')
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.url = reverse('agendar_cita', args=[self.luis.pk])
+        self.url_perfil = reverse('perfil_especialista', args=[self.luis.pk])
+
+    def regresar(self, respuesta):
+        return re.search(r'class="boton-regresar" href="([^"]*)"',
+                         respuesta.content.decode()).group(1)
+
+    def test_ruta(self, _ahora):
+        self.assertEqual(self.url, f'/especialistas/{self.luis.pk}/agendar/')
+
+    def test_es_publica_sin_sesion(self, _ahora):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'usuarios/agendar_cita.html')
+        self.assertTemplateUsed(respuesta, 'base.html')  # trae el aviso de sesión
+        self.assertContains(respuesta, '<h1>Agendar cita</h1>')
+
+    def test_resumen_del_especialista(self, _ahora):
+        respuesta = self.client.get(self.url)
+        for texto in ('LP', 'Luis Pérez', 'Fisioterapia deportiva', 'Zapopan, Guadalajara, Jalisco',
+                      'Precio aproximado: $600 – $900 por sesión'):
+            self.assertContains(respuesta, texto)
+
+    def test_tiene_el_calendario(self, _ahora):
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'id="calendario"')
+        self.assertContains(respuesta, 'data-calendario-dias')
+        self.assertContains(respuesta, 'class="boton-hora"')
+        self.assertContains(respuesta, 'js/calendario.js')
+
+    def test_regresar_va_al_perfil_sin_tomarlo_de_la_url(self, _ahora):
+        self.assertEqual(self.regresar(self.client.get(self.url)), self.url_perfil)
+        for valor in ('https://malo.example.com', '//malo.example.com', '/mi-cuenta/'):
+            with self.subTest(valor=valor):
+                respuesta = self.client.get(
+                    self.url, {'next': valor, 'desde': valor, 'regresar': valor, 'perfil': valor})
+                self.assertEqual(self.regresar(respuesta), self.url_perfil)
+
+    def test_no_verificados_o_inexistentes_dan_404(self, _ahora):
+        for estado in (PerfilEspecialista.Verificacion.PENDIENTE,
+                       PerfilEspecialista.Verificacion.RECHAZADO):
+            with self.subTest(estado=estado):
+                PerfilEspecialista.objects.update(estado_verificacion=estado)
+                self.assertEqual(self.client.get(self.url).status_code, 404)
+                # Con sesión también
+                paciente, _ = Usuario.objects.get_or_create(
+                    username='ana', defaults={'email': 'ana@example.com'})
+                self.client.force_login(paciente)
+                self.assertEqual(self.client.get(self.url).status_code, 404)
+                self.client.logout()
+        url = reverse('agendar_cita', args=[self.luis.pk + 99])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_cuenta_desactivada_da_404(self, _ahora):
+        Usuario.objects.filter(pk=self.luis.usuario.pk).update(is_active=False)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_no_muestra_correo_ni_usuario_ni_telefono(self, _ahora):
+        html = self.client.get(self.url).content.decode()
+        self.assertNotIn('luis@correo-privado.example', html)
+        self.assertNotIn('>luis<', html)
+        self.assertNotIn('55 9876 5432', html)
+
+    def test_el_perfil_enlaza_a_esta_pagina(self, _ahora):
+        respuesta = self.client.get(self.url_perfil)
+        self.assertContains(respuesta, f'href="{self.url}">Agendar cita</a>')
+
+    def test_horas_en_24_horas_sin_cero_al_inicio(self, _ahora):
+        agregar_horario(self.luis, MARTES, '15:00', '19:00')
+        html = self.client.get(self.url).content.decode()
+        horas = re.findall(r'class="boton-hora"[^>]*>([^<]+)</a>', html)
+        # Lunes 23 (hoy, 10:30): 11:00 y 12:00; martes 24: de 15:00 a 18:00
+        self.assertEqual(horas[:6], ['11:00', '12:00', '15:00', '16:00', '17:00', '18:00'])
+        self.assertIn('9:00', horas)
+        self.assertNotIn('09:00', horas)
+        self.assertFalse(any(hora.endswith(('am', 'pm', 'a.m.', 'p.m.')) for hora in horas))
+        # Ningún texto visible con cero al inicio (en la URL sí va hora=09:00: es interno)
+        self.assertNotRegex(html, r'[>\s]0\d:\d\d')
+
+
+@mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)
+class SolicitarCitaTests(TestCase):
+    """solicitar_cita recibe ?perfil=&fecha=&hora= y revisa que sea un horario libre real."""
+
+    url = reverse('solicitar_cita')
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.url_agendar = reverse('agendar_cita', args=[self.luis.pk])
+
+    def pedir(self, perfil=None, fecha='2026-11-30', hora='09:00'):
+        datos = {'perfil': self.luis.pk if perfil is None else perfil, 'fecha': fecha, 'hora': hora}
+        return self.client.get(self.url, datos)
+
+    def test_horario_valido_muestra_proximamente_con_lo_elegido(self, _ahora):
+        self.client.force_login(self.paciente)
+        respuesta = self.pedir()
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Próximamente')
+        self.assertContains(respuesta, '<h1>Agendar cita</h1>')
+        self.assertNotContains(respuesta, 'Solicitar cita')
+        self.assertContains(respuesta, 'lunes 30 de noviembre a las 9:00 con Luis Pérez')
+        self.assertIn(f'class="boton-regresar" href="{self.url_agendar}"',
+                      respuesta.content.decode())
+
+    def test_hoy_una_hora_que_no_ha_pasado_es_valida(self, _ahora):
+        self.client.force_login(self.paciente)
+        self.assertEqual(self.pedir(fecha='2026-11-23', hora='11:00').status_code, 200)
+
+    def test_parametros_falsos_o_fuera_de_rango_se_rechazan(self, _ahora):
+        self.client.force_login(self.paciente)
+        casos = {
+            'hora que ya pasó hoy': ('2026-11-23', '10:00'),
+            'fecha pasada': ('2026-11-16', '09:00'),
+            'día 29 (fuera de los 28)': ('2026-12-21', '09:00'),
+            'muy en el futuro': ('2027-11-29', '09:00'),
+            'hora fuera de su rango': ('2026-11-30', '13:00'),
+            'hora que no es en punto': ('2026-11-30', '09:30'),
+            'día que no atiende': ('2026-12-01', '09:00'),
+            'fecha inventada': ('2026-02-30', '09:00'),
+            'fecha con otro formato': ('30/11/2026', '09:00'),
+            'hora con segundos': ('2026-11-30', '09:00:00'),
+            'hora sin cero': ('2026-11-30', '9:00'),
+            'hora imposible': ('2026-11-30', '25:00'),
+            'texto': ('hola', '<script>'),
+            'vacíos': ('', ''),
+        }
+        for caso, (fecha, hora) in casos.items():
+            with self.subTest(caso=caso):
+                respuesta = self.pedir(fecha=fecha, hora=hora)
+                self.assertRedirects(respuesta, self.url_agendar,
+                                     fetch_redirect_response=False)
+        respuesta = self.client.get(self.url_agendar)
+        self.assertContains(respuesta, 'Ese horario no está disponible')
+
+    def test_sin_fecha_ni_hora_se_rechaza(self, _ahora):
+        self.client.force_login(self.paciente)
+        respuesta = self.client.get(self.url, {'perfil': self.luis.pk})
+        self.assertRedirects(respuesta, self.url_agendar,
+                             fetch_redirect_response=False)
+
+    def test_horario_de_otro_especialista_se_rechaza(self, _ahora):
+        """La hora existe en el calendario de Marta, pero no en el de Luis."""
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        agregar_horario(marta, MARTES, '09:00', '13:00')
+        self.client.force_login(self.paciente)
+        respuesta = self.pedir(fecha='2026-11-24', hora='09:00')
+        self.assertRedirects(respuesta, self.url_agendar,
+                             fetch_redirect_response=False)
+        self.assertEqual(self.pedir(perfil=marta.pk, fecha='2026-11-24').status_code, 200)
+
+    def test_perfil_falso_o_no_verificado_da_404(self, _ahora):
+        self.client.force_login(self.paciente)
+        for valor in ('hola', '-1', '²', '9' * 30, str(self.luis.pk + 99), ''):
+            with self.subTest(perfil=valor):
+                self.assertEqual(self.pedir(perfil=valor).status_code, 404)
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertEqual(self.pedir().status_code, 404)
+
+    def test_el_especialista_no_se_cita_consigo(self, _ahora):
+        self.client.force_login(self.luis.usuario)
+        respuesta = self.pedir()
+        self.assertRedirects(respuesta, self.url_agendar,
+                             fetch_redirect_response=False)
+
+    def test_sin_sesion_pide_entrar_y_regresa_al_mismo_horario(self, _ahora):
+        siguiente = f'{self.url}?perfil={self.luis.pk}&fecha=2026-11-30&hora=09:00'
+        # 1. Sin sesión: a Entrar, con el horario completo dentro de next
+        respuesta = self.client.get(siguiente)
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertTrue(respuesta.url.startswith(f"{reverse('entrar')}?next="))
+        self.assertEqual(parse_qs(urlparse(respuesta.url).query)['next'], [siguiente])
+        # 2. Al entrar, regresa a ese mismo horario
+        respuesta = self.client.post(respuesta.url, {
+            'username': 'ana', 'password': CONTRASENA, 'next': siguiente})
+        self.assertRedirects(respuesta, siguiente, fetch_redirect_response=False)
+        # 3. Y el horario se valida y se muestra
+        self.assertContains(self.client.get(siguiente), 'lunes 30 de noviembre a las 9:00')
+
+
+class DatosEjemploHorariosTests(TestCase):
+    """datos_ejemplo: horarios variados solo para los especialistas verificados."""
+
+    @override_settings(DEBUG=True)
+    def test_horarios_de_ejemplo(self):
+        from io import StringIO
+        from django.core.management import call_command
+        for _ in range(2):  # correrlo dos veces no duplica
+            call_command('datos_ejemplo', stdout=StringIO())
+
+        Verificacion = PerfilEspecialista.Verificacion
+        for perfil in PerfilEspecialista.objects.select_related('usuario'):
+            rangos = HorarioAtencion.objects.filter(especialista=perfil.usuario)
+            with self.subTest(usuario=perfil.usuario.username):
+                if perfil.estado_verificacion == Verificacion.VERIFICADO:
+                    self.assertTrue(rangos.exists())
+                    for rango in rangos:
+                        rango.full_clean()  # válidos y sin encimarse
+                else:
+                    self.assertFalse(rangos.exists())
+
+        # Variados: alguien solo en la mañana, alguien solo en la tarde y alguien con sábado
+        por_especialista = {}
+        for rango in HorarioAtencion.objects.all():
+            por_especialista.setdefault(rango.especialista_id, []).append(rango)
+        self.assertTrue(any(all(r.hora_fin <= h('13:00') for r in rs)
+                            for rs in por_especialista.values()))
+        self.assertTrue(any(all(r.hora_inicio >= h('14:00') for r in rs)
+                            for rs in por_especialista.values()))
+        self.assertTrue(HorarioAtencion.objects.filter(dia_semana=SABADO).exists())
+        self.assertTrue(HorarioAtencion.objects.filter(dia_semana=LUNES)
+                        .values('especialista').annotate(n=Count('pk')).filter(n=2).exists())

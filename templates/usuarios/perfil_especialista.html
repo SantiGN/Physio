@@ -25,16 +25,16 @@
     </span>
   </section>
 
-  {# --- Botones: sin sesión pasan por Entrar y después llegan a la página (con ?perfil=) --- #}
+  {# --- Botones: sin sesión, el chat pasa por Entrar y después llega a la página (con ?perfil=) --- #}
+  {#     "Agendar cita" lleva a la página del calendario (pública, sin sesión). #}
   <div class="acciones perfil-acciones">
     {% if user.is_authenticated %}
       <a class="boton boton-principal" href="{{ url_chat }}">¡Escríbeme!</a>
-      <a class="boton boton-secundario" href="{{ url_cita }}">Solicitar cita</a>
     {% else %}
       {# urlencode convierte "?" y "=" en %3F y %3D, así ?perfil= viaja dentro de next #}
       <a class="boton boton-principal" href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">¡Escríbeme!</a>
-      <a class="boton boton-secundario" href="{% url 'entrar' %}?next={{ url_cita|urlencode }}">Solicitar cita</a>
     {% endif %}
+    <a class="boton boton-secundario" href="{{ url_agendar }}">Agendar cita</a>
   </div>
 
   {# --- Datos generales --- #}

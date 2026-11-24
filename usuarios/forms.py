@@ -1,3 +1,5 @@
+from datetime import time
+
 from django import forms
 from django.contrib.auth import password_validation
 from django.contrib.auth.forms import (
@@ -8,7 +10,7 @@ from django.utils import timezone
 
 from .almacen import limpiar_imagen
 from .especialidades import ESPECIALIDADES, OTRA
-from .models import PerfilEspecialista, SolicitudVerificacion, Usuario
+from .models import HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario
 
 
 USUARIO_MIN = 4
@@ -393,6 +395,45 @@ class DocumentosVerificacionForm(forms.ModelForm):
 
     def clean_ruta_cedula(self):
         return limpiar_imagen(self.cleaned_data['ruta_cedula'])
+
+
+# Horas que se pueden elegir en "Mi agenda": horas completas de 6:00 a 22:00.
+# value = '09:00' (lo que viaja en el formulario), texto = '9:00' (lo que se ve).
+HORAS_AGENDA = [(f'{h:02d}:00', f'{h}:00') for h in range(6, 23)]
+
+
+def hora_desde_texto(texto):
+    """'09:00' -> time(9, 0). Solo recibe valores de HORAS_AGENDA (ya revisados)."""
+    return time.fromisoformat(texto)
+
+
+class HorarioAtencionForm(forms.ModelForm):
+    """Agregar o editar un rango en una tarjeta de día de "Mi agenda" (RF-14).
+
+    Campos explícitos: SOLO Desde y Hasta. El especialista no elige de quién es
+    el horario ni el día: la vista los pone (request.user y el día de la tarjeta,
+    o los del rango que se edita). Si alguien manda dia_semana o especialista en
+    el formulario, se ignoran.
+    Las horas son una lista cerrada (horas completas): otro valor se rechaza.
+    Las reglas (fin después del inicio, sin encimarse) están en HorarioAtencion.clean().
+    """
+
+    hora_inicio = forms.TypedChoiceField(
+        label='Desde', choices=HORAS_AGENDA, coerce=hora_desde_texto, initial='09:00')
+    hora_fin = forms.TypedChoiceField(
+        label='Hasta', choices=HORAS_AGENDA, coerce=hora_desde_texto, initial='13:00')
+
+    class Meta:
+        model = HorarioAtencion
+        fields = ['hora_inicio', 'hora_fin']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            # Al editar, la lista debe marcar las horas actuales del rango.
+            # La lista usa textos '09:00', y el rango guarda time(9, 0).
+            for nombre in ('hora_inicio', 'hora_fin'):
+                self.initial[nombre] = f'{getattr(self.instance, nombre):%H:%M}'
 
 
 class CambiarContrasenaForm(PasswordChangeForm):

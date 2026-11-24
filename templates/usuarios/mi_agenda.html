@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Mi agenda (RF-14, CU-16). Solo el especialista, y solo ve sus propios horarios.
+  Si no está verificado, solo se muestra un aviso (RF-14 depende de RF-05).
+{% endcomment %}
+
+{% block titulo %}Mi agenda{% endblock %}
+
+{% block contenido %}
+  <h1>Mi agenda</h1>
+
+  <h2 class="subtitulo">Horario de atención</h2>
+  {% if not verificado %}
+    <div class="aviso" role="status">
+      <p><strong>Todavía no puedes definir tu horario</strong></p>
+      <p>Podrás definir tu horario de atención cuando se verifique tu cuenta.
+        Revisa el estado en <a href="{% url 'mi_perfil' %}">Mi perfil y verificación</a>.</p>
+    </div>
+  {% else %}
+    <p class="nota">Los pacientes ven tus horas libres de los próximos 28 días en tu página
+      <a href="{{ url_agendar }}">Agendar cita</a>. Cada cita dura una hora.</p>
+
+    <p class="nota">Puedes tener varios rangos el mismo día (por ejemplo, de 9:00 a 13:00
+      y de 16:00 a 19:00), siempre que no se encimen.</p>
+
+    {% comment %}
+      Una tarjeta por día, de lunes a domingo. Editar y Agregar son ENLACES que
+      abren el formulario en esa tarjeta (?editar= / ?agregar=), así funciona sin
+      JavaScript. Guardar y Eliminar son formularios POST con token CSRF.
+      Todas las horas con |time:"G:i" -> 9:00 (sin cero al inicio).
+    {% endcomment %}
+    <ul class="agenda-dias">
+      {% for dia in dias %}
+        <li class="agenda-dia" id="dia-{{ dia.numero }}">
+          <h3>{{ dia.nombre }}</h3>
+
+          {% if dia.rangos %}
+            <ul class="agenda-rangos">
+              {% for rango in dia.rangos %}
+                {% if rango.pk == editar_pk %}
+                  <li>{% url 'editar_horario' rango.pk as url_editar %}
+                    {% include 'includes/form_horario.html' with action=url_editar titulo='Editar rango' %}
+                  </li>
+                {% else %}
+                  <li class="agenda-rango">
+                    <span>{{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
+                    <div class="agenda-rango-botones">
+                      <a class="boton-chico" href="{% url 'mi_agenda' %}?editar={{ rango.pk }}#dia-{{ dia.numero }}">
+                        Editar<span class="solo-lector"> {{ dia.nombre|lower }} de {{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
+                      </a>
+                      <form method="post" action="{% url 'eliminar_horario' rango.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="boton-chico">
+                          Eliminar<span class="solo-lector"> {{ dia.nombre|lower }} de {{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
+                        </button>
+                      </form>
+                    </div>
+                  </li>
+                {% endif %}
+              {% endfor %}
+            </ul>
+            {% if dia.agregando %}
+              {% include 'includes/form_horario.html' with action=dia.url_agregar titulo='Nuevo rango' %}
+            {% elif not dia.editando %}
+              <a class="enlace-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
+                + Agregar otro rango<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
+              </a>
+            {% endif %}
+
+          {% elif dia.agregando %}
+            {% include 'includes/form_horario.html' with action=dia.url_agregar titulo='Nuevo rango' %}
+          {% else %}
+            <p><strong>Día libre</strong></p>
+            <p>Este día no recibes citas. ¡Aprovéchalo para descansar! 😉</p>
+            <a class="boton-chico boton-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
+              Agregar horario<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
+            </a>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {# La siguiente rama (citas) llena esta sección #}
+  <h2 class="subtitulo">Solicitudes de cita</h2>
+  <div class="aviso">
+    <p><strong>Próximamente.</strong> Aquí verás las citas que te soliciten los pacientes.</p>
+  </div>
+{% endblock %}

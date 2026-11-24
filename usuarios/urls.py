@@ -75,9 +75,14 @@ urlpatterns = [
     path('mi-perfil/documentos/', views.EnviarDocumentosView.as_view(), name='enviar_documentos'),
     # Fotos de una solicitud: solo el dueño o un administrador; los demás, 404
     path('documentos/<int:pk>/<str:tipo>/', views.ver_documento, name='ver_documento'),
-    # Todavía no existen: página Próximamente que regresa a "Mi perfil y verificación"
-    path('mi-agenda/', views.ProximamenteEspecialistaView.as_view(titulo='Mi agenda'),
-         name='mi_agenda'),
+    # Horario de atención (RF-14): una tarjeta por día y solo sus propios rangos.
+    # Agregar, editar y eliminar guardan solo por POST (con token CSRF).
+    path('mi-agenda/', views.MiAgendaView.as_view(), name='mi_agenda'),
+    path('mi-agenda/agregar/<int:dia>/', views.AgregarHorarioView.as_view(),
+         name='agregar_horario'),
+    path('mi-agenda/<int:pk>/editar/', views.EditarHorarioView.as_view(), name='editar_horario'),
+    path('mi-agenda/<int:pk>/eliminar/', views.eliminar_horario, name='eliminar_horario'),
+    # Todavía no existe: página Próximamente que regresa a "Mi perfil y verificación"
     path('mis-promociones/', views.ProximamenteEspecialistaView.as_view(titulo='Mis promociones'),
          name='mis_promociones'),
     # El "Chat" del menú del especialista usa la ruta 'chat' de abajo
@@ -85,11 +90,13 @@ urlpatterns = [
     # Directorio y búsqueda (RF-07) y perfil público (RF-06): no piden sesión
     path('especialistas/', views.buscar_especialistas, name='buscar_especialistas'),
     path('especialistas/<int:pk>/', views.perfil_especialista, name='perfil_especialista'),
-    # Botones del perfil: el chat y las citas todavía no existen.
-    # "Regresar" vuelve al perfil indicado en ?perfil=<número>.
+    # Agendar cita: calendario del especialista (RF-14). Pública, sin sesión.
+    path('especialistas/<int:pk>/agendar/', views.agendar_cita, name='agendar_cita'),
+    # El chat todavía no existe. "Regresar" vuelve al perfil indicado en ?perfil=<número>.
     path('chat/', views.ProximamentePerfilView.as_view(titulo='Chat'), name='chat'),
-    path('citas/solicitar/', views.ProximamentePerfilView.as_view(titulo='Solicitar cita'),
-         name='solicitar_cita'),
+    # Una hora del calendario de "Agendar cita": ?perfil=&fecha=&hora=, validados en
+    # el servidor. Por ahora muestra Próximamente; la cita se guarda en la siguiente rama.
+    path('citas/solicitar/', views.SolicitarCitaView.as_view(), name='solicitar_cita'),
 
     # Legales
     path('terminos/', legal('terminos', 'Términos y condiciones',

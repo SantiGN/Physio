@@ -270,6 +270,103 @@ class SolicitudVerificacion(models.Model):
             PerfilEspecialista.Verificacion.PENDIENTE, None, None)
 
 
+def formato_hora(hora):
+    """time(9, 0) -> '9:00' (sin cero al inicio, igual que |time:"G:i" en las plantillas)."""
+    return f'{hora.hour}:{hora.minute:02d}'
+
+
+class HorarioAtencion(models.Model):
+    """Un rango de horas en que el especialista atiende un día de la semana (RF-14, CU-16).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idHorario -> id (lo crea Django)     especialistaID -> especialista
+      diaSemana -> dia_semana              horaInicio     -> hora_inicio
+      horaFin   -> hora_fin
+    Un especialista puede tener varios rangos, incluso el mismo día
+    (por ejemplo, lunes de 9 a 13 y lunes de 16 a 19), pero no pueden encimarse.
+    Las citas duran una hora: el calendario parte cada rango en bloques de una hora
+    (ver usuarios/agenda.py).
+    """
+
+    class DiaSemana(models.IntegerChoices):
+        # Mismos números que date.weekday() de Python: lunes = 0 ... domingo = 6
+        LUNES = 0, 'Lunes'
+        MARTES = 1, 'Martes'
+        MIERCOLES = 2, 'Miércoles'
+        JUEVES = 3, 'Jueves'
+        VIERNES = 4, 'Viernes'
+        SABADO = 5, 'Sábado'
+        DOMINGO = 6, 'Domingo'
+
+    especialista = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE,  # si se borra la cuenta, se borra su horario
+        related_name='horarios',
+        limit_choices_to={'rol': Usuario.Rol.DOCTOR},
+    )
+    dia_semana = models.PositiveSmallIntegerField('día de la semana', choices=DiaSemana.choices)
+    hora_inicio = models.TimeField('hora de inicio')
+    hora_fin = models.TimeField('hora de fin')
+
+    class Meta:
+        verbose_name = 'horario de atención'
+        verbose_name_plural = 'horarios de atención'
+        ordering = ['dia_semana', 'hora_inicio']
+        indexes = [
+            # El calendario busca "los horarios de este especialista": así es rápido
+            models.Index(fields=['especialista', 'dia_semana'], name='horario_especialista_idx'),
+        ]
+        constraints = [
+            # Segunda protección, en la propia base de datos: el fin va después del inicio
+            models.CheckConstraint(
+                condition=models.Q(hora_fin__gt=models.F('hora_inicio')),
+                name='horario_fin_mayor_que_inicio',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.get_dia_semana_display()} {self.rango_texto}'
+
+    @property
+    def rango_texto(self):
+        """'9:00 a 13:00'. Se usa en mensajes y en el admin."""
+        return f'{formato_hora(self.hora_inicio)} a {formato_hora(self.hora_fin)}'
+
+    def clean(self):
+        """Reglas que revisa Django antes de guardar desde un formulario o el admin."""
+        super().clean()
+        if self.hora_inicio is None or self.hora_fin is None:
+            return  # falta un dato: Django ya marca el campo como obligatorio
+
+        if self.hora_fin <= self.hora_inicio:
+            raise ValidationError({'hora_fin': 'La hora de fin debe ser después de la de inicio.'})
+
+        # Cada cita dura una hora: un rango más corto no tendría ninguna cita
+        inicio = self.hora_inicio.hour * 60 + self.hora_inicio.minute
+        fin = self.hora_fin.hour * 60 + self.hora_fin.minute
+        if fin - inicio < 60:
+            raise ValidationError({'hora_fin': 'El rango debe durar al menos una hora.'})
+
+        if self.especialista_id is None:
+            return
+        if self.especialista.rol != Usuario.Rol.DOCTOR:
+            raise ValidationError('Solo un especialista puede tener horario de atención.')
+
+        # Dos rangos se enciman si uno empieza antes de que el otro termine.
+        # 9-13 y 13-17 NO se enciman (uno termina justo cuando empieza el otro).
+        # exclude(pk=self.pk): al EDITAR un rango, no se compara consigo mismo.
+        encimados = HorarioAtencion.objects.filter(
+            especialista_id=self.especialista_id,
+            dia_semana=self.dia_semana,
+            hora_inicio__lt=self.hora_fin,
+            hora_fin__gt=self.hora_inicio,
+        ).exclude(pk=self.pk)
+        if encimados.exists():
+            otro = encimados.first()
+            raise ValidationError(
+                f'Ese rango se encima con otro que ya tienes el '
+                f'{self.get_dia_semana_display().lower()}: {otro.rango_texto}.')
+
+
 @receiver(post_delete, sender=SolicitudVerificacion)
 def borrar_documentos_del_disco(sender, instance, **kwargs):
     """Al borrar una solicitud (sola, desde el admin, o al eliminar la cuenta del
