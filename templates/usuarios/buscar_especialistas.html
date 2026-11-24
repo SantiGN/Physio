@@ -10,10 +10,20 @@
 {% block titulo %}{% if es_inicio %}Inicio{% else %}Buscar especialistas{% endif %}{% endblock %}
 
 {% block contenido %}
-  <h1>Buscar especialistas</h1>
+  {% comment %}
+    Diseños: docs/disenos/Inicio.png y "Resultados de búsqueda.png".
+    Todavía no existen las reseñas ni la ubicación del usuario: no se muestran
+    calificaciones, "Mejor calificado" ni distancias (RF-10). Las tarjetas muestran
+    lo que sí hay: especialidad, ubicación, precio y el próximo horario libre.
+  {% endcomment %}
+  {% if es_inicio %}
+    <h1 class="titulo-inicio">¡Agenda tu cita HOY!</h1>
+  {% else %}
+    <h1 class="solo-lector">Buscar especialistas</h1>
+  {% endif %}
 
   {# GET: los filtros quedan en la dirección y se pueden compartir o regresar a ellos #}
-  <form class="formulario busqueda-filtros" method="get" action="{{ url_sin_filtros }}" role="search">
+  <form class="busqueda" method="get" action="{{ url_sin_filtros }}" role="search">
     {% comment %}
       Campo con lista de sugerencias propia (static/js/sugerencias.js).
       Dos grupos: "Especialidades" (de especialidades.py) y "Especialistas" (nombres
@@ -23,62 +33,72 @@
       Las etiquetas role/aria-* le dicen a los lectores de pantalla qué es cada parte;
       los encabezados son role="presentation" y no se pueden elegir.
     {% endcomment %}
-    <div class="campo">
-      <label for="id_q">Nombre o especialidad</label>
-      <div class="sugerencias" data-sugerencias>
-        <input type="search" name="q" id="id_q" value="{{ q }}" maxlength="{{ largo_max }}"
-               placeholder="Ej. Laura o Fisioterapia deportiva" autocomplete="off"
-               role="combobox" aria-autocomplete="list" aria-expanded="false"
-               aria-controls="lista-sugerencias">
-        <div class="sugerencias-lista" id="lista-sugerencias" role="listbox"
-             aria-label="Sugerencias" hidden>
-          <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialidades">
-            <div class="sugerencias-encabezado" id="grupo-especialidades" role="presentation" data-encabezado>Especialidades</div>
-            {% for nombre in especialidades %}<div class="sugerencia" id="sugerencia-esp-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="especialidad">{{ nombre }}</div>{% endfor %}
-          </div>
-          {% if nombres_sugeridos %}
-            <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialistas">
-              <div class="sugerencias-encabezado" id="grupo-especialistas" role="presentation" data-encabezado>Especialistas</div>
-              {% for nombre in nombres_sugeridos %}<div class="sugerencia" id="sugerencia-nom-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="nombre">{{ nombre }}</div>{% endfor %}
+    <div class="busqueda-barra">
+      <div class="busqueda-campo">
+        <label class="solo-lector" for="id_q">Nombre o especialidad</label>
+        <div class="sugerencias" data-sugerencias>
+          <input type="search" name="q" id="id_q" value="{{ q }}" maxlength="{{ largo_max }}"
+                 placeholder="Nombre, especialidad o ciudad" autocomplete="off"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false"
+                 aria-controls="lista-sugerencias">
+          <div class="sugerencias-lista" id="lista-sugerencias" role="listbox"
+               aria-label="Sugerencias" hidden>
+            <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialidades">
+              <div class="sugerencias-encabezado" id="grupo-especialidades" role="presentation" data-encabezado>Especialidades</div>
+              {% for nombre in especialidades %}<div class="sugerencia" id="sugerencia-esp-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="especialidad">{{ nombre }}</div>{% endfor %}
             </div>
-          {% endif %}
+            {% if nombres_sugeridos %}
+              <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialistas">
+                <div class="sugerencias-encabezado" id="grupo-especialistas" role="presentation" data-encabezado>Especialistas</div>
+                {% for nombre in nombres_sugeridos %}<div class="sugerencia" id="sugerencia-nom-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="nombre">{{ nombre }}</div>{% endfor %}
+              </div>
+            {% endif %}
+          </div>
         </div>
       </div>
+      {# Botón redondo con lupa: el texto "Buscar" queda para los lectores de pantalla (CSS: font-size 0) #}
+      <button type="submit" class="busqueda-boton"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Buscar</button>
     </div>
+
     {% comment %}
       Filtros en cascada Estado -> Ciudad -> Municipio. Las listas vienen de la vista,
       ya limitadas por lo elegido, y solo con lugares de perfiles verificados.
       js/ubicacion.js las vuelve a limitar al cambiar un selector, sin recargar.
       Sin JavaScript también funciona: al pulsar Buscar, el servidor las limita.
+      Van dentro de "Filtros" (se abre solo si ya hay un lugar elegido).
     {% endcomment %}
-    <div class="campo">
-      <label for="id_estado">Estado</label>
-      <select name="estado" id="id_estado">
-        <option value="">Todos</option>
-        {% for opcion in estados %}
-          <option value="{{ opcion }}"{% if opcion == estado %} selected{% endif %}>{{ opcion }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="campo">
-      <label for="id_ciudad">Ciudad</label>
-      <select name="ciudad" id="id_ciudad">
-        <option value="">Todas</option>
-        {% for opcion in ciudades %}
-          <option value="{{ opcion }}"{% if opcion == ciudad %} selected{% endif %}>{{ opcion }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="campo">
-      <label for="id_municipio">Municipio</label>
-      <select name="municipio" id="id_municipio">
-        <option value="">Todos</option>
-        {% for opcion in municipios %}
-          <option value="{{ opcion }}"{% if opcion == municipio %} selected{% endif %}>{{ opcion }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <button type="submit" class="boton boton-principal">Buscar</button>
+    <details class="filtros"{% if estado or ciudad or municipio %} open{% endif %}>
+      <summary>Filtros por lugar</summary>
+      <div class="filtros-campos">
+        <div class="campo">
+          <label for="id_estado">Estado</label>
+          <select name="estado" id="id_estado">
+            <option value="">Todos</option>
+            {% for opcion in estados %}
+              <option value="{{ opcion }}"{% if opcion == estado %} selected{% endif %}>{{ opcion }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="campo">
+          <label for="id_ciudad">Ciudad</label>
+          <select name="ciudad" id="id_ciudad">
+            <option value="">Todas</option>
+            {% for opcion in ciudades %}
+              <option value="{{ opcion }}"{% if opcion == ciudad %} selected{% endif %}>{{ opcion }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="campo">
+          <label for="id_municipio">Municipio</label>
+          <select name="municipio" id="id_municipio">
+            <option value="">Todos</option>
+            {% for opcion in municipios %}
+              <option value="{{ opcion }}"{% if opcion == municipio %} selected{% endif %}>{{ opcion }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+    </details>
   </form>
 
   <section class="busqueda-resultados" aria-labelledby="titulo-resultados">
@@ -98,22 +118,28 @@
                 {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
               </div>
               <div class="tarjeta-especialista-datos">
+                <span class="insignia">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                       stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                       aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
+                  Verificado
+                </span>
                 <h3 class="tarjeta-especialista-nombre">{{ usuario.get_full_name }}</h3>
                 <p class="tarjeta-especialista-especialidad">{{ perfil.especialidad }}</p>
+                <p class="tarjeta-especialista-lugar">{{ perfil.ubicacion }}</p>
+                {% include 'includes/precio.html' with perfil=perfil clase='tarjeta-especialista-precio' %}
               </div>
             </div>
-            <span class="insignia">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                   stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
-                   aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
-              Verificado
-            </span>
-            <p class="tarjeta-especialista-lugar">{{ perfil.ubicacion }}</p>
-            {% include 'includes/precio.html' with perfil=perfil clase='tarjeta-especialista-precio' %}
-            <a class="boton boton-principal"
-               href="{% url 'perfil_especialista' perfil.pk %}?{{ url_desde_busqueda }}">
-              Ver perfil <span class="solo-lector">de {{ usuario.get_full_name }}</span>
-            </a>
+            <div class="tarjeta-botones">
+              {# Próximo horario libre (solo fecha y hora). Lleva al calendario, que no pide sesión #}
+              {% if perfil.proximo_horario %}
+                <a class="boton boton-principal" href="{% url 'agendar_cita' perfil.pk %}">Próximo horario: {{ perfil.proximo_horario }}</a>
+              {% endif %}
+              <a class="boton boton-contorno"
+                 href="{% url 'perfil_especialista' perfil.pk %}?{{ url_desde_busqueda }}">
+                Ver perfil <span class="solo-lector">de {{ usuario.get_full_name }}</span>
+              </a>
+            </div>
           </li>
           {% endwith %}
         {% endfor %}
@@ -143,8 +169,10 @@
     {% endif %}
   </section>
 
-  {# En el inicio no hay a dónde regresar #}
-  {% if not es_inicio %}
+  {# En el inicio no hay a dónde regresar: va el pie con Términos, Privacidad y Ayuda #}
+  {% if es_inicio %}
+    {% include 'includes/pie.html' %}
+  {% else %}
     <div class="perfil-regresar">
       {% include 'includes/regresar.html' with destino='inicio' %}
     </div>

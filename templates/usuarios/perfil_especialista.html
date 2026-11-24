@@ -1,46 +1,56 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% comment %}
-  Perfil público del especialista (RF-06). Lo puede ver cualquiera, con o sin sesión.
+  Perfil público del especialista (RF-06), según docs/disenos/Perfil del especialista.png.
+  Lo puede ver cualquiera, con o sin sesión.
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
+  Todavía no existen las reseñas ni las fotos: no se muestran calificaciones inventadas
+  y en lugar de la foto van las iniciales. El menú "..." del diseño (reportar) se agregará
+  con la función de reportar usuarios.
 {% endcomment %}
 
 {% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
+{% block clase_body %}{% if tiene_horario %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
 
-  {# --- Cabecera: iniciales, nombre, especialidad e insignia --- #}
-  <section class="perfil-cabecera">
+  {% comment %}
+    Regresar (flecha de arriba): a la búsqueda con sus filtros si se llegó desde ella; si no, al inicio.
+    regresar_url lo arma la vista con reverse(), nunca es una URL del usuario.
+  {% endcomment %}
+  <div class="pantalla-titulo">
+    <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=regresar_url compacto=True %}</div>
+  </div>
+
+  {# --- Cabecera: iniciales, nombre, especialidad, verificación y precio --- #}
+  <section class="perfil-cabecera-nueva">
     <div class="perfil-iniciales" aria-hidden="true">
       {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
     </div>
-    <h1 class="perfil-nombre">{{ usuario.get_full_name }}</h1>
-    <p class="perfil-especialidad">{{ perfil.especialidad }}</p>
-    <span class="insignia">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-           stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
-           aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
-      Verificado
-    </span>
+    <div class="perfil-cabecera-datos">
+      <h1 class="perfil-nombre">{{ usuario.get_full_name }}</h1>
+      <p class="perfil-especialidad">{{ perfil.especialidad }} · Verificado</p>
+      {% include 'includes/precio.html' with perfil=perfil clase='perfil-precio' %}
+    </div>
   </section>
 
   {# --- Botones: sin sesión, el chat pasa por Entrar y después llega a la página (con ?perfil=) --- #}
-  {#     "Agendar cita" lleva a la página del calendario (pública, sin sesión). #}
-  <div class="acciones perfil-acciones">
+  <div class="perfil-acciones">
     {% if user.is_authenticated %}
       <a class="boton boton-principal" href="{{ url_chat }}">¡Escríbeme!</a>
     {% else %}
       {# urlencode convierte "?" y "=" en %3F y %3D, así ?perfil= viaja dentro de next #}
       <a class="boton boton-principal" href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">¡Escríbeme!</a>
     {% endif %}
-    <a class="boton boton-secundario" href="{{ url_agendar }}">Agendar cita</a>
+    <a class="boton boton-secundario" href="{{ perfil.enlace_maps }}" target="_blank" rel="noopener noreferrer">
+      Ver en Maps <span class="solo-lector">(se abre en otra pestaña)</span>
+    </a>
   </div>
 
   {# --- Datos generales --- #}
   <section class="perfil-tarjeta">
-    {% include 'includes/precio.html' with perfil=perfil clase='perfil-precio' %}
-
     <dl class="perfil-datos">
       {% if perfil.edad is not None %}
         <div><dt>Edad</dt><dd>{{ perfil.edad }} años</dd></div>
@@ -48,14 +58,7 @@
 
       <div><dt>Ubicación</dt><dd>{{ perfil.ubicacion }}</dd></div>
 
-      <div><dt>Consultorio</dt>
-        <dd>
-          {{ perfil.direccion }}<br>
-          <a class="enlace-maps" href="{{ perfil.enlace_maps }}" target="_blank" rel="noopener noreferrer">
-            Ver en Maps <span class="solo-lector">(se abre en otra pestaña)</span>
-          </a>
-        </dd>
-      </div>
+      <div><dt>Consultorio</dt><dd>{{ perfil.direccion }}</dd></div>
 
       {% if usuario.mostrar_telefono and usuario.telefono %}
         <div><dt>Teléfono</dt><dd><a href="tel:{{ usuario.telefono|cut:' ' }}">{{ usuario.telefono }}</a></dd></div>
@@ -84,12 +87,71 @@
   </section>
 
   {% comment %}
-    Regresar: a la búsqueda con sus filtros si se llegó desde ella; si no, al inicio.
-    regresar_url lo arma la vista con reverse(), nunca es una URL del usuario.
+    Calendario disponible (versión corta): un día a la vez con sus horas en una fila.
+    "Ver más horarios" lleva a Agendar cita (calendario completo, pública, sin sesión).
+    Sin JavaScript se ve el primer día con horas libres, y cada hora libre es un enlace.
   {% endcomment %}
-  <div class="perfil-regresar">
-    {% include 'includes/regresar.html' with destino='inicio' url=regresar_url %}
-  </div>
+  <section class="calendario-corto" id="calendario" data-calendario aria-labelledby="calendario-titulo">
+    <h2 class="titulo-seccion" id="calendario-titulo">Calendario disponible</h2>
+    {% if not tiene_horario %}
+      <p class="perfil-vacio">Este especialista todavía no publica su horario.</p>
+    {% else %}
+      <div class="calendario-corto-nav">
+        <button type="button" class="boton-flecha" data-dia-anterior hidden aria-label="Día anterior">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <h3 class="calendario-corto-titulo" data-dia-titulo aria-live="polite">Horarios del {{ dia_inicial.fecha|date:"l j"|lower }}</h3>
+        <button type="button" class="boton-flecha" data-dia-siguiente hidden aria-label="Día siguiente">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <div class="calendario-franja-caja">
+        <button type="button" class="boton-flecha" data-franja-anterior hidden aria-label="Horas anteriores">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="calendario-paneles">
+          {% for dia in calendario %}
+            <div class="calendario-corto-dia" data-dia-panel
+                 data-titulo="Horarios del {{ dia.fecha|date:'l j'|lower }}"{% if not dia.es_inicial %} hidden{% endif %}>
+              {% if dia.horas %}
+                <ul class="calendario-franja">
+                  {% for hora in dia.horas %}
+                    <li>{% include 'includes/hora_calendario.html' with h=hora %}</li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p class="dia-sin-horas">Ya no hay horarios para hoy.</p>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <button type="button" class="boton-flecha" data-franja-siguiente hidden aria-label="Horas siguientes">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      {% include 'includes/calendario_leyenda.html' %}
+      <p class="calendario-mas"><a href="{{ url_agendar }}">Ver más horarios</a></p>
+    {% endif %}
+  </section>
+
+  {% if tiene_horario %}{% include 'includes/barra_cita.html' %}{% endif %}
+
+  {# Pie con Términos, Privacidad y Ayuda (como en el diseño) #}
+  {% include 'includes/pie.html' %}
 
   {% endwith %}
+{% endblock %}
+
+{% block scripts %}
+  {% if tiene_horario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
 {% endblock %}

@@ -2,19 +2,30 @@
 {% load static %}
 
 {% comment %}
-  Agendar cita (RF-14): calendario de un especialista verificado. Pública, sin sesión.
-  Solo fechas y horas libres: nunca datos de pacientes ni de otras citas.
+  Agendar cita = "Calendario completo" (docs/disenos/Calendario completo (Ver más horarios).png).
+  Pública, sin sesión. Muestra los próximos 28 días con TODOS los horarios y sus cuatro
+  estados: Libre, Elegido, Reservado y No atiende. Del especialista solo se muestran
+  datos públicos y de las horas ocupadas solo la palabra "Reservado": nunca de quién es.
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
+
+  Sin JavaScript: los días son enlaces que bajan a su sección y cada hora libre es un enlace
+  a Confirmar cita. Con js/calendario.js: se puede elegir una hora (Elegido) y la barra de
+  abajo muestra el horario y el botón "Solicitar cita".
 {% endcomment %}
 
 {% block titulo %}Agendar cita · {{ perfil.usuario.get_full_name }}{% endblock %}
+{% block clase_body %}{% if tiene_horario %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
-  <h1>Agendar cita</h1>
+  <div class="pantalla-titulo">
+    {# Flecha arriba a la izquierda: siempre al perfil de este especialista (la vista arma la dirección) #}
+    <div class="atras">{% include 'includes/regresar.html' with url=url_perfil compacto=True %}</div>
+    <h1>Calendario disponible</h1>
+  </div>
 
   {# --- Resumen del especialista (todavía no hay fotos: usamos las iniciales) --- #}
-  <section class="agendar-resumen">
+  <section class="agendar-resumen" aria-label="Especialista">
     <div class="iniciales-chicas" aria-hidden="true">
       {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
     </div>
@@ -26,63 +37,65 @@
     </div>
   </section>
 
-  {% comment %}
-    Calendario: horas libres de los próximos 28 días.
-    Sin JavaScript se ve como una lista de días que se desplaza; js/calendario.js
-    la convierte en pestañas (una por día) que se deslizan de lado.
-    Cada hora es un enlace a Agendar cita (ruta solicitar_cita); sin sesión pasa
-    por Entrar con ?next= y, al entrar, regresa al mismo horario.
-  {% endcomment %}
-  <section class="perfil-tarjeta calendario" id="calendario" aria-labelledby="calendario-titulo">
-    <h2 class="perfil-titulo" id="calendario-titulo">Horarios disponibles</h2>
+  <section class="calendario" id="calendario" data-calendario aria-labelledby="calendario-titulo">
+    <h2 class="solo-lector" id="calendario-titulo">Horarios de los próximos 28 días</h2>
     {% if not tiene_horario %}
       <p class="perfil-vacio">Este especialista todavía no publica su horario.</p>
-    {% elif not calendario %}
-      <p class="perfil-vacio">No hay horas libres en los próximos 28 días.</p>
     {% else %}
-      <p class="calendario-nota">Citas de una hora. Elige un día y una hora.</p>
-
-      {# Pestañas de días: escondidas hasta que js/calendario.js las activa #}
-      <div class="calendario-dias" data-calendario-dias hidden>
-        {% for fecha, horas in calendario %}
-          <button type="button" class="calendario-dia" id="dia-{{ forloop.counter }}"
-                  data-panel="panel-{{ forloop.counter }}">
-            <span>{{ fecha|date:"D"|lower }}</span>
-            <strong>{{ fecha|date:"j" }}</strong>
-            <span>{{ fecha|date:"M"|lower }}</span>
-          </button>
-        {% endfor %}
+      {# Mes y flechas: las flechas las activa js/calendario.js (mueven la fila de días) #}
+      <div class="calendario-mes">
+        <button type="button" class="boton-flecha boton-flecha-crema" data-dias-anterior hidden aria-label="Días anteriores">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <p class="calendario-mes-nombre" data-mes aria-live="polite">{{ calendario.0.mes }}</p>
+        <button type="button" class="boton-flecha boton-flecha-crema" data-dias-siguiente hidden aria-label="Días siguientes">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
       </div>
 
-      <div class="calendario-lista" data-calendario-lista>
-        {% for fecha, horas in calendario %}
-          <div class="calendario-panel" id="panel-{{ forloop.counter }}">
-            {# lower: "lunes 30 de noviembre"; el CSS pone mayúscula solo a la primera letra #}
-            <h3 class="calendario-fecha">{{ fecha|date:"l j \d\e F"|lower }}</h3>
+      {# Carrusel de días: cada día lleva a su sección. Los días sin horario van con diagonales. #}
+      <nav class="calendario-dias" data-calendario-dias aria-label="Días">
+        {% for dia in calendario %}
+          <a class="calendario-dia{% if not dia.atiende %} dia-sin-atencion{% endif %}"
+             href="#{{ dia.id }}" data-mes="{{ dia.mes }}">
+            {# Tres letras del día completo: Lun, Mar, Mié, Sáb (la abreviatura de Django dice "Mie") #}
+            <span>{{ dia.fecha|date:"l"|slice:":3"|capfirst }}</span>
+            <strong>{{ dia.fecha|date:"j" }}</strong>
+            {% if not dia.atiende %}<span class="solo-lector">No atiende</span>{% endif %}
+          </a>
+        {% endfor %}
+      </nav>
+
+      {% include 'includes/calendario_leyenda.html' %}
+
+      {% for dia in calendario %}
+        <section class="calendario-seccion" id="{{ dia.id }}" aria-labelledby="{{ dia.id }}-titulo">
+          {# lower: "sábado 14"; el CSS pone mayúscula solo a la primera letra #}
+          <h3 class="calendario-fecha" id="{{ dia.id }}-titulo">{{ dia.fecha|date:"l j"|lower }}</h3>
+          {% if not dia.atiende %}
+            <p class="dia-no-atiende">No atiende</p>
+          {% elif not dia.horas %}
+            <p class="dia-sin-horas">Ya no hay horarios para hoy.</p>
+          {% else %}
             <ul class="calendario-horas">
-              {% for hora, url in horas %}
-                <li>
-                  {% if user.is_authenticated %}
-                    <a class="boton-hora" href="{{ url }}">{{ hora|time:"G:i" }}</a>
-                  {% else %}
-                    <a class="boton-hora" href="{% url 'entrar' %}?next={{ url|urlencode }}">{{ hora|time:"G:i" }}</a>
-                  {% endif %}
-                </li>
+              {% for hora in dia.horas %}
+                <li>{% include 'includes/hora_calendario.html' with h=hora %}</li>
               {% endfor %}
             </ul>
-          </div>
-        {% endfor %}
-      </div>
+          {% endif %}
+        </section>
+      {% endfor %}
     {% endif %}
   </section>
 
-  {# Regresar: siempre al perfil de este especialista (la vista arma la dirección con reverse) #}
-  <div class="perfil-regresar">
-    {% include 'includes/regresar.html' with url=url_perfil %}
-  </div>
+  {% if tiene_horario %}{% include 'includes/barra_cita.html' with nota=True %}{% endif %}
   {% endwith %}
 {% endblock %}
 
 {% block scripts %}
-  {% if calendario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
+  {% if tiene_horario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
 {% endblock %}

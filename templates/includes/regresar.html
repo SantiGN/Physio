@@ -4,6 +4,9 @@
   "destino" es el nombre de una ruta de urls.py.
   Opcional: "url" es una dirección ya armada en la vista con reverse()
   (nunca una que escribió el usuario). Si viene, se usa en lugar de "destino".
+  Opcional: "compacto" muestra solo la flecha (cuadro crema arriba a la izquierda,
+  como en Perfil del especialista y Calendario). El texto "Regresar" queda para
+  los lectores de pantalla.
 {% endcomment %}
 <a class="boton-regresar" href="{% if url %}{{ url }}{% else %}{% url destino %}{% endif %}">
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
@@ -11,5 +14,5 @@
        aria-hidden="true" focusable="false">
     <path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>
   </svg>
-  Regresar
+  {% if compacto %}<span class="solo-lector">Regresar</span>{% else %}Regresar{% endif %}
 </a>

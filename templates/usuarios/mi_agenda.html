@@ -74,7 +74,7 @@
             {% include 'includes/form_horario.html' with action=dia.url_agregar titulo='Nuevo rango' %}
           {% else %}
             <p><strong>Día libre</strong></p>
-            <p>Este día no recibes citas. ¡Aprovéchalo para descansar! 😉</p>
+            <p>Este día no recibes citas. Aprovéchalo para descansar.</p>
             <a class="boton-chico boton-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
               Agregar horario<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
             </a>

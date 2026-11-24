@@ -1,3 +1,4 @@
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from axes.helpers import get_client_ip_address
@@ -18,6 +19,7 @@ from django.http import FileResponse, Http404, HttpResponseServerError, JsonResp
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
+from django.utils.formats import date_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -47,7 +49,7 @@ from .forms import (
 from .middleware import segundos_restantes
 from .models import (
     Cita, HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario,
-    formatear_ubicacion, normalizar_texto,
+    formatear_ubicacion, formato_hora, normalizar_texto,
 )
 
 
@@ -625,12 +627,22 @@ def perfil_especialista(request, pk):
     (igual en los tres casos, así no se revela cuáles existen).
     """
     perfil = get_object_or_404(perfiles_publicos(), pk=pk)
+    calendario = calendario_publico(perfil)
+    # Calendario corto del perfil: solo los días en que atiende. Empieza en el primer
+    # día con horas libres (si no hay ninguno, en el primer día que atiende).
+    dias = [dia for dia in calendario if dia['atiende']]
+    primero = next((dia for dia in dias if dia['libres']), dias[0] if dias else None)
+    for dia in dias:
+        dia['es_inicial'] = dia is primero
     # Los botones llevan el número del perfil, para que "Regresar" vuelva aquí
     return render(request, 'usuarios/perfil_especialista.html', {
         'perfil': perfil,
         'url_chat': f"{reverse('chat')}?perfil={perfil.pk}",
         'url_agendar': reverse('agendar_cita', args=[perfil.pk]),
         'regresar_url': url_regresar_a_busqueda(request.GET),
+        'tiene_horario': bool(calendario),
+        'calendario': dias,
+        'dia_inicial': primero,
     })
 
 
@@ -643,10 +655,11 @@ def agendar_cita(request, pk):
     Pedir la hora sí requiere sesión: eso lo revisa SolicitarCitaView.
     """
     perfil = get_object_or_404(perfiles_publicos(), pk=pk)
+    calendario = calendario_publico(perfil)
     return render(request, 'usuarios/agendar_cita.html', {
         'perfil': perfil,
-        'calendario': calendario_publico(perfil),
-        'tiene_horario': HorarioAtencion.objects.filter(especialista=perfil.usuario).exists(),
+        'calendario': calendario,
+        'tiene_horario': bool(calendario),
         'url_perfil': reverse('perfil_especialista', args=[perfil.pk]),
     })
 
@@ -662,14 +675,56 @@ def url_solicitar_cita(perfil_pk, fecha, hora):
 
 
 def calendario_publico(perfil):
-    """Calendario de "Agendar cita": [(fecha, [(hora, url para pedirla), ...]), ...].
+    """Calendario de "Agendar cita" y del perfil: un diccionario por cada uno de los 28 días.
 
-    Solo fechas y horas libres (ver usuarios/agenda.py): nunca datos de otras personas.
+        {'fecha': date, 'id': 'dia-2026-11-30', 'atiende': True,
+         'mes': 'Noviembre 2026', 'libres': 3,
+         'horas': [{'hora': time, 'estado': 'libre' | 'reservado',
+                    'url': '/citas/solicitar/?...', 'etiqueta': 'lunes 30 de noviembre · 9:00'}]}
+
+    Solo fechas, horas y el estado libre/reservado (ver usuarios/agenda.py): nunca
+    datos de otras personas. La url y la etiqueta solo van en las horas libres.
+    Lista vacía si el especialista no tiene horario.
     """
-    return [
-        (fecha, [(hora, url_solicitar_cita(perfil.pk, fecha, hora)) for hora in horas])
-        for fecha, horas in horarios_libres(perfil.usuario)
-    ]
+    dias = []
+    for fecha, atiende, horas in agenda.calendario_completo(perfil.usuario):
+        dia = {
+            'fecha': fecha,
+            'id': f'dia-{fecha.isoformat()}',
+            'atiende': atiende,
+            'mes': date_format(fecha, 'F Y').capitalize(),
+            'horas': [],
+            'libres': 0,
+        }
+        etiqueta_dia = date_format(fecha, 'l j \\d\\e F').lower()
+        for hora, estado in horas:
+            datos = {'hora': hora, 'estado': estado}
+            if estado == agenda.LIBRE:
+                dia['libres'] += 1
+                datos['url'] = url_solicitar_cita(perfil.pk, fecha, hora)
+                datos['etiqueta'] = f'{etiqueta_dia} · {formato_hora(hora)}'
+            dia['horas'].append(datos)
+        dias.append(dia)
+    return dias
+
+
+def proximo_horario(especialista):
+    """Texto del próximo horario libre ('Hoy 16:00', 'Mañana 9:00', 'lun 30 nov 9:00'), o ''.
+
+    Lo usan las tarjetas de la búsqueda. Solo fecha y hora: ningún dato de nadie más.
+    """
+    libres = horarios_libres(especialista)
+    if not libres:
+        return ''
+    fecha, horas = libres[0]
+    hoy = agenda.ahora_local().date()
+    if fecha == hoy:
+        dia = 'Hoy'
+    elif fecha == hoy + timedelta(days=1):
+        dia = 'Mañana'
+    else:
+        dia = date_format(fecha, 'D j M').lower().replace('.', '')
+    return f'{dia} {formato_hora(horas[0])}'
 
 
 # ===== Directorio y búsqueda de especialistas (RF-07) =====
@@ -872,6 +927,9 @@ def buscar_especialistas(request):
 
     # get_page() acepta números inválidos o fuera de rango sin fallar
     pagina = Paginator(perfiles, POR_PAGINA).get_page(filtros['pagina'] or 1)
+    # "Próximo horario" de cada tarjeta (solo los 10 de esta página)
+    for perfil in pagina.object_list:
+        perfil.proximo_horario = proximo_horario(perfil.usuario)
     # Filtros sin la página: se reusan en los enlaces de paginación
     sin_pagina = {campo: filtros[campo] for campo in ('q', 'estado', 'ciudad', 'municipio')}
     filtros_url = filtros_en_url(sin_pagina)

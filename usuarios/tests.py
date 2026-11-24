@@ -946,26 +946,63 @@ class PerfilPublicoTests(TestCase):
         # next lleva la página Próximamente con ?perfil= codificado (%3F = "?", %3D = "=")
         self.assertContains(respuesta, f'href="{entrar}?next=/chat/%3Fperfil%3D{pk}"')
         self.assertContains(respuesta, '¡Escríbeme!')
-        # "Agendar cita" lleva a la página del calendario, que se ve sin sesión
-        self.assertContains(respuesta, f'href="/especialistas/{pk}/agendar/">Agendar cita</a>')
 
     def test_botones_con_sesion(self):
         paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
         self.client.force_login(paciente)
         respuesta = self.client.get(self.url)
         self.assertContains(respuesta, f'href="/chat/?perfil={self.perfil.pk}"')
-        self.assertContains(
-            respuesta, f'href="/especialistas/{self.perfil.pk}/agendar/">Agendar cita</a>')
         self.assertContains(self.client.get(reverse('chat')), 'Próximamente')
 
-    def test_ya_no_tiene_calendario_ni_dice_solicitar_cita(self):
+    def agregar_lunes(self):
         HorarioAtencion.objects.create(especialista=self.doctor, dia_semana=0,
                                        hora_inicio=hora_del_dia(9), hora_fin=hora_del_dia(13))
+
+    def test_ya_no_tiene_el_boton_agendar_cita_sino_ver_mas_horarios(self):
+        """El diseño "Perfil del especialista" trae un calendario corto y "Ver más horarios"."""
+        self.agregar_lunes()
+        pk = self.perfil.pk
+        for iniciar_sesion in (False, True):
+            with self.subTest(con_sesion=iniciar_sesion):
+                if iniciar_sesion:
+                    self.client.force_login(
+                        Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA))
+                respuesta = self.client.get(self.url)
+                # Ver más horarios lleva al calendario completo, que se ve sin sesión
+                self.assertContains(
+                    respuesta, f'href="/especialistas/{pk}/agendar/">Ver más horarios</a>')
+                self.assertNotContains(respuesta, '>Agendar cita</a>')
+
+    def test_calendario_corto_con_leyenda_y_barra_de_abajo(self):
+        self.agregar_lunes()
+        # Lunes 23 de noviembre de 2026, 10:30 (hora de México)
+        lunes = datetime(2026, 11, 23, 10, 30, tzinfo=ZoneInfo('America/Mexico_City'))
+        with mock.patch('usuarios.agenda.ahora_local', return_value=lunes):
+            respuesta = self.client.get(self.url)
+        for texto in ('id="calendario"', 'Calendario disponible', 'js/calendario.js',
+                      'data-barra-cita', 'Solicitar cita', 'Horarios del lunes 23',
+                      'Libre', 'Elegido', 'Reservado', 'No atiende'):
+            self.assertContains(respuesta, texto)
+        html = respuesta.content.decode()
+        # Solo se ven los días en que atiende (4 lunes) y el primero con horas libres
+        self.assertEqual(html.count('data-dia-panel'), 4)
+        self.assertEqual(len(re.findall(r'data-dia-panel[^>]*hidden', html)), 3)
+        # Hoy son las 10:30: 11:00 y 12:00 siguen libres (en 24 horas, sin cero al inicio)
+        self.assertIn('data-etiqueta="lunes 23 de noviembre · 11:00">11:00</a>', html)
+        self.assertNotIn('>9:00<', html.split('data-dia-panel', 2)[1])
+
+    def test_sin_horario_dice_que_no_lo_publica_y_no_trae_calendario(self):
         respuesta = self.client.get(self.url)
-        for texto in ('id="calendario"', 'Horarios disponibles', 'class="boton-hora"',
-                      'js/calendario.js', '/citas/solicitar/', 'Solicitar cita',
-                      'todavía no publica su horario'):
+        self.assertContains(respuesta, 'Este especialista todavía no publica su horario.')
+        for texto in ('Ver más horarios', 'js/calendario.js', 'data-barra-cita',
+                      'class="boton-hora"'):
             self.assertNotContains(respuesta, texto)
+
+    def test_tiene_la_flecha_de_regresar_y_el_pie(self):
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'class="boton-regresar" href="/"')
+        for texto in ('Términos y condiciones', 'Política de privacidad', 'Ayuda'):
+            self.assertContains(respuesta, texto)
 
     def test_sin_datos_opcionales_no_muestra_edad_ni_precio(self):
         PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(
@@ -1700,7 +1737,8 @@ class EspecialidadesTests(TestCase):
             with self.subTest(ruta=ruta):
                 html, campo, _ = self.lista_sugerencias(ruta)
                 self.assertNotIn('<datalist', html)
-                self.assertIn('placeholder="Ej. Laura o Fisioterapia deportiva"', campo)
+                # Texto del diseño "Inicio": el campo busca por nombre, especialidad o ciudad
+                self.assertIn('placeholder="Nombre, especialidad o ciudad"', campo)
                 # las 17, en el orden de especialidades.py
                 self.assertEqual(self.opciones(html, 'especialidad'), list(ESPECIALIDADES))
                 self.assertIn('js/sugerencias.js', html)
@@ -3702,7 +3740,7 @@ class MiAgendaTests(TestCase):
     """Mi agenda: una tarjeta por día para ver, agregar y eliminar rangos."""
 
     url = reverse('mi_agenda')
-    DIA_LIBRE = 'Este día no recibes citas. ¡Aprovéchalo para descansar! 😉'
+    DIA_LIBRE = 'Este día no recibes citas. Aprovéchalo para descansar.'
 
     def setUp(self):
         self.luis = crear_especialista('luis', 'Luis', 'Pérez')
@@ -4151,7 +4189,7 @@ class CalendarioTests(TestCase):
 
     def test_la_pagina_muestra_las_horas_como_botones(self, _ahora):
         respuesta = self.client.get(self.url)
-        self.assertContains(respuesta, 'Horarios disponibles')
+        self.assertContains(respuesta, 'Calendario disponible')
         self.assertContains(respuesta, 'id="calendario"')
         self.assertContains(respuesta, 'js/calendario.js')
         html = respuesta.content.decode()
@@ -4210,7 +4248,7 @@ class AgendarCitaTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertTemplateUsed(respuesta, 'usuarios/agendar_cita.html')
         self.assertTemplateUsed(respuesta, 'base.html')  # trae el aviso de sesión
-        self.assertContains(respuesta, '<h1>Agendar cita</h1>')
+        self.assertContains(respuesta, '<h1>Calendario disponible</h1>')
 
     def test_resumen_del_especialista(self, _ahora):
         respuesta = self.client.get(self.url)
@@ -4260,7 +4298,7 @@ class AgendarCitaTests(TestCase):
 
     def test_el_perfil_enlaza_a_esta_pagina(self, _ahora):
         respuesta = self.client.get(self.url_perfil)
-        self.assertContains(respuesta, f'href="{self.url}">Agendar cita</a>')
+        self.assertContains(respuesta, f'href="{self.url}">Ver más horarios</a>')
 
     def test_horas_en_24_horas_sin_cero_al_inicio(self, _ahora):
         agregar_horario(self.luis, MARTES, '15:00', '19:00')
@@ -5217,3 +5255,159 @@ class DatosEjemploCitasTests(TestCase):
             with self.subTest(estado=cita.estado):
                 self.assertGreater(cita.fecha_hora, ahora)
                 self.assertEqual(cita.especialista.rol, Usuario.Rol.DOCTOR)
+
+
+class CalendarioCuatroEstadosTests(CitasBase):
+    """Agendar cita muestra todos los horarios con sus cuatro estados (diseño "Calendario completo").
+
+    Luis atiende los lunes de 9:00 a 13:00. Hoy es lunes 23 de noviembre, 10:30.
+    """
+
+    def setUp(self):
+        super().setUp()
+        crear_cita(self.ana, self.luis, '2026-11-30 10:00')   # lunes 30, 10:00: reservada
+        self.html = self.client.get(self.url_agendar).content.decode()
+
+    def seccion(self, dia):
+        """El HTML de la sección de un día (por ejemplo 'dia-2026-11-30')."""
+        inicio = self.html.index(f'id="{dia}"')
+        fin = self.html.find('</section>', inicio)
+        return self.html[inicio:fin]
+
+    def test_libre_es_un_enlace_a_confirmar_cita(self):
+        lunes = self.seccion('dia-2026-11-30')
+        self.assertIn('data-etiqueta="lunes 30 de noviembre · 9:00">9:00</a>', lunes)
+        self.assertIn('class="boton-hora" href="/entrar/?next=/citas/solicitar/', lunes)  # sin sesión
+        for hora in ('11:00', '12:00'):
+            self.assertIn(f'>{hora}</a>', lunes)
+
+    def test_reservado_no_es_enlace_y_dice_la_palabra(self):
+        lunes = self.seccion('dia-2026-11-30')
+        self.assertIn('<span class="hora-reservada" aria-disabled="true">'
+                      '<span>10:00</span><span>Reservado</span></span>', lunes)
+        self.assertNotIn('hora=10:00', lunes)
+        self.assertNotIn('>10:00</a>', lunes)
+
+    def test_reservado_no_revela_quien_la_tiene(self):
+        for dato in ('Ana', 'López', 'ana@correo-privado.example', '55 1111 2222'):
+            self.assertNotIn(dato, self.html)
+
+    def test_dia_sin_horario_dice_no_atiende(self):
+        martes = self.seccion('dia-2026-11-24')
+        self.assertIn('<p class="dia-no-atiende">No atiende</p>', martes)
+        self.assertNotIn('boton-hora', martes)
+        # En la fila de días va con diagonales y el aviso para lectores de pantalla
+        self.assertRegex(self.html,
+                         r'class="calendario-dia dia-sin-atencion"\s+href="#dia-2026-11-24"')
+
+    def test_estan_los_28_dias_y_los_dias_con_horario_no_dicen_no_atiende(self):
+        self.assertEqual(self.html.count('class="calendario-seccion"'), 28)
+        self.assertEqual(self.html.count('<p class="dia-no-atiende">'), 24)  # 4 lunes atienden
+        self.assertNotIn('dia-no-atiende', self.seccion('dia-2026-11-30'))
+
+    def test_hoy_solo_las_horas_que_no_han_empezado(self):
+        hoy = self.seccion('dia-2026-11-23')  # son las 10:30
+        self.assertNotIn('>9:00<', hoy)
+        self.assertNotIn('>10:00<', hoy)
+        self.assertIn('>11:00</a>', hoy)
+
+    def test_dia_con_todo_reservado_muestra_solo_reservados(self):
+        for hora in ('09:00', '11:00', '12:00'):
+            crear_cita(self.beto, self.luis, f'2026-11-30 {hora}')
+        self.html = self.client.get(self.url_agendar).content.decode()
+        lunes = self.seccion('dia-2026-11-30')
+        self.assertEqual(lunes.count('Reservado'), 4)
+        self.assertNotIn('boton-hora', lunes)
+
+    def test_leyenda_con_los_cuatro_estados(self):
+        self.assertEqual(self.html.count('class="leyenda"'), 1)
+        for estado in ('leyenda-libre', 'leyenda-elegido', 'leyenda-reservado',
+                       'leyenda-no-atiende'):
+            self.assertIn(estado, self.html)
+
+    def test_barra_de_abajo_con_solicitar_cita(self):
+        self.assertIn('data-barra-cita', self.html)
+        self.assertIn('Solicitar cita', self.html)
+        self.assertIn('Cada cita dura una hora', self.html)
+        self.assertIn('con-barra-cita', self.html)  # la barra no tapa el final de la página
+
+    def test_sin_emojis_en_la_pagina(self):
+        self.assertIsNone(re.search('[\U0001F300-\U0001FAFF☀-➿⭐]', self.html))
+
+    def test_el_pie_con_enlaces_va_en_el_inicio(self):
+        self.assertContains(self.client.get(reverse('inicio')), 'Política de privacidad')
+
+
+@mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)
+class CalendarioCompletoFuncionTests(TestCase):
+    """usuarios.agenda.calendario_completo: todos los horarios con su estado."""
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        self.ana = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+
+    def dias(self):
+        from .agenda import calendario_completo
+        return {fecha: (atiende, horas)
+                for fecha, atiende, horas in calendario_completo(self.luis.usuario)}
+
+    def test_sin_horario_regresa_lista_vacia(self, _ahora):
+        HorarioAtencion.objects.all().delete()
+        from .agenda import calendario_completo
+        self.assertEqual(calendario_completo(self.luis.usuario), [])
+
+    def test_28_dias_con_atiende_y_estados(self, _ahora):
+        crear_cita(self.ana, self.luis, '2026-11-30 10:00', Cita.Estado.CONFIRMADA)
+        dias = self.dias()
+        self.assertEqual(len(dias), 28)
+        self.assertEqual(dias[date(2026, 11, 24)], (False, []))          # martes
+        atiende, horas = dias[date(2026, 11, 30)]
+        self.assertTrue(atiende)
+        self.assertEqual(horas, [(h('09:00'), 'libre'), (h('10:00'), 'reservado'),
+                                 (h('11:00'), 'libre'), (h('12:00'), 'libre')])
+
+    def test_las_canceladas_y_rechazadas_dejan_la_hora_libre(self, _ahora):
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CANCELADA)
+        crear_cita(self.ana, self.luis, '2026-11-30 10:00', Cita.Estado.RECHAZADA)
+        estados = [estado for _hora, estado in self.dias()[date(2026, 11, 30)][1]]
+        self.assertEqual(estados, ['libre'] * 4)
+
+    def test_hoy_sin_horas_pendientes_atiende_pero_sin_horas(self, _ahora):
+        with mock.patch('usuarios.agenda.ahora_local',
+                        return_value=datetime(2026, 11, 23, 17, 30, tzinfo=MEXICO)):
+            self.assertEqual(self.dias()[date(2026, 11, 23)], (True, []))
+
+
+class ProximoHorarioEnLaBusquedaTests(TestCase):
+    """Las tarjetas del inicio y de la búsqueda muestran el próximo horario libre."""
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        self.ana = crear_especialista('ana', 'Ana', 'García')  # sin horario
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        agregar_horario(self.luis, MARTES, '15:00', '18:00')
+
+    def texto(self, ahora):
+        with mock.patch('usuarios.agenda.ahora_local', return_value=ahora):
+            return self.client.get(reverse('inicio')).content.decode()
+
+    def test_hoy(self):
+        self.assertIn('Próximo horario: Hoy 11:00', self.texto(AHORA))
+
+    def test_manana(self):
+        self.assertIn('Próximo horario: Mañana 15:00',
+                      self.texto(datetime(2026, 11, 23, 14, 0, tzinfo=MEXICO)))
+
+    def test_otro_dia(self):
+        # El viernes 27 por la tarde: el siguiente horario es el lunes 30
+        html = self.texto(datetime(2026, 11, 27, 18, 0, tzinfo=MEXICO))
+        self.assertRegex(html, r'Próximo horario: lun 30 nov 9:00')
+
+    def test_sin_horario_no_muestra_el_boton(self):
+        html = self.texto(AHORA)
+        self.assertEqual(html.count('Próximo horario'), 1)  # solo Luis; Ana no tiene
+
+    def test_el_boton_lleva_al_calendario_sin_sesion(self):
+        self.assertIn(f'href="/especialistas/{self.luis.pk}/agendar/">Próximo horario',
+                      self.texto(AHORA))

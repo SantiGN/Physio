@@ -17,6 +17,11 @@ Configuración sensible en .env (python-decouple). Nunca leer, mostrar ni subir 
 Móvil primero (390 px), responsivo. Fuente Poppins.
 Colores: fondo #345175, crema #F4E8D2, oscuro #0A1D36, azul claro #D3E2F5,
 azul medio #7D96B5 (solo bordes), blanco #FFFFFF.
+- Diseños de referencia en docs/disenos/ (PNG de 390 px, con el nombre de cada pantalla, por ejemplo "Inicio.png"). Antes de crear o cambiar una pantalla, compárala con su diseño. Si no existe, sigue el estilo de las pantallas parecidas.
+- Adapta las plantillas y el CSS que ya existen; no copies el HTML de los diseños.
+- Sin emojis en la interfaz (ni en textos, ni en botones, ni en mensajes). Los íconos son SVG.
+- No uses solo el color para dar información: cada estado lleva también texto, borde o patrón.
+- Si un diseño muestra datos que la app todavía no tiene (calificaciones, distancia), no los inventes: deja esa parte fuera hasta que exista el dato.
 
 ## Seguridad
 Obligatoria para todo el código futuro.

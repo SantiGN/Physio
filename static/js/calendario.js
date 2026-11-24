@@ -1,60 +1,150 @@
-// Calendario del perfil público: convierte la lista de días en pestañas.
-// Sin JavaScript se ve la lista completa (que se desplaza) y todo funciona igual:
-// cada hora es un enlace normal. Este archivo NO consulta al servidor.
+// Calendario de Agendar cita y del perfil público. Mejora la página; NO consulta al servidor.
+// Sin este archivo todo funciona: los días son enlaces que bajan a su sección y cada
+// hora libre es un enlace a "Confirmar cita". Con este archivo se agrega:
+//   - Elegir una hora (estado "Elegido") y la barra de abajo con el botón "Solicitar cita".
+//   - Agendar cita: flechas para mover la fila de días y el nombre del mes.
+//   - Perfil: un día a la vez, con flechas para cambiar de día y para mover las horas.
 (function () {
-  var barra = document.querySelector('[data-calendario-dias]');
-  var lista = document.querySelector('[data-calendario-lista]');
-  if (!barra || !lista) return;
+  var raiz = document.querySelector('[data-calendario]');
+  if (!raiz) return;
 
-  var pestanas = Array.prototype.slice.call(barra.querySelectorAll('.calendario-dia'));
-  if (!pestanas.length) return;
+  var barra = document.querySelector('[data-barra-cita]');
+  var textoBarra = barra && barra.querySelector('[data-barra-texto]');
+  var botonBarra = barra && barra.querySelector('[data-barra-boton]');
+  var elegida = null;
 
-  // Roles para lectores de pantalla: una lista de pestañas con sus paneles
-  barra.setAttribute('role', 'tablist');
-  barra.setAttribute('aria-label', 'Días disponibles');
-  pestanas.forEach(function (pestana) {
-    var panel = document.getElementById(pestana.dataset.panel);
-    pestana.setAttribute('role', 'tab');
-    pestana.setAttribute('aria-controls', panel.id);
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', pestana.id);
-    pestana.addEventListener('click', function () { elegir(pestana, false); });
-  });
-
-  function elegir(elegida, enfocar) {
-    pestanas.forEach(function (pestana) {
-      var activa = pestana === elegida;
-      pestana.setAttribute('aria-selected', activa ? 'true' : 'false');
-      pestana.tabIndex = activa ? 0 : -1; // Tab entra a la pestaña elegida; las flechas cambian
-      document.getElementById(pestana.dataset.panel).hidden = !activa;
-    });
-    // Que la pestaña elegida se vea dentro de la barra que se desliza
-    elegida.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (enfocar) elegida.focus();
+  function lista(selector, dentro) {
+    return Array.prototype.slice.call((dentro || raiz).querySelectorAll(selector));
   }
 
-  // Flechas izquierda/derecha, Inicio y Fin para moverse entre días con el teclado
-  barra.addEventListener('keydown', function (evento) {
-    var actual = pestanas.indexOf(document.activeElement);
-    if (actual < 0) return;
-    var siguiente = {
-      ArrowRight: Math.min(actual + 1, pestanas.length - 1),
-      ArrowLeft: Math.max(actual - 1, 0),
-      Home: 0,
-      End: pestanas.length - 1
-    }[evento.key];
-    if (siguiente === undefined) return;
-    evento.preventDefault();
-    elegir(pestanas[siguiente], true);
-  });
+  // Hace aparecer un botón de flecha (empiezan ocultos: sin JavaScript no sirven)
+  function activar(boton) {
+    if (boton) boton.hidden = false;
+  }
 
-  barra.hidden = false;
-  lista.classList.add('con-pestanas');
-  // Al cargar no movemos la página: solo marcamos el primer día
-  pestanas.forEach(function (pestana, i) {
-    var activa = i === 0;
-    pestana.setAttribute('aria-selected', activa ? 'true' : 'false');
-    pestana.tabIndex = activa ? 0 : -1;
-    document.getElementById(pestana.dataset.panel).hidden = !activa;
-  });
+  // Desplaza una fila de lado; respeta "reducir movimiento" del sistema
+  function desplazar(fila, direccion) {
+    var suave = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var paso = Math.max(fila.clientWidth * 0.8, 120) * direccion;
+    if (fila.scrollBy) {
+      fila.scrollBy({ left: paso, behavior: suave ? 'smooth' : 'auto' });
+    } else {
+      fila.scrollLeft += paso;
+    }
+  }
+
+  // Deshabilita la flecha cuando ya no hay más para ese lado
+  function revisarExtremos(fila, anterior, siguiente) {
+    if (anterior) anterior.disabled = fila.scrollLeft <= 0;
+    if (siguiente) siguiente.disabled = fila.scrollLeft + fila.clientWidth >= fila.scrollWidth - 1;
+  }
+
+  // ===== Barra de abajo y estado "Elegido" =====
+  var enlacesHora = lista('a.boton-hora');
+  if (barra && textoBarra && botonBarra) {
+    barra.hidden = false;
+
+    enlacesHora.forEach(function (enlace) {
+      enlace.addEventListener('click', function (evento) {
+        evento.preventDefault(); // no sale de la página: solo elige
+        elegir(enlace);
+      });
+    });
+
+    // Mientras no haya hora elegida, el botón no hace nada
+    botonBarra.addEventListener('click', function (evento) {
+      if (botonBarra.getAttribute('aria-disabled') === 'true') evento.preventDefault();
+    });
+  }
+
+  function elegir(enlace) {
+    if (elegida) {
+      elegida.classList.remove('es-elegida');
+      elegida.removeAttribute('aria-current');
+    }
+    elegida = enlace;
+    enlace.classList.add('es-elegida');
+    enlace.setAttribute('aria-current', 'true');
+    textoBarra.textContent = enlace.getAttribute('data-etiqueta') || '';
+    botonBarra.href = enlace.href;
+    botonBarra.removeAttribute('aria-disabled');
+    // En Agendar cita, el día de la hora elegida queda marcado en la fila de días
+    var seccion = enlace.closest ? enlace.closest('.calendario-seccion') : null;
+    if (seccion) marcarDia(seccion.id);
+  }
+
+  // ===== Agendar cita: fila de días =====
+  var filaDias = raiz.querySelector('[data-calendario-dias]');
+  var nombreMes = raiz.querySelector('[data-mes]');
+  var chips = filaDias ? lista('.calendario-dia', filaDias) : [];
+
+  function marcarDia(id) {
+    chips.forEach(function (chip) {
+      var es = chip.getAttribute('href') === '#' + id;
+      chip.classList.toggle('es-dia-elegido', es);
+      if (es) {
+        chip.setAttribute('aria-current', 'date');
+        if (nombreMes) nombreMes.textContent = chip.getAttribute('data-mes') || '';
+        if (chip.scrollIntoView) chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else {
+        chip.removeAttribute('aria-current');
+      }
+    });
+  }
+
+  if (filaDias) {
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        marcarDia(chip.getAttribute('href').slice(1));
+      });
+    });
+    var diasAnterior = raiz.querySelector('[data-dias-anterior]');
+    var diasSiguiente = raiz.querySelector('[data-dias-siguiente]');
+    if (diasAnterior && diasSiguiente) {
+      activar(diasAnterior);
+      activar(diasSiguiente);
+      diasAnterior.addEventListener('click', function () { desplazar(filaDias, -1); });
+      diasSiguiente.addEventListener('click', function () { desplazar(filaDias, 1); });
+      filaDias.addEventListener('scroll', function () {
+        revisarExtremos(filaDias, diasAnterior, diasSiguiente);
+      });
+      revisarExtremos(filaDias, diasAnterior, diasSiguiente);
+    }
+  }
+
+  // ===== Perfil: un día a la vez =====
+  var paneles = lista('[data-dia-panel]');
+  if (paneles.length) {
+    var titulo = raiz.querySelector('[data-dia-titulo]');
+    var diaAnterior = raiz.querySelector('[data-dia-anterior]');
+    var diaSiguiente = raiz.querySelector('[data-dia-siguiente]');
+    var franjaAnterior = raiz.querySelector('[data-franja-anterior]');
+    var franjaSiguiente = raiz.querySelector('[data-franja-siguiente]');
+    var indice = 0;
+    paneles.forEach(function (panel, i) { if (!panel.hidden) indice = i; });
+
+    var panelActual = function () { return paneles[indice]; };
+
+    var mostrarDia = function (nuevo) {
+      indice = Math.max(0, Math.min(paneles.length - 1, nuevo));
+      paneles.forEach(function (panel, i) { panel.hidden = i !== indice; });
+      if (titulo) titulo.textContent = panelActual().getAttribute('data-titulo') || '';
+      if (diaAnterior) diaAnterior.disabled = indice === 0;
+      if (diaSiguiente) diaSiguiente.disabled = indice === paneles.length - 1;
+      panelActual().scrollLeft = 0;
+      revisarExtremos(panelActual(), franjaAnterior, franjaSiguiente);
+    };
+
+    [diaAnterior, diaSiguiente, franjaAnterior, franjaSiguiente].forEach(activar);
+    if (diaAnterior) diaAnterior.addEventListener('click', function () { mostrarDia(indice - 1); });
+    if (diaSiguiente) diaSiguiente.addEventListener('click', function () { mostrarDia(indice + 1); });
+    if (franjaAnterior) franjaAnterior.addEventListener('click', function () { desplazar(panelActual(), -1); });
+    if (franjaSiguiente) franjaSiguiente.addEventListener('click', function () { desplazar(panelActual(), 1); });
+    paneles.forEach(function (panel) {
+      panel.addEventListener('scroll', function () {
+        if (panel === panelActual()) revisarExtremos(panel, franjaAnterior, franjaSiguiente);
+      });
+    });
+    mostrarDia(indice);
+  }
 })();
