@@ -12,7 +12,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from .models import PerfilEspecialista, SolicitudVerificacion, Usuario
+from .models import HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario
 
 @admin.register(Usuario)
 class UsuarioAdmin(UserAdmin):
@@ -50,6 +50,19 @@ class PerfilEspecialistaAdmin(admin.ModelAdmin):
     list_filter = ('estado_verificacion', 'estado')
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad', 'municipio')
+
+
+@admin.register(HorarioAtencion)
+class HorarioAtencionAdmin(admin.ModelAdmin):
+    """Horarios de atención (RF-14). Al guardar, Django revisa HorarioAtencion.clean():
+    fin después del inicio, al menos una hora y sin encimarse con otro rango."""
+
+    list_display = ('especialista', 'dia_semana', 'hora_inicio', 'hora_fin')
+    list_filter = ('dia_semana',)
+    search_fields = ('especialista__username', 'especialista__first_name',
+                     'especialista__last_name')
+    list_select_related = ('especialista',)
+    ordering = ('especialista__first_name', 'especialista__last_name', 'dia_semana', 'hora_inicio')
 
 
 # --- Solicitudes de verificación (RF-05) ---

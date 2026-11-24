@@ -715,3 +715,160 @@ a.barra-usuario:hover { text-decoration: underline; }
 
 .aviso a { color: var(--oscuro); font-weight: 600; }
 .enlace-quitar-filtros { display: inline-flex; align-items: center; min-height: var(--alto-tocable); }
+
+/* ===== Agendar cita: resumen del especialista ===== */
+.agendar-resumen {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  overflow-wrap: anywhere;
+}
+.agendar-resumen-datos { min-width: 0; }
+.agendar-resumen p { margin: 0; }
+.agendar-resumen-nombre { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
+.agendar-resumen-especialidad { font-weight: 500; }
+.agendar-resumen .agendar-resumen-precio { margin-top: 4px; font-weight: 600; }
+
+/* ===== Calendario de "Agendar cita" (RF-14) ===== */
+.calendario-nota { margin-bottom: 12px; font-size: 0.875rem; }
+
+/* Pestañas de días: una fila que se desliza de lado con el dedo */
+.calendario-dias {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px 12px;   /* llega a las orillas de la tarjeta */
+  padding: 4px 16px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+.calendario-dias[hidden] { display: none; }
+.calendario-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 64px;
+  min-height: 72px;
+  padding: 6px 4px;
+  background: var(--blanco);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.calendario-dia strong { font-size: 1.25rem; font-weight: 600; }
+.calendario-dia[aria-selected="true"] {
+  background: var(--oscuro);
+  color: var(--blanco);
+}
+.calendario-dia:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+
+/* Sin JavaScript: todos los días en una lista que se desplaza */
+.calendario-lista { max-height: 420px; overflow-y: auto; }
+.calendario-lista.con-pestanas { max-height: none; overflow: visible; }
+.calendario-panel + .calendario-panel { margin-top: 16px; }
+.calendario-fecha { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 600; }
+.calendario-fecha::first-letter { text-transform: uppercase; }
+
+/* Horas como botones: 3 por fila en móvil, más en pantallas anchas */
+.calendario-horas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.perfil-tarjeta a.boton-hora,
+.boton-hora {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--alto-control);
+  background: var(--oscuro);
+  color: var(--blanco);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  font-weight: 600;
+  text-decoration: none;
+}
+.boton-hora:hover { text-decoration: underline; }
+.boton-hora:active { transform: translateY(1px); }
+.perfil-tarjeta a.boton-hora:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+
+/* ===== Mi agenda (horario del especialista) ===== */
+.agenda-fila { display: flex; gap: 8px; }
+.agenda-fila .campo { flex: 1; min-width: 0; }
+
+.agenda-dias { display: flex; flex-direction: column; gap: 12px; margin: 0 0 24px; padding: 0; list-style: none; }
+.agenda-dia {
+  padding: 12px 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+}
+.agenda-dia h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+.agenda-dia p { margin: 0; font-size: 0.875rem; }
+.agenda-rangos { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.agenda-rango {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agenda-rango form { margin: 0; }
+.agenda-rango-botones { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* Botones chicos de las tarjetas: Editar, Eliminar, Agregar horario (44 px para el dedo) */
+.boton-chico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--alto-tocable);
+  padding: 0 12px;
+  background: var(--blanco);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.boton-chico:hover { text-decoration: underline; }
+.agenda-dia .boton-chico:focus-visible,
+.agenda-dia a:focus-visible,
+.agenda-form select:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+.boton-agregar { margin-top: 8px; }
+
+/* "+ Agregar otro rango" */
+.enlace-agregar {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--alto-tocable);
+  margin-top: 4px;
+  color: var(--oscuro);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Formulario Desde / Hasta dentro de la tarjeta (crema): controles en blanco */
+.agenda-form { gap: 12px; margin-top: 8px; }
+.agenda-form-titulo { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+.agenda-form .campo select { background: var(--blanco); border: 1px solid var(--azul-medio); }
+.agenda-form .error-campo { background: var(--blanco); }
+.agenda-form .boton-secundario { background: var(--blanco); }
+.agenda-form-botones { display: flex; gap: 8px; }
+.agenda-form-botones .boton { flex: 1; }

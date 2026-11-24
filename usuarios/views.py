@@ -6,7 +6,9 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.contrib.auth.views import LoginView, PasswordChangeView, PasswordResetView
+from django.contrib.auth.views import (
+    LoginView, PasswordChangeView, PasswordResetView, redirect_to_login,
+)
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -16,17 +18,20 @@ from django.http import FileResponse, Http404, HttpResponseServerError, JsonResp
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
+from django.utils.formats import date_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
+from .agenda import es_horario_libre, horarios_libres, leer_fecha, leer_hora
 from .especialidades import ESPECIALIDADES
 from .forms import (
     CambiarContrasenaForm,
     DocumentosVerificacionForm,
     EliminarCuentaForm,
     EntrarForm,
+    HorarioAtencionForm,
     MiCuentaForm,
     PerfilEspecialistaForm,
     RecuperarContrasenaForm,
@@ -35,7 +40,8 @@ from .forms import (
 )
 from .middleware import segundos_restantes
 from .models import (
-    PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion, normalizar_texto,
+    HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion,
+    formato_hora, normalizar_texto,
 )
 
 
@@ -415,8 +421,171 @@ def ver_documento(request, pk, tipo):
     return respuesta
 
 
+# ===== Mi agenda: horario de atención (RF-14, CU-16) =====
+
+DIAS_SEMANA = dict(HorarioAtencion.DiaSemana.choices)  # 0 -> 'Lunes' ... 6 -> 'Domingo'
+
+
+def url_dia_agenda(dia):
+    """/mi-agenda/#dia-0: Mi agenda, ya bajada hasta la tarjeta de ese día."""
+    return f"{reverse('mi_agenda')}#dia-{dia}"
+
+
+def numero_de_parametro(valor, largo_max=9):
+    """'12' -> 12; cualquier otra cosa ('-1', 'hola', '²', '') -> None."""
+    if valor and valor.isascii() and valor.isdigit() and len(valor) <= largo_max:
+        return int(valor)
+    return None
+
+
+def es_verificado(perfil):
+    return perfil.estado_verificacion == PerfilEspecialista.Verificacion.VERIFICADO
+
+
+class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
+    """Horario de atención del especialista, una tarjeta por día (lunes a domingo).
+
+    Trabaja SOLO con los horarios de request.user (no hay número de especialista
+    en la dirección). RF-14 depende de RF-05: solo un especialista VERIFICADO
+    puede definir su horario; a los demás se les muestra un aviso sin formulario.
+
+    El formulario (Desde / Hasta) se abre dentro de UNA tarjeta, sin JavaScript,
+    con un parámetro en la dirección:
+      ?agregar=<día>  -> agregar un rango a ese día (0 = lunes ... 6 = domingo)
+      ?editar=<rango> -> editar ese rango (solo si es del usuario)
+    Si el parámetro no es válido (o el rango es de otro), se ignora y la
+    página se ve normal. Guardar va a AgregarHorarioView o EditarHorarioView.
+    """
+
+    template_name = 'usuarios/mi_agenda.html'
+
+    def get_perfil(self):
+        return get_object_or_404(PerfilEspecialista, usuario=self.request.user)
+
+    def mostrar(self, perfil, agregar_dia=None, editar_pk=None, form=None, status=200):
+        """Dibuja la página. Como mucho UNA tarjeta tiene el formulario abierto:
+        la del día agregar_dia, o la que tiene el rango editar_pk."""
+        dias = []
+        if es_verificado(perfil):
+            horarios = list(HorarioAtencion.objects.filter(especialista=self.request.user))
+            editando = next((h for h in horarios if h.pk == editar_pk), None)
+            if editando is None:
+                editar_pk = None  # no existe o no es suyo: se ignora
+            if agregar_dia not in DIAS_SEMANA:
+                agregar_dia = None
+            if form is None and editando is not None:
+                form = HorarioAtencionForm(instance=editando)
+            elif form is None and agregar_dia is not None:
+                form = HorarioAtencionForm()
+
+            for numero, nombre in DIAS_SEMANA.items():
+                rangos = [h for h in horarios if h.dia_semana == numero]
+                dias.append({
+                    'numero': numero,
+                    'nombre': nombre,
+                    'rangos': rangos,
+                    # Qué formulario está abierto en esta tarjeta (como mucho uno en la página)
+                    'agregando': agregar_dia == numero and editar_pk is None,
+                    'editando': any(h.pk == editar_pk for h in rangos),
+                    'url_agregar': reverse('agregar_horario', args=[numero]),
+                })
+        respuesta = self.render_to_response(self.get_context_data(
+            perfil=perfil, verificado=es_verificado(perfil), dias=dias,
+            editar_pk=editar_pk, form=form if dias else None,
+            url_agendar=reverse('agendar_cita', args=[perfil.pk]),
+        ))
+        respuesta.status_code = status
+        return respuesta
+
+    def get(self, request, *args, **kwargs):
+        return self.mostrar(
+            self.get_perfil(),
+            agregar_dia=numero_de_parametro(request.GET.get('agregar'), largo_max=1),
+            editar_pk=numero_de_parametro(request.GET.get('editar')),
+        )
+
+    def guardar(self, request, form, dia, editar_pk=None):
+        """Guarda el formulario de una tarjeta, o vuelve a dibujar esa tarjeta con
+        los errores (status 400). Común a Agregar y Editar."""
+        with transaction.atomic():
+            # "Aparta" el perfil: si llegan dos envíos al mismo tiempo, el segundo
+            # espera y ya ve el primer rango (así tampoco se enciman).
+            perfil = get_object_or_404(
+                PerfilEspecialista.objects.select_for_update(), usuario=request.user)
+            if not es_verificado(perfil):
+                messages.info(request, 'Podrás definir tu horario cuando se verifique tu cuenta.')
+                return redirect('mi_agenda')
+            if not form.is_valid():
+                return self.mostrar(perfil, agregar_dia=dia, editar_pk=editar_pk,
+                                    form=form, status=400)
+            horario = form.save()
+        accion = 'Guardaste' if editar_pk else 'Agregaste'
+        messages.success(request, f'{accion} el horario: {horario.get_dia_semana_display()} '
+                                  f'de {horario.rango_texto}.')
+        return redirect(url_dia_agenda(horario.dia_semana))
+
+
+class AgregarHorarioView(MiAgendaView):
+    """POST /mi-agenda/agregar/<día>/: botón Guardar de "Agregar horario".
+
+    El día sale de la DIRECCIÓN (la tarjeta), no del formulario, y el dueño es
+    siempre request.user. Un día fuera de 0 a 6 da 404.
+    """
+
+    def get(self, request, dia, *args, **kwargs):
+        # Esta ruta solo recibe el formulario: con GET, abre el de esa tarjeta
+        return redirect(f"{reverse('mi_agenda')}?agregar={dia}#dia-{dia}")
+
+    def post(self, request, dia, *args, **kwargs):
+        if dia not in DIAS_SEMANA:
+            raise Http404
+        form = HorarioAtencionForm(request.POST, instance=HorarioAtencion(
+            especialista=request.user, dia_semana=dia))
+        return self.guardar(request, form, dia)
+
+
+class EditarHorarioView(MiAgendaView):
+    """POST /mi-agenda/<rango>/editar/: botón Guardar de "Editar".
+
+    Busca el rango ENTRE LOS DEL USUARIO: si es de otro especialista o no
+    existe, responde 404. Solo cambian Desde y Hasta: el día y el dueño se
+    quedan como están. Al revisar que no se encime, se ignora el propio rango
+    (ver HorarioAtencion.clean).
+    """
+
+    def get(self, request, pk, *args, **kwargs):
+        return redirect(f"{reverse('mi_agenda')}?editar={pk}")
+
+    def post(self, request, pk, *args, **kwargs):
+        horario = get_object_or_404(HorarioAtencion, pk=pk, especialista=request.user)
+        form = HorarioAtencionForm(request.POST, instance=horario)
+        return self.guardar(request, form, horario.dia_semana, editar_pk=horario.pk)
+
+
+@require_POST
+def eliminar_horario(request, pk):
+    """Elimina un rango de "Mi agenda". Solo POST (con token CSRF).
+
+    Busca el rango ENTRE LOS DEL USUARIO: si es de otro especialista o no
+    existe, responde 404 (no revelamos cuál existe).
+    """
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse('mi_agenda'))
+    if not es_especialista(request.user):
+        raise PermissionDenied
+    horario = get_object_or_404(HorarioAtencion, pk=pk, especialista=request.user)
+    perfil = get_object_or_404(PerfilEspecialista, usuario=request.user)
+    if not es_verificado(perfil):
+        messages.info(request, 'Podrás cambiar tu horario cuando se verifique tu cuenta.')
+        return redirect('mi_agenda')
+    horario.delete()
+    messages.success(request, f'Eliminaste el horario: {horario.get_dia_semana_display()} '
+                              f'de {horario.rango_texto}.')
+    return redirect(url_dia_agenda(horario.dia_semana))
+
+
 class ProximamenteEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
-    """"Mi agenda" y "Mis promociones" todavía no existen.
+    """"Mis promociones" todavía no existe.
 
     "Regresar" siempre lleva a "Mi perfil y verificación" (un nombre de ruta fijo,
     nunca una dirección que venga del usuario).
@@ -454,9 +623,47 @@ def perfil_especialista(request, pk):
     return render(request, 'usuarios/perfil_especialista.html', {
         'perfil': perfil,
         'url_chat': f"{reverse('chat')}?perfil={perfil.pk}",
-        'url_cita': f"{reverse('solicitar_cita')}?perfil={perfil.pk}",
+        'url_agendar': reverse('agendar_cita', args=[perfil.pk]),
         'regresar_url': url_regresar_a_busqueda(request.GET),
     })
+
+
+def agendar_cita(request, pk):
+    """Página "Agendar cita": resumen del especialista + su calendario (RF-14).
+
+    Pública, sin sesión, igual que el perfil: solo especialistas verificados con
+    la cuenta activa; los demás reciben 404. Regresar siempre lleva al perfil de
+    este especialista (dirección armada aquí, nunca tomada de la URL).
+    Pedir la hora sí requiere sesión: eso lo revisa SolicitarCitaView.
+    """
+    perfil = get_object_or_404(perfiles_publicos(), pk=pk)
+    return render(request, 'usuarios/agendar_cita.html', {
+        'perfil': perfil,
+        'calendario': calendario_publico(perfil),
+        'tiene_horario': HorarioAtencion.objects.filter(especialista=perfil.usuario).exists(),
+        'url_perfil': reverse('perfil_especialista', args=[perfil.pk]),
+    })
+
+
+def url_solicitar_cita(perfil_pk, fecha, hora):
+    """/citas/solicitar/?perfil=3&fecha=2026-11-24&hora=09:00
+
+    urlencode codifica los valores; aquí solo van datos que armamos nosotros.
+    """
+    datos = {'perfil': perfil_pk, 'fecha': fecha.isoformat(), 'hora': f'{hora:%H:%M}'}
+    # safe=':' deja "09:00" legible en vez de "09%3A00" (los dos funcionan igual)
+    return f"{reverse('solicitar_cita')}?{urlencode(datos, safe=':')}"
+
+
+def calendario_publico(perfil):
+    """Calendario de "Agendar cita": [(fecha, [(hora, url para pedirla), ...]), ...].
+
+    Solo fechas y horas libres (ver usuarios/agenda.py): nunca datos de otras personas.
+    """
+    return [
+        (fecha, [(hora, url_solicitar_cita(perfil.pk, fecha, hora)) for hora in horas])
+        for fecha, horas in horarios_libres(perfil.usuario)
+    ]
 
 
 # ===== Directorio y búsqueda de especialistas (RF-07) =====
@@ -693,7 +900,7 @@ def buscar_especialistas(request):
 
 
 class ProximamentePerfilView(LoginRequiredMixin, TemplateView):
-    """Página "Próximamente" del chat y de solicitar cita.
+    """Página "Próximamente" del chat.
 
     Recibe ?perfil=<número>. Si es un perfil público, "Regresar" vuelve a él;
     si no (texto, número inexistente, perfil pendiente...), vuelve al inicio.
@@ -706,14 +913,10 @@ class ProximamentePerfilView(LoginRequiredMixin, TemplateView):
     titulo = ''
 
     def url_perfil(self):
-        valor = self.request.GET.get('perfil', '')
-        # isascii() evita dígitos raros como "²"; el largo evita números gigantes
-        if not (valor.isascii() and valor.isdigit() and len(valor) <= 9):
+        perfil = perfil_publico_de_parametro(self.request.GET.get('perfil', ''))
+        if perfil is None:
             return None
-        pk = int(valor)
-        if not perfiles_publicos().filter(pk=pk).exists():
-            return None
-        return reverse('perfil_especialista', args=[pk])
+        return reverse('perfil_especialista', args=[perfil.pk])
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
@@ -723,6 +926,62 @@ class ProximamentePerfilView(LoginRequiredMixin, TemplateView):
         else:
             contexto.update(titulo=self.titulo, regresar='inicio', regresar_url=self.url_perfil())
         return contexto
+
+
+def perfil_publico_de_parametro(valor):
+    """El perfil público cuyo número viene en ?perfil=, o None.
+
+    isascii() evita dígitos raros como "²"; el largo evita números gigantes.
+    """
+    if not (valor.isascii() and valor.isdigit() and len(valor) <= 9):
+        return None
+    return perfiles_publicos().filter(pk=int(valor)).first()
+
+
+class SolicitarCitaView(LoginRequiredMixin, TemplateView):
+    """Llega desde una hora del calendario de la página "Agendar cita":
+    /citas/solicitar/?perfil=<número>&fecha=AAAA-MM-DD&hora=HH:MM
+    (El nombre interno sigue siendo solicitar_cita; en pantalla dice "Agendar cita".)
+
+    - Sin sesión: LoginRequiredMixin manda a Entrar con ?next= y, al entrar,
+      regresa aquí con el mismo perfil, fecha y hora.
+    - Revisa en el servidor que sea un horario libre REAL de ese especialista,
+      dentro de los próximos 28 días y que todavía no haya pasado. Nunca
+      confiamos en lo que viene en la dirección.
+    - Perfil inexistente o no verificado: 404.
+    - Fecha u hora inválidas, fuera de rango o ya ocupadas: regresa a
+      "Agendar cita" de ese especialista con un aviso.
+    Por ahora solo muestra "Próximamente": la cita se guardará en la siguiente rama.
+    """
+
+    template_name = 'paginas/proximamente.html'
+
+    def get(self, request, *args, **kwargs):
+        perfil = perfil_publico_de_parametro(request.GET.get('perfil', ''))
+        if perfil is None:
+            raise Http404
+        url_agendar = reverse('agendar_cita', args=[perfil.pk])
+
+        fecha = leer_fecha(request.GET.get('fecha'))
+        hora = leer_hora(request.GET.get('hora'))
+        es_valido = (fecha is not None and hora is not None
+                     and es_horario_libre(perfil.usuario, fecha, hora))
+        if not es_valido:
+            messages.error(request, 'Ese horario no está disponible. Elige otro del calendario.')
+            return redirect(url_agendar)
+        if perfil.usuario_id == request.user.pk:
+            messages.info(request, 'No puedes agendar una cita contigo.')
+            return redirect(url_agendar)
+
+        nombre = perfil.usuario.get_full_name()
+        # Django escribe "Lunes 30 de Noviembre": en español van en minúscula
+        dia = date_format(fecha, 'l j \\d\\e F').lower()
+        # formato_hora: 9:00 (sin cero al inicio), igual que en Mi agenda y el calendario
+        detalle = f'Elegiste el {dia} a las {formato_hora(hora)} con {nombre}.'
+        # Regresar: al calendario de este especialista, para elegir otra hora
+        return self.render_to_response(self.get_context_data(
+            titulo='Agendar cita', regresar='inicio', regresar_url=url_agendar,
+            detalle=detalle))
 
 
 class CambiarContrasenaView(PasswordChangeView):
