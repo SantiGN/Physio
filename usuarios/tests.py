@@ -1536,7 +1536,7 @@ class MiCuentaTipoDeCuentaTests(TestCase):
         # El aviso de verificación ahora está arriba en "Mi perfil y verificación"
         html = self.client.get(reverse('mi_perfil')).content.decode()
         self.assertLess(html.index('Tu perfil está en revisión'),
-                        html.index('<form method="post" class="formulario"'))
+                        html.index('<form method="post" class="formulario formulario-compacto"'))
 
 
 class SinComentariosVisiblesTests(TestCase):
@@ -2864,6 +2864,7 @@ class CarpetaTemporalMixin:
         # la vaciamos para que los archivos de una prueba no cuenten en la siguiente.
         super().tearDown()
         shutil.rmtree(os.path.join(self.carpeta, 'verificacion'), ignore_errors=True)
+        shutil.rmtree(os.path.join(self.carpeta, 'fotos'), ignore_errors=True)
 
     def archivos_guardados(self):
         """Todos los archivos que hay ahora en la carpeta temporal."""
@@ -3702,7 +3703,7 @@ class MiAgendaTests(TestCase):
     """Mi agenda: una tarjeta por día para ver, agregar y eliminar rangos."""
 
     url = reverse('mi_agenda')
-    DIA_LIBRE = 'Este día no recibes citas. ¡Aprovéchalo para descansar! 😉'
+    DIA_LIBRE = 'Este día no recibes citas.'
 
     def setUp(self):
         self.luis = crear_especialista('luis', 'Luis', 'Pérez')
@@ -3739,23 +3740,37 @@ class MiAgendaTests(TestCase):
         self.assertNotIn('Agregar un rango', html)
         self.assertNotIn('name="hora_inicio"', html)  # ningún formulario abierto
 
-    def test_dia_libre(self):
+    def test_dia_sin_horario_cerrado_dice_no_atiende(self):
         tarjeta = tarjeta_de_dia(self.ver(), MARTES)
-        self.assertIn('<strong>Día libre</strong>', tarjeta)
+        self.assertIn('No atiende', tarjeta)
+        self.assertIn(f'href="{self.url}?dia={MARTES}#dia-{MARTES}"', tarjeta)  # tocar abre
+        self.assertNotIn('Agregar horario', tarjeta)  # el botón está en la tarjeta abierta
+
+    def test_dia_sin_horario_abierto_ofrece_agregar(self):
+        tarjeta = tarjeta_de_dia(self.ver(dia=MARTES), MARTES)
+        self.assertIn('No atiendes este día', tarjeta)
         self.assertIn(self.DIA_LIBRE, tarjeta)
         self.assertIn(f'href="{self.url}?agregar={MARTES}#dia-{MARTES}"', tarjeta)
         self.assertIn('Agregar horario', tarjeta)
-        self.assertNotIn('No atiendes este día', tarjeta)
+
+    def test_dia_con_rangos_cerrado_muestra_el_resumen(self):
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        agregar_horario(self.luis, LUNES, '16:00', '19:00')
+        tarjeta = tarjeta_de_dia(self.ver(), LUNES)
+        self.assertIn('9:00 a 13:00 · 16:00 a 19:00', tarjeta)
+        self.assertIn(f'href="{self.url}?dia={LUNES}#dia-{LUNES}"', tarjeta)
+        self.assertNotIn('Eliminar', tarjeta)  # los botones están en la tarjeta abierta
+        self.assertNotIn('No atiende', tarjeta)
 
     def test_dia_con_rangos_tiene_editar_eliminar_y_agregar_otro(self):
         rango = agregar_horario(self.luis, LUNES, '09:00', '13:00')
-        tarjeta = tarjeta_de_dia(self.ver(), LUNES)
+        tarjeta = tarjeta_de_dia(self.ver(dia=LUNES), LUNES)
         self.assertIn('9:00 a 13:00', tarjeta)
         self.assertIn(f'href="{self.url}?editar={rango.pk}#dia-{LUNES}"', tarjeta)
         self.assertIn(f'action="{reverse("eliminar_horario", args=[rango.pk])}"', tarjeta)
         self.assertIn('+ Agregar otro rango', tarjeta)
         self.assertIn(f'href="{self.url}?agregar={LUNES}#dia-{LUNES}"', tarjeta)
-        self.assertNotIn('Día libre', tarjeta)
+        self.assertNotIn('No atiendes este día', tarjeta)
 
     def test_agregar_abre_el_formulario_en_esa_tarjeta(self):
         html = self.ver(agregar=JUEVES)
@@ -5843,3 +5858,461 @@ class CompletarCitaTests(CitasBase):
         crear_cita(self.beto, self.luis, '2026-11-30 09:00')
         self.assertEqual(Cita.objects.filter(fecha_hora=en_mexico('2026-11-30 09:00')).count(),
                          2)
+
+
+# ===== Foto de perfil, vista previa y Mi horario (diseño del especialista) =====
+
+def archivo_svg(nombre='foto.svg'):
+    """Un SVG (con un script adentro): no es JPG ni PNG, no debe aceptarse."""
+    contenido = (b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+                 b'<script>alert(1)</script></svg>')
+    return SimpleUploadedFile(nombre, contenido, content_type='image/svg+xml')
+
+
+def guardar_foto(perfil, formato='PNG', nombre='foto.png'):
+    """Le pone una foto real al perfil (en la carpeta temporal de la prueba)."""
+    perfil.foto.save(nombre, imagen_en_memoria(formato, nombre), save=True)
+    return perfil
+
+
+class FotoPerfilTests(CarpetaTemporalMixin, TestCase):
+    """El especialista sube su foto desde Mi perfil: JPG o PNG real, máximo 5 MB."""
+
+    def setUp(self):
+        self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        self.client.force_login(self.perfil.usuario)
+        self.url = reverse('subir_foto')
+
+    def subir(self, archivo):
+        return self.client.post(self.url, {'foto': archivo})
+
+    def test_rutas(self):
+        self.assertEqual(self.url, '/mi-perfil/foto/')
+        self.assertEqual(reverse('quitar_foto'), '/mi-perfil/foto/quitar/')
+        self.assertEqual(reverse('foto_perfil', args=[7]), '/especialistas/7/foto/')
+
+    def test_mi_perfil_tiene_el_formulario_de_foto(self):
+        respuesta = self.client.get(reverse('mi_perfil'))
+        self.assertContains(respuesta, f'action="{self.url}"')
+        self.assertContains(respuesta, 'name="foto"')
+        self.assertContains(respuesta, 'accept="image/jpeg,image/png"')
+        self.assertContains(respuesta, 'enctype="multipart/form-data"')
+        self.assertNotContains(respuesta, 'Quitar foto')  # todavía no tiene
+
+    def test_sube_un_png_con_nombre_aleatorio_en_la_carpeta_privada(self):
+        respuesta = self.subir(imagen_en_memoria('PNG', 'mi foto <b>rara</b>.png'))
+        self.assertRedirects(respuesta, reverse('mi_perfil'))
+        self.perfil.refresh_from_db()
+        nombre = self.perfil.foto.name
+        self.assertRegex(nombre, r'^fotos/[0-9a-f]{32}\.png$')
+        self.assertNotIn('rara', nombre)
+        archivos = self.archivos_guardados()
+        self.assertEqual(len(archivos), 1)
+        self.assertTrue(archivos[0].startswith(self.carpeta))  # no en una carpeta pública
+
+    def test_sube_un_jpg(self):
+        self.subir(imagen_en_memoria('JPEG', 'foto.jpg'))
+        self.perfil.refresh_from_db()
+        self.assertRegex(self.perfil.foto.name, r'^fotos/[0-9a-f]{32}\.jpg$')
+
+    def test_rechaza_un_svg(self):
+        for nombre in ('foto.svg', 'foto.jpg', 'foto.png'):  # también si lo disfrazan
+            with self.subTest(nombre=nombre):
+                respuesta = self.subir(archivo_svg(nombre))
+                self.assertContains(respuesta, 'no es una imagen JPG o PNG válida', status_code=400)
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.foto)
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_rechaza_un_gif(self):
+        respuesta = self.subir(imagen_en_memoria('GIF', 'foto.gif'))
+        self.assertContains(respuesta, 'Solo se aceptan fotos JPG o PNG', status_code=400)
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.foto)
+
+    def test_rechaza_un_archivo_de_mas_de_5_mb(self):
+        grande = SimpleUploadedFile('grande.jpg', b'0' * (5 * 1024 * 1024 + 1),
+                                    content_type='image/jpeg')
+        respuesta = self.subir(grande)
+        self.assertContains(respuesta, 'pesa más de 5 MB', status_code=400)
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.foto)
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_exactamente_5_mb_no_se_rechaza_por_peso(self):
+        """El límite es "más de 5 MB": un archivo de 5 MB justos pasa a la revisión de Pillow."""
+        justo = SimpleUploadedFile('justo.jpg', b'0' * (5 * 1024 * 1024), content_type='image/jpeg')
+        respuesta = self.subir(justo)
+        self.assertNotContains(respuesta, 'pesa más de 5 MB', status_code=400)
+
+    def test_sin_archivo_pide_elegir_una_foto(self):
+        respuesta = self.client.post(self.url, {})
+        self.assertContains(respuesta, 'Elige una foto.', status_code=400)
+
+    def test_vuelve_a_guardar_la_imagen_sin_metadatos(self):
+        self.subir(imagen_en_memoria('JPEG', 'foto.jpg', con_gps=True))
+        self.perfil.refresh_from_db()
+        with Image.open(self.perfil.foto.path) as imagen:
+            self.assertEqual(len(imagen.getexif()), 0)
+
+    def test_reduce_las_fotos_grandes_a_800_px(self):
+        salida = io.BytesIO()
+        Image.new('RGB', (2000, 1000), (52, 81, 117)).save(salida, 'PNG')
+        self.subir(SimpleUploadedFile('ancha.png', salida.getvalue(), content_type='image/png'))
+        self.perfil.refresh_from_db()
+        with Image.open(self.perfil.foto.path) as imagen:
+            self.assertEqual(imagen.size, (800, 400))
+
+    def test_una_foto_nueva_reemplaza_y_borra_la_anterior(self):
+        self.subir(imagen_en_memoria('PNG', 'uno.png'))
+        self.perfil.refresh_from_db()
+        primera = self.perfil.foto.name
+        self.subir(imagen_en_memoria('PNG', 'dos.png'))
+        self.perfil.refresh_from_db()
+        self.assertNotEqual(self.perfil.foto.name, primera)
+        self.assertEqual(len(self.archivos_guardados()), 1)  # la anterior ya no está
+
+    def test_quitar_foto(self):
+        guardar_foto(self.perfil)
+        self.assertContains(self.client.get(reverse('mi_perfil')), 'Quitar foto')
+        respuesta = self.client.post(reverse('quitar_foto'))
+        self.assertRedirects(respuesta, reverse('mi_perfil'))
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.foto)
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_quitar_sin_foto_no_falla_y_solo_por_post(self):
+        self.assertRedirects(self.client.post(reverse('quitar_foto')), reverse('mi_perfil'))
+        self.assertEqual(self.client.get(reverse('quitar_foto')).status_code, 405)
+
+    def test_get_en_subir_foto_regresa_a_mi_perfil(self):
+        self.assertRedirects(self.client.get(self.url), reverse('mi_perfil'))
+
+    def test_solo_el_especialista_puede_subir(self):
+        self.client.logout()
+        # Sin sesión: a Entrar
+        self.assertEqual(self.subir(imagen_en_memoria('PNG')).status_code, 302)
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        self.assertEqual(self.subir(imagen_en_memoria('PNG')).status_code, 403)
+        self.assertEqual(self.client.post(reverse('quitar_foto')).status_code, 403)
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_el_perfil_que_cambia_es_siempre_el_de_la_sesion(self):
+        """Aunque manden otro número de perfil, la foto es del usuario con sesión."""
+        otro = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.client.post(self.url, {'foto': imagen_en_memoria('PNG'), 'perfil': otro.pk,
+                                    'usuario': otro.usuario.pk})
+        otro.refresh_from_db()
+        self.perfil.refresh_from_db()
+        self.assertFalse(otro.foto)
+        self.assertTrue(self.perfil.foto)
+
+    def test_exige_token_csrf(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.perfil.usuario)
+        for url in (self.url, reverse('quitar_foto')):
+            with self.subTest(url=url):
+                self.assertEqual(cliente.post(url, {'foto': imagen_en_memoria('PNG')}).status_code, 403)
+        self.assertEqual(self.archivos_guardados(), [])
+
+    def test_al_borrar_la_cuenta_se_borra_la_foto(self):
+        guardar_foto(self.perfil)
+        self.assertEqual(len(self.archivos_guardados()), 1)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.perfil.usuario.delete()
+        self.assertEqual(self.archivos_guardados(), [])
+
+
+class VerFotoDePerfilTests(CarpetaTemporalMixin, TestCase):
+    """La foto está en la carpeta privada: solo sale por la vista, que revisa permisos."""
+
+    def setUp(self):
+        self.perfil = guardar_foto(crear_especialista('luis', 'Luis', 'Pérez'))
+        self.url = reverse('foto_perfil', args=[self.perfil.pk])
+
+    def estado_de(self, verificacion):
+        PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(estado_verificacion=verificacion)
+
+    def test_perfil_verificado_la_ve_cualquiera_sin_sesion(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta['Content-Type'], 'image/png')
+        self.assertEqual(respuesta['X-Content-Type-Options'], 'nosniff')
+        self.assertIn('no-cache', respuesta['Cache-Control'])
+        self.assertEqual(respuesta['Content-Disposition'], 'inline')  # sin el nombre del disco
+        self.assertTrue(b''.join(respuesta.streaming_content).startswith(b'\x89PNG'))
+
+    def test_sin_verificar_otros_reciben_404(self):
+        for verificacion in (PerfilEspecialista.Verificacion.PENDIENTE,
+                             PerfilEspecialista.Verificacion.RECHAZADO):
+            self.estado_de(verificacion)
+            with self.subTest(verificacion=verificacion):
+                # Sin sesión
+                self.assertEqual(self.client.get(self.url).status_code, 404)
+                # Un paciente y otro especialista
+                for usuario in (Usuario.objects.create_user(f'p{verificacion}', f'{verificacion}@x.com', CONTRASENA),
+                                crear_especialista(f'e{verificacion}', 'Otra', 'Persona').usuario):
+                    self.client.force_login(usuario)
+                    self.assertEqual(self.client.get(self.url).status_code, 404)
+                self.client.logout()
+
+    def test_sin_verificar_el_dueno_si_la_ve(self):
+        self.estado_de(PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(self.perfil.usuario)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_sin_verificar_un_administrador_con_permiso_la_ve(self):
+        self.estado_de(PerfilEspecialista.Verificacion.PENDIENTE)
+        admin = Usuario.objects.create_user('jefe', 'jefe@example.com', CONTRASENA, is_staff=True)
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(self.url).status_code, 404)  # staff sin permiso
+        admin.user_permissions.add(Permission.objects.get(codename='view_perfilespecialista'))
+        admin = Usuario.objects.get(pk=admin.pk)  # el permiso se guarda en caché
+        self.client.force_login(admin)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_cuenta_desactivada_da_404(self):
+        Usuario.objects.filter(pk=self.perfil.usuario.pk).update(is_active=False)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_sin_foto_o_perfil_inexistente_da_404(self):
+        sin_foto = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.assertEqual(self.client.get(reverse('foto_perfil', args=[sin_foto.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('foto_perfil', args=[self.perfil.pk + 99])).status_code, 404)
+
+    def test_la_carpeta_privada_no_se_sirve_directo(self):
+        nombre = self.perfil.foto.name
+        self.assertEqual(self.client.get(f'/media/{nombre}').status_code, 404)
+        self.assertEqual(self.client.get(f'/static/{nombre}').status_code, 404)
+        with self.assertRaises(NotImplementedError):
+            self.perfil.foto.url
+
+    def test_el_perfil_publico_y_la_busqueda_muestran_la_foto(self):
+        for url in (reverse('perfil_especialista', args=[self.perfil.pk]), reverse('inicio'),
+                    reverse('buscar_especialistas')):
+            with self.subTest(url=url):
+                html = self.client.get(url).content.decode()
+                self.assertIn(f'src="{self.url}"', html)
+                self.assertIn('alt="Foto de Luis Pérez"', html)
+                self.assertNotIn('>LP<', html.replace(' ', '').replace('\n', ''))
+
+    def test_sin_foto_se_quedan_las_iniciales(self):
+        PerfilEspecialista.objects.filter(pk=self.perfil.pk).update(foto='')
+        for url in (reverse('perfil_especialista', args=[self.perfil.pk]), reverse('inicio')):
+            with self.subTest(url=url):
+                respuesta = self.client.get(url)
+                self.assertContains(respuesta, 'LP')
+                self.assertNotContains(respuesta, '/foto/')
+
+    def test_agendar_cita_muestra_la_foto(self):
+        self.assertContains(self.client.get(reverse('agendar_cita', args=[self.perfil.pk])),
+                            f'src="{self.url}"')
+
+    def test_la_foto_no_revela_correo_ni_usuario(self):
+        html = self.client.get(reverse('perfil_especialista', args=[self.perfil.pk])).content.decode()
+        self.assertNotIn('luis@correo-privado.example', html)
+        self.assertNotIn('>luis<', html)
+
+
+class VistaPreviaPerfilTests(CarpetaTemporalMixin, TestCase):
+    """"Ver cómo me ven los pacientes": su perfil público aunque no esté verificado."""
+
+    def setUp(self):
+        self.perfil = crear_especialista(
+            'luis', 'Luis', 'Pérez', verificacion=PerfilEspecialista.Verificacion.PENDIENTE,
+            credenciales='Licenciado en Fisioterapia')
+        self.url = reverse('vista_previa_perfil')
+
+    def test_ruta_sin_numero_de_perfil(self):
+        self.assertEqual(self.url, '/mi-perfil/vista-previa/')
+
+    def test_mi_perfil_tiene_el_boton(self):
+        self.client.force_login(self.perfil.usuario)
+        self.assertContains(self.client.get(reverse('mi_perfil')),
+                            f'href="{self.url}">Ver cómo me ven los pacientes</a>')
+
+    def test_sin_verificar_ve_su_perfil_con_el_aviso(self):
+        self.client.force_login(self.perfil.usuario)
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'usuarios/perfil_especialista.html')
+        for texto in ('Esto es una vista previa', 'Todavía no aparece en el buscador',
+                      'Luis Pérez', 'Licenciado en Fisioterapia', 'Fisioterapia geriátrica'):
+            self.assertContains(respuesta, texto)
+        # Mientras tanto, el perfil público de verdad sigue sin existir para los demás
+        publico = reverse('perfil_especialista', args=[self.perfil.pk])
+        self.assertEqual(Client().get(publico).status_code, 404)
+
+    def test_verificado_dice_que_ya_aparece(self):
+        PerfilEspecialista.objects.update(estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
+        self.client.force_login(self.perfil.usuario)
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Ya aparece en el buscador')
+        self.assertNotContains(respuesta, 'Todavía no aparece en el buscador')
+
+    def test_los_botones_no_funcionan_en_la_vista_previa(self):
+        self.client.force_login(self.perfil.usuario)
+        html = self.client.get(self.url).content.decode()
+        self.assertIn('aria-disabled="true">¡Escríbeme!</span>', html)
+        self.assertNotIn('/citas/solicitar/', html)
+        self.assertNotIn(f'/especialistas/{self.perfil.pk}/agendar/', html)
+        self.assertNotIn(f'/chat/?perfil={self.perfil.pk}', html)  # el del menú no cuenta
+
+    def test_regresar_lleva_a_mi_perfil(self):
+        self.client.force_login(self.perfil.usuario)
+        self.assertContains(self.client.get(self.url),
+                            f'class="boton-regresar" href="{reverse("mi_perfil")}"')
+
+    def test_muestra_su_foto_aunque_no_este_verificado(self):
+        guardar_foto(self.perfil)
+        self.client.force_login(self.perfil.usuario)
+        foto = reverse('foto_perfil', args=[self.perfil.pk])
+        self.assertContains(self.client.get(self.url), f'src="{foto}"')
+        self.assertEqual(self.client.get(foto).status_code, 200)
+
+    def test_sin_sesion_va_a_entrar(self):
+        self.assertRedirects(self.client.get(self.url), f'{reverse("entrar")}?next={self.url}')
+
+    def test_un_paciente_no_puede_verla(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
+        self.client.force_login(paciente)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_soporte_y_administrador_tampoco(self):
+        for rol in (Usuario.Rol.SOPORTE, Usuario.Rol.ADMIN):
+            with self.subTest(rol=rol):
+                usuario = Usuario.objects.create_user(f'u_{rol}', f'{rol}@example.com', CONTRASENA, rol=rol)
+                self.client.force_login(usuario)
+                self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_otro_especialista_solo_ve_su_propia_vista_previa(self):
+        """La ruta no lleva número: nadie puede pedir la vista previa de otra persona."""
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.client.force_login(marta.usuario)
+        respuesta = self.client.get(self.url, {'pk': self.perfil.pk, 'perfil': self.perfil.pk})
+        self.assertContains(respuesta, 'Marta Ruiz')
+        self.assertNotContains(respuesta, 'Luis Pérez')
+        self.assertNotContains(respuesta, 'Licenciado en Fisioterapia')
+
+    def test_no_muestra_correo_ni_usuario(self):
+        self.client.force_login(self.perfil.usuario)
+        html = self.client.get(self.url).content.decode()
+        self.assertNotIn('luis@correo-privado.example', html)
+        self.assertNotIn('>luis<', html)
+
+
+class MiPerfilFormularioCompactoTests(TestCase):
+    """El formulario de Mi perfil gasta menos espacio."""
+
+    def setUp(self):
+        self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
+        self.client.force_login(self.perfil.usuario)
+
+    def test_precios_en_una_sola_fila_y_formulario_compacto(self):
+        html = self.client.get(reverse('mi_perfil')).content.decode()
+        self.assertIn('formulario formulario-compacto', html)
+        fila = html[html.index('class="fila-campos"'):]
+        fila = fila[:fila.index('Ubicación del consultorio')]
+        self.assertIn('name="precio_min"', fila)
+        self.assertIn('name="precio_max"', fila)
+
+    def test_los_campos_y_el_guardado_siguen_igual(self):
+        respuesta = self.client.post(reverse('mi_perfil'), {
+            'especialidad': 'Fisioterapia deportiva', 'estado': 'Jalisco', 'ciudad': 'Guadalajara',
+            'municipio': 'Zapopan', 'direccion': 'Calle 2', 'precio_min': '500', 'precio_max': '800'})
+        self.assertRedirects(respuesta, reverse('mi_perfil'))
+        self.perfil.refresh_from_db()
+        self.assertEqual((self.perfil.precio_min, self.perfil.precio_max), (500, 800))
+
+
+class MiHorarioDiasAbiertosTests(TestCase):
+    """Mi agenda según el diseño "Mi horario": el día que se edita va resaltado, los demás cerrados."""
+
+    url = reverse('mi_agenda')
+
+    def setUp(self):
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez')
+        agregar_horario(self.luis, LUNES, '10:00', '14:00')
+        agregar_horario(self.luis, LUNES, '16:00', '19:00')
+        agregar_horario(self.luis, MARTES, '10:00', '14:00')
+        self.client.force_login(self.luis.usuario)
+
+    def ver(self, **parametros):
+        return self.client.get(self.url, parametros).content.decode()
+
+    def abiertas(self, html):
+        return html.count('<li class="agenda-dia" id="dia-') and len(
+            re.findall(r'<li class="agenda-dia" id="dia-\d" data-abierto', html))
+
+    def test_por_defecto_todas_cerradas_con_su_resumen(self):
+        html = self.ver()
+        self.assertEqual(self.abiertas(html), 0)
+        self.assertNotIn('Editando', html)
+        self.assertIn('10:00 a 14:00 · 16:00 a 19:00', tarjeta_de_dia(html, LUNES))
+        self.assertIn('10:00 a 14:00', tarjeta_de_dia(html, MARTES))
+        self.assertIn('No atiende', tarjeta_de_dia(html, MIERCOLES))
+
+    def test_tocar_un_dia_lo_abre_resaltado_y_cierra_los_demas(self):
+        html = self.ver(dia=LUNES)
+        self.assertEqual(self.abiertas(html), 1)
+        self.assertIn('<li class="agenda-dia" id="dia-0" data-abierto>', html)
+        self.assertEqual(html.count('Editando'), 1)
+        self.assertIn('Editando', tarjeta_de_dia(html, LUNES))
+        # Los demás siguen cerrados, con su resumen
+        self.assertIn('10:00 a 14:00', tarjeta_de_dia(html, MARTES))
+        self.assertNotIn('Editando', tarjeta_de_dia(html, MARTES))
+
+    def test_editar_o_agregar_abre_solo_esa_tarjeta(self):
+        rango = HorarioAtencion.objects.filter(especialista=self.luis.usuario, dia_semana=MARTES).get()
+        for parametros, dia in (({'editar': rango.pk}, MARTES), ({'agregar': JUEVES}, JUEVES)):
+            with self.subTest(parametros=parametros):
+                html = self.ver(**parametros)
+                self.assertEqual(self.abiertas(html), 1)
+                self.assertIn('Editando', tarjeta_de_dia(html, dia))
+
+    def test_con_error_la_tarjeta_queda_abierta(self):
+        respuesta = self.client.post(reverse('agregar_horario', args=[LUNES]),
+                                     {'hora_inicio': '11:00', 'hora_fin': '13:00'})
+        self.assertEqual(respuesta.status_code, 400)
+        html = respuesta.content.decode()
+        self.assertIn('Editando', tarjeta_de_dia(html, LUNES))
+        self.assertEqual(self.abiertas(html), 1)
+
+    def test_parametro_dia_invalido_se_ignora(self):
+        for valor in ('7', '9', '-1', 'hola', '²', '0' * 20, ''):
+            with self.subTest(valor=valor):
+                self.assertEqual(self.abiertas(self.ver(dia=valor)), 0)
+
+    def test_dia_abierto_tiene_cerrar_y_las_cerradas_no(self):
+        html = self.ver(dia=LUNES)
+        self.assertIn(f'href="{self.url}#dia-{LUNES}"', tarjeta_de_dia(html, LUNES))
+        self.assertIn('Cerrar', tarjeta_de_dia(html, LUNES))
+        self.assertNotIn('Cerrar', tarjeta_de_dia(html, MARTES))
+
+    def test_abrir_un_dia_no_cambia_nada_en_la_base(self):
+        antes = HorarioAtencion.objects.count()
+        self.ver(dia=LUNES)
+        self.assertEqual(HorarioAtencion.objects.count(), antes)
+
+    def test_nota_de_citas_confirmadas_y_texto_del_diseno(self):
+        respuesta = self.client.get(self.url)
+        self.assertContains(respuesta, 'Toca un día para editarlo')
+        self.assertContains(respuesta, 'las citas ya confirmadas se conservan')
+
+    def test_sin_emojis(self):
+        for parametros in ({}, {'dia': MIERCOLES}, {'dia': LUNES}):
+            with self.subTest(parametros=parametros):
+                self.assertIsNone(re.search('[\U0001F300-\U0001FAFF☀-➿⭐]',
+                                            self.ver(**parametros)))
+
+    def test_otro_especialista_no_ve_estos_horarios(self):
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.client.force_login(marta.usuario)
+        html = self.ver(dia=LUNES)
+        self.assertNotIn('10:00 a 14:00', html)
+        self.assertIn('No atiende', tarjeta_de_dia(html, LUNES))
+
+    def test_citas_tiene_el_atajo_editar_mi_horario(self):
+        self.assertContains(self.client.get(reverse('citas_especialista')),
+                            f'href="{self.url}">Editar mi horario</a>')

@@ -10,7 +10,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from .almacen import almacen_documentos, borrar_archivo, ruta_documento
+from .almacen import almacen_documentos, borrar_archivo, ruta_documento, ruta_foto
 
 # Cada cita dura una hora. agenda.py también la usa (agenda.DURACION_CITA).
 DURACION_CITA = timedelta(hours=1)
@@ -104,6 +104,11 @@ class PerfilEspecialista(models.Model):
     fecha_nacimiento = models.DateField('fecha de nacimiento', null=True, blank=True)
     credenciales = models.TextField('credenciales', blank=True)
     trayectoria = models.TextField('trayectoria', blank=True)
+    # Foto de perfil. Se guarda en la carpeta PRIVADA (como los documentos) y se ve
+    # solo con la vista foto_perfil. Vacía = se muestran las iniciales.
+    foto = models.FileField(
+        'foto de perfil', storage=almacen_documentos, upload_to=ruta_foto,
+        max_length=255, blank=True)
 
     class Meta:
         verbose_name = 'perfil de especialista'
@@ -528,6 +533,13 @@ class Cita(models.Model):
 
     def completar(self, ahora):
         return self._cambiar_estado(self.Estado.COMPLETADA, Cita.puede_completarse, ahora)
+
+
+@receiver(post_delete, sender=PerfilEspecialista)
+def borrar_foto_del_disco(sender, instance, **kwargs):
+    """Al borrar el perfil (o la cuenta del especialista) también se borra su foto."""
+    foto = instance.foto
+    transaction.on_commit(lambda: borrar_archivo(foto))
 
 
 @receiver(post_delete, sender=SolicitudVerificacion)

@@ -55,8 +55,21 @@ def ruta_documento(instancia, nombre_original):
     return f'verificacion/{uuid.uuid4().hex}.{extension}'
 
 
-def limpiar_imagen(archivo):
+def ruta_foto(instancia, nombre_original):
+    """Nombre aleatorio dentro de fotos/ (foto de perfil del especialista).
+
+    Igual que ruta_documento: ignora el nombre que mandó la persona y deja la
+    foto en la carpeta PRIVADA. Se sirve con la vista foto_perfil, que revisa permisos.
+    """
+    extension = 'png' if nombre_original.lower().endswith('.png') else 'jpg'
+    return f'fotos/{uuid.uuid4().hex}.{extension}'
+
+
+def limpiar_imagen(archivo, max_lado=None):
     """Revisa que el archivo sea una foto JPG o PNG real y la vuelve a guardar.
+
+    max_lado (opcional): si la foto es más grande, se reduce para que ningún lado
+    pase de esos píxeles (las fotos de perfil no necesitan ser enormes).
 
     Pasos:
     1. Tamaño: máximo DOCUMENTO_MAX_BYTES (5 MB).
@@ -87,6 +100,8 @@ def limpiar_imagen(archivo):
             # La orientación del celular vive en el EXIF que vamos a quitar:
             # primero giramos la imagen para que no quede de lado.
             imagen = ImageOps.exif_transpose(imagen)
+            if max_lado:
+                imagen.thumbnail((max_lado, max_lado))  # solo reduce, nunca agranda
             salida = io.BytesIO()
             if formato == 'JPEG':
                 imagen.convert('RGB').save(salida, 'JPEG', quality=90)

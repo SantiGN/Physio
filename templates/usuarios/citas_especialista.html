@@ -97,4 +97,9 @@
   {% else %}
     <p class="nota">No tienes citas por marcar como completadas.</p>
   {% endif %}
+
+  {# Atajo del diseño "Mi agenda": desde las citas se llega al horario de atención #}
+  <div class="acciones acciones-perfil">
+    <a class="boton boton-secundario" href="{% url 'mi_agenda' %}">Editar mi horario</a>
+  </div>
 {% endblock %}

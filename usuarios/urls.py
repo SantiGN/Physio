@@ -73,6 +73,11 @@ urlpatterns = [
     path('mi-perfil/', views.MiPerfilView.as_view(), name='mi_perfil'),
     # Envío de título y cédula (RF-04): recibe el formulario de la sección "Documentos"
     path('mi-perfil/documentos/', views.EnviarDocumentosView.as_view(), name='enviar_documentos'),
+    # Foto de perfil (subir y quitar solo por POST) y "Ver cómo me ven los pacientes"
+    path('mi-perfil/foto/', views.SubirFotoView.as_view(), name='subir_foto'),
+    path('mi-perfil/foto/quitar/', views.quitar_foto, name='quitar_foto'),
+    path('mi-perfil/vista-previa/', views.VistaPreviaPerfilView.as_view(),
+         name='vista_previa_perfil'),
     # Fotos de una solicitud: solo el dueño o un administrador; los demás, 404
     path('documentos/<int:pk>/<str:tipo>/', views.ver_documento, name='ver_documento'),
     # Horario de atención (RF-14): una tarjeta por día y solo sus propios rangos.
@@ -90,6 +95,8 @@ urlpatterns = [
     # Directorio y búsqueda (RF-07) y perfil público (RF-06): no piden sesión
     path('especialistas/', views.buscar_especialistas, name='buscar_especialistas'),
     path('especialistas/<int:pk>/', views.perfil_especialista, name='perfil_especialista'),
+    # Su foto: la carpeta es privada, así que solo sale por esta vista (revisa permisos)
+    path('especialistas/<int:pk>/foto/', views.foto_perfil, name='foto_perfil'),
     # Agendar cita: calendario del especialista (RF-14). Pública, sin sesión.
     path('especialistas/<int:pk>/agendar/', views.agendar_cita, name='agendar_cita'),
     # El chat todavía no existe. "Regresar" vuelve al perfil indicado en ?perfil=<número>.

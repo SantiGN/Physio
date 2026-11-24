@@ -33,9 +33,11 @@ from .citas import (
     revisar_reprogramar, texto_de_cita,
 )
 from .especialidades import ESPECIALIDADES
+from .almacen import almacen_documentos
 from .forms import (
     CambiarContrasenaForm,
     DocumentosVerificacionForm,
+    FotoPerfilForm,
     EliminarCuentaForm,
     EntrarForm,
     HorarioAtencionForm,
@@ -299,7 +301,7 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
         # Un especialista creado a mano en el admin podría no tener perfil: 404
         return get_object_or_404(PerfilEspecialista, usuario=self.request.user)
 
-    def mostrar(self, perfil, form, documentos_form=None, status=200):
+    def mostrar(self, perfil, form, documentos_form=None, foto_form=None, status=200):
         # El enlace al perfil público solo sirve si de verdad se ve en público
         # (verificado y cuenta activa); si no, daría 404.
         es_publico = perfiles_publicos().filter(pk=perfil.pk).exists()
@@ -313,6 +315,8 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
             url_perfil_publico=reverse('perfil_especialista', args=[perfil.pk]) if es_publico else None,
             solicitud_en_revision=en_revision,
             documentos_form=documentos_form if puede_enviar else None,
+            foto_form=foto_form or FotoPerfilForm(),
+            url_vista_previa=reverse('vista_previa_perfil'),
         ))
         respuesta.status_code = status
         return respuesta
@@ -389,6 +393,106 @@ class EnviarDocumentosView(MiPerfilView):
         return redirect('mi_perfil')
 
 
+# ===== Foto de perfil y vista previa =====
+
+class SubirFotoView(MiPerfilView):
+    """Recibe el formulario "Foto de perfil" de Mi perfil.
+
+    Trabaja SOLO con el perfil de request.user (no hay número en la dirección).
+    La foto pasa por limpiar_imagen() (ver FotoPerfilForm) y se guarda en la carpeta
+    privada con nombre aleatorio. Si ya había una foto, la anterior se borra del disco.
+    """
+
+    def get(self, request, *args, **kwargs):
+        return redirect('mi_perfil')
+
+    def post(self, request, *args, **kwargs):
+        perfil = self.get_perfil()
+        form = FotoPerfilForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return self.mostrar(perfil, PerfilEspecialistaForm(instance=perfil),
+                                foto_form=form, status=400)
+        anterior = perfil.foto.name
+        foto = form.cleaned_data['foto']
+        perfil.foto.save(foto.name, foto, save=False)  # el nombre real lo pone ruta_foto()
+        perfil.save(update_fields=['foto'])
+        if anterior:
+            almacen_documentos.delete(anterior)
+        messages.success(request, 'Tu foto de perfil se guardó.')
+        return redirect('mi_perfil')
+
+
+@require_POST
+def quitar_foto(request):
+    """Botón "Quitar foto": borra la foto del disco y vuelven las iniciales. Solo POST."""
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse('mi_perfil'))
+    if not es_especialista(request.user):
+        raise PermissionDenied
+    perfil = get_object_or_404(PerfilEspecialista, usuario=request.user)
+    if perfil.foto:
+        anterior = perfil.foto.name
+        perfil.foto = ''
+        perfil.save(update_fields=['foto'])
+        almacen_documentos.delete(anterior)
+        messages.success(request, 'Quitaste tu foto de perfil.')
+    return redirect('mi_perfil')
+
+
+def foto_perfil(request, pk):
+    """Sirve la foto de perfil del especialista con el número de su perfil.
+
+    La foto está en la carpeta privada: solo sale por aquí. La ven:
+    - Cualquiera (con o sin sesión) si el perfil es público (verificado y activo),
+      igual que el resto de su perfil.
+    - El propio especialista, aunque todavía no esté verificado (vista previa).
+    - Un administrador con permiso para ver perfiles.
+    Cualquier otra persona recibe 404, igual que si no existiera.
+    """
+    perfil = get_object_or_404(PerfilEspecialista, pk=pk)
+    es_dueno = request.user.is_authenticated and perfil.usuario_id == request.user.pk
+    es_admin = (request.user.is_staff
+                and request.user.has_perm('usuarios.view_perfilespecialista'))
+    if not (es_dueno or es_admin or perfiles_publicos().filter(pk=pk).exists()):
+        raise Http404
+    if not perfil.foto:
+        raise Http404
+    try:
+        abierto = almacen_documentos.open(perfil.foto.name, 'rb')
+    except (FileNotFoundError, ValueError):
+        raise Http404
+    respuesta = FileResponse(
+        abierto, content_type='image/png' if perfil.foto.name.endswith('.png') else 'image/jpeg')
+    respuesta['Content-Disposition'] = 'inline'
+    # Que se revise cada vez (la foto puede cambiar) y que no la "adivinen" como otro tipo
+    respuesta['Cache-Control'] = 'private, no-cache'
+    respuesta['X-Content-Type-Options'] = 'nosniff'
+    return respuesta
+
+
+class VistaPreviaPerfilView(EspecialistaRequeridoMixin, TemplateView):
+    """"Ver cómo me ven los pacientes": su perfil público, aunque no esté verificado.
+
+    No lleva número en la dirección: siempre es el perfil de request.user, así nadie
+    puede ver la vista previa de otra persona. Sin sesión: a Entrar. Otro rol: 403.
+    Es la misma plantilla del perfil público con un aviso arriba; los botones no
+    funcionan (un perfil sin verificar no recibe chats ni citas).
+    """
+
+    template_name = 'usuarios/perfil_especialista.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        perfil = get_object_or_404(PerfilEspecialista, usuario=self.request.user)
+        contexto.update(
+            perfil=perfil,
+            es_vista_previa=True,
+            es_publico=perfiles_publicos().filter(pk=perfil.pk).exists(),
+            regresar_url=reverse('mi_perfil'),
+        )
+        return contexto
+
+
 # Qué foto se pide en la dirección -> campo del modelo. Lista cerrada.
 TIPOS_DOCUMENTO = {'titulo': 'ruta_titulo', 'cedula': 'ruta_cedula'}
 
@@ -460,6 +564,8 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
     con un parámetro en la dirección:
       ?agregar=<día>  -> agregar un rango a ese día (0 = lunes ... 6 = domingo)
       ?editar=<rango> -> editar ese rango (solo si es del usuario)
+      ?dia=<día>      -> abrir esa tarjeta (resaltada, con sus rangos); las demás
+                         quedan cerradas con su resumen
     Si el parámetro no es válido (o el rango es de otro), se ignora y la
     página se ve normal. Guardar va a AgregarHorarioView o EditarHorarioView.
     """
@@ -469,9 +575,11 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
     def get_perfil(self):
         return get_object_or_404(PerfilEspecialista, usuario=self.request.user)
 
-    def mostrar(self, perfil, agregar_dia=None, editar_pk=None, form=None, status=200):
-        """Dibuja la página. Como mucho UNA tarjeta tiene el formulario abierto:
-        la del día agregar_dia, o la que tiene el rango editar_pk."""
+    def mostrar(self, perfil, agregar_dia=None, editar_pk=None, form=None, status=200,
+                abrir_dia=None):
+        """Dibuja la página. Como mucho UNA tarjeta está abierta ("Editando"): la del
+        día agregar_dia, la que tiene el rango editar_pk o la del día abrir_dia.
+        Las demás quedan cerradas, solo con el resumen de sus horas."""
         dias = []
         if es_verificado(perfil):
             horarios = list(HorarioAtencion.objects.filter(especialista=self.request.user))
@@ -485,15 +593,24 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
             elif form is None and agregar_dia is not None:
                 form = HorarioAtencionForm()
 
+            if abrir_dia not in DIAS_SEMANA:
+                abrir_dia = None
             for numero, nombre in DIAS_SEMANA.items():
                 rangos = [h for h in horarios if h.dia_semana == numero]
+                agregando = agregar_dia == numero and editar_pk is None
+                editando = any(h.pk == editar_pk for h in rangos)
                 dias.append({
                     'numero': numero,
                     'nombre': nombre,
                     'rangos': rangos,
+                    # Resumen de la tarjeta cerrada: "9:00 a 13:00 · 16:00 a 19:00"
+                    'resumen': ' · '.join(h.rango_texto for h in rangos),
                     # Qué formulario está abierto en esta tarjeta (como mucho uno en la página)
-                    'agregando': agregar_dia == numero and editar_pk is None,
-                    'editando': any(h.pk == editar_pk for h in rangos),
+                    'agregando': agregando,
+                    'editando': editando,
+                    # Abierta = resaltada con "Editando"; si no, cerrada con su resumen
+                    'abierto': agregando or editando or abrir_dia == numero,
+                    'url_abrir': f"{reverse('mi_agenda')}?dia={numero}#dia-{numero}",
                     'url_agregar': reverse('agregar_horario', args=[numero]),
                 })
         respuesta = self.render_to_response(self.get_context_data(
@@ -509,6 +626,7 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
             self.get_perfil(),
             agregar_dia=numero_de_parametro(request.GET.get('agregar'), largo_max=1),
             editar_pk=numero_de_parametro(request.GET.get('editar')),
+            abrir_dia=numero_de_parametro(request.GET.get('dia'), largo_max=1),
         )
 
     def guardar(self, request, form, dia, editar_pk=None):
