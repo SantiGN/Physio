@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Confirmar cita (RF-08, CU-09). Solo llega aquí un paciente con un horario libre real.
+  Del especialista se muestran solo datos públicos del perfil: nunca correo ni usuario.
+  "Confirmar cita" manda POST (con token CSRF) y el servidor vuelve a revisar todo.
+{% endcomment %}
+
+{% block titulo %}Confirmar cita{% endblock %}
+
+{% block contenido %}
+  {% with usuario=perfil.usuario %}
+  <h1>Confirmar cita</h1>
+  <p class="nota">Revisa los datos antes de enviar tu solicitud.</p>
+
+  <section class="perfil-tarjeta cita-resumen" aria-labelledby="resumen-titulo">
+    <h2 class="perfil-titulo" id="resumen-titulo">Resumen</h2>
+    <dl class="cita-datos">
+      <div><dt>Especialista</dt><dd>{{ usuario.get_full_name }}</dd></div>
+      <div><dt>Especialidad</dt><dd>{{ perfil.especialidad }}</dd></div>
+      {# lower: "lunes 30 de noviembre"; |time:"G:i" -> 9:00 (sin cero al inicio) #}
+      <div><dt>Día</dt><dd class="cita-dia">{{ fecha|date:"l j \d\e F"|lower }}</dd></div>
+      <div><dt>Hora</dt><dd>{{ hora|time:"G:i" }} (dura una hora)</dd></div>
+      <div><dt>Consultorio</dt><dd>{{ perfil.direccion }}{% if perfil.ubicacion %}, {{ perfil.ubicacion }}{% endif %}</dd></div>
+    </dl>
+    {% include 'includes/precio.html' with perfil=perfil clase='cita-precio' %}
+  </section>
+
+  <div class="aviso">
+    <p>Tu cita quedará <strong>solicitada</strong> hasta que el especialista la confirme.</p>
+  </div>
+
+  <div class="acciones">
+    <form method="post" action="{% url 'solicitar_cita' %}">
+      {% csrf_token %}
+      <input type="hidden" name="perfil" value="{{ perfil.pk }}">
+      <input type="hidden" name="fecha" value="{{ fecha_iso }}">
+      <input type="hidden" name="hora" value="{{ hora_iso }}">
+      <button type="submit" class="boton boton-principal">Confirmar cita</button>
+    </form>
+    {# Cancelar: no guarda nada y vuelve al calendario de este especialista #}
+    <a class="boton boton-secundario" href="{{ url_agendar }}">Cancelar</a>
+  </div>
+  {% endwith %}
+{% endblock %}

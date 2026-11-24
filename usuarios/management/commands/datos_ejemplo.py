@@ -8,6 +8,7 @@ Solo funciona con DEBUG=True: crea cuentas con una contraseña conocida.
 
 Crea 50 especialistas y 2 pacientes. Todos los datos están ESCRITOS AQUÍ (nada
 al azar), así cualquier persona del equipo obtiene exactamente lo mismo.
+Excepción: las fechas de las citas de ejemplo_ana se calculan desde hoy.
 Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
@@ -21,8 +22,10 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from usuarios.agenda import fecha_hora_mexico, horarios_libres
+from usuarios.citas import paciente_tiene_cita
 from usuarios.especialidades import ESPECIALIDADES
-from usuarios.models import HorarioAtencion, PerfilEspecialista, Usuario
+from usuarios.models import Cita, HorarioAtencion, PerfilEspecialista, Usuario
 
 CONTRASENA_EJEMPLO = 'Physio-Ejemplo-2026'
 PREFIJO = 'ejemplo_'  # así se distinguen de las cuentas reales
@@ -288,6 +291,17 @@ def horario_de(posicion):
             for dias, inicio, fin in plantilla for dia in dias]
 
 
+# ===== Citas de ejemplo para ejemplo_ana (RF-08, RF-15) =====
+# Las fechas NO están escritas aquí: se toman del calendario real del especialista
+# a partir de HOY (horas libres), así siempre son futuras y válidas.
+# especialista, en qué día libre de su calendario (0 = el primero), estado
+CITAS_DE_ANA = [
+    ('ejemplo_laura', 1, Cita.Estado.SOLICITADA),
+    ('ejemplo_carlos', 2, Cita.Estado.CONFIRMADA),
+    ('ejemplo_sofia', 3, Cita.Estado.RECHAZADA),
+    ('ejemplo_diego', 4, Cita.Estado.CANCELADA),
+]
+
 # usuario, nombre, apellidos
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
@@ -409,7 +423,34 @@ class Command(BaseCommand):
                     ])
                     verificados += 1
 
+            citas = self._citas_de_ana()
+
         self._resumen(especialistas)
+        self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (solicitada, confirmada, '
+                          'rechazada y cancelada).')
+
+    def _citas_de_ana(self):
+        """Borra las citas de ejemplo_ana y las vuelve a crear (así no se duplican).
+
+        Cada una va en la primera hora libre del día elegido del calendario del
+        especialista, sin chocar con otra cita de Ana. Devuelve cuántas creó.
+        """
+        ana = Usuario.objects.get(username='ejemplo_ana')
+        Cita.objects.filter(paciente=ana).delete()
+        creadas = 0
+        for usuario, dia, estado in CITAS_DE_ANA:
+            especialista = Usuario.objects.get(username=usuario)
+            libres = horarios_libres(especialista)[dia:]
+            hueco = next(
+                (fecha_hora_mexico(fecha, hora) for fecha, horas in libres for hora in horas
+                 if not paciente_tiene_cita(ana, fecha_hora_mexico(fecha, hora))),
+                None)
+            if hueco is None:
+                continue  # sin horas libres (no debería pasar con 28 días de calendario)
+            Cita.objects.create(paciente=ana, especialista=especialista,
+                                fecha_hora=hueco, estado=estado)
+            creadas += 1
+        return creadas
 
     def _cuenta(self, usuario, nombre, apellidos, rol, telefono='', mostrar_telefono=None):
         """Crea la cuenta o la actualiza si ya existe (así no se duplica)."""

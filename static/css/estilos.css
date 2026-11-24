@@ -872,3 +872,59 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agenda-form .boton-secundario { background: var(--blanco); }
 .agenda-form-botones { display: flex; gap: 8px; }
 .agenda-form-botones .boton { flex: 1; }
+/* ===== Citas: Confirmar cita, Mis citas y Mi agenda ===== */
+
+/* Resumen de "Confirmar cita": etiqueta arriba, dato abajo */
+.cita-datos { margin: 0 0 8px; display: grid; gap: 8px; }
+.cita-datos dt { font-size: 0.8125rem; font-weight: 600; }
+.cita-datos dd { margin: 0; }
+.cita-precio { margin: 0; font-weight: 600; }
+/* "lunes 30 de noviembre" -> "Lunes 30 de noviembre" (solo la primera letra) */
+.cita-dia::first-letter { text-transform: uppercase; }
+
+/* Lista de citas: una tarjeta crema por cita */
+.citas { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+.cita {
+  padding: 12px 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  overflow-wrap: anywhere;
+}
+.cita p { margin: 0 0 4px; }
+.cita-nombre { font-weight: 600; }
+.cita-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* Estado con ícono y texto (no solo color). Contraste mayor a 7:1 */
+.estado-cita {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border: 1px solid var(--azul-medio);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.estado-solicitada { background: var(--azul-claro); color: var(--oscuro); }
+.estado-confirmada { background: #DCFCE7; color: #14532D; }
+.estado-rechazada { background: #FEE2E2; color: #7F1D1D; }
+.estado-cancelada,
+.estado-completada { background: var(--blanco); color: var(--oscuro); }
+
+/* "Cancelar cita": <details> abre la pregunta de confirmación (sin JavaScript) */
+.cita-cancelar { margin-top: 8px; }
+.cita-cancelar summary { list-style: none; width: fit-content; }
+.cita-cancelar summary::-webkit-details-marker { display: none; }
+.cita-cancelar[open] summary { margin-bottom: 8px; }
+.boton-confirmar { background: var(--oscuro); color: var(--blanco); }
+.boton-peligro { background: #7F1D1D; color: var(--blanco); }
+.cita .boton-chico:focus-visible,
+.cita summary:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+
+/* "Ver mis citas" en Mi agenda y "Elegir otro horario" en Mis citas */
+.enlace-ver-citas { display: inline-flex; align-items: center; min-height: var(--alto-tocable);
+  color: var(--blanco); font-weight: 600; }
+.cita-enlace a { display: inline-flex; align-items: center; min-height: var(--alto-tocable);
+  color: var(--oscuro); font-weight: 600; }

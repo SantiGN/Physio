@@ -27,7 +27,8 @@ from django.urls import include, path, reverse
 from django.views.defaults import permission_denied
 
 from .models import (
-    HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion,
+    Cita, HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario,
+    formatear_ubicacion,
 )
 from .agenda import DIAS_CALENDARIO, horarios_libres, horas_del_rango
 from .almacen import almacen_documentos
@@ -1481,9 +1482,9 @@ class InicioEsElBuscadorTests(TestCase):
         self.assertNotContains(respuesta, 'Tu tipo de cuenta')
         self.assertNotContains(respuesta, 'Hola, ')
         self.assertNotContains(respuesta, 'boton-secundario" href="/mi-cuenta/"')
-        self.assertNotContains(respuesta, '>Mi cuenta</a>')
-        # La cuenta sigue en la barra: el nombre lleva a Mi cuenta y está Salir
-        self.assertContains(respuesta, f'class="barra-usuario" href="{reverse("mi_cuenta")}"')
+        # La cuenta sigue en el menú del paciente (Mi cuenta) y está Salir
+        self.assertContains(
+            respuesta, f'class="barra-rol-enlace" href="{reverse("mi_cuenta")}">Mi cuenta</a>')
         self.assertContains(respuesta, f'action="{reverse("salir")}"')
 
     def test_filtros_y_paginacion_en_el_inicio(self):
@@ -2679,6 +2680,7 @@ class MenuPorRolTests(TestCase):
     OPCIONES = [
         ('mi_perfil', 'Mi perfil y verificación'),
         ('mi_agenda', 'Mi agenda'),
+        ('citas_especialista', 'Citas'),
         ('mis_promociones', 'Mis promociones'),
         ('chat', 'Chat'),
         ('mi_cuenta', 'Mi cuenta'),
@@ -2728,20 +2730,81 @@ class MenuPorRolTests(TestCase):
         self.assertNotIn('name="q"', html)
         self.assertIn(f'class="barra-marca" href="{reverse("mi_perfil")}"', html)
 
-    def test_paciente_y_visitante_no_tienen_menu_de_especialista(self):
-        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA,
-                                               first_name='Ana')
+    def test_visitante_no_tiene_menu_por_rol(self):
         html = self.client.get(reverse('inicio')).content.decode()
         self.assertIsNone(self.menu(html))
         self.assertIn('>Entrar</a>', html)
         self.assertIn('>Registrarme</a>', html)
 
+    def test_paciente_no_tiene_el_menu_del_especialista(self):
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA,
+                                               first_name='Ana')
         self.client.force_login(paciente)
         html = self.client.get(reverse('inicio')).content.decode()
-        self.assertIsNone(self.menu(html))
+        self.assertNotIn('Menú del especialista', html)
         self.assertNotIn('Mis promociones', html)
-        self.assertIn(f'class="barra-usuario" href="{reverse("mi_cuenta")}"', html)
+        self.assertNotIn('Mi agenda', html)
         self.assertIn(f'class="barra-marca" href="{reverse("inicio")}"', html)
+
+
+class MenuDelPacienteTests(TestCase):
+    """Menú superior del paciente (Fase 3): Buscar especialistas, Mis citas, Chat,
+    Mi cuenta y Salir. Soporte, administrador y visitantes no cambian."""
+
+    OPCIONES = [
+        ('buscar_especialistas', 'Buscar especialistas'),
+        ('mis_citas', 'Mis citas'),
+        ('chat', 'Chat'),
+        ('mi_cuenta', 'Mi cuenta'),
+    ]
+
+    def setUp(self):
+        self.paciente = Usuario.objects.create_user(
+            'ana', 'ana@correo-privado.example', CONTRASENA, first_name='Ana')
+
+    def menu(self, html):
+        encontrado = re.search(r'<nav class="barra-rol" aria-label="Menú del paciente">.*?</nav>',
+                               html, re.S)
+        return encontrado.group(0) if encontrado else None
+
+    def test_tiene_sus_4_opciones_en_orden_y_salir(self):
+        self.client.force_login(self.paciente)
+        for ruta in ('inicio', 'buscar_especialistas', 'mis_citas', 'mi_cuenta'):
+            with self.subTest(ruta=ruta):
+                html = self.client.get(reverse(ruta)).content.decode()
+                enlaces = re.findall(r'href="([^"]*)"[^>]*>([^<]*)</a>', self.menu(html))
+                self.assertEqual(enlaces, [(reverse(r), texto) for r, texto in self.OPCIONES])
+                self.assertIn(f'action="{reverse("salir")}"', html)
+                self.assertIn('>Salir</button>', html)
+
+    def test_marca_la_opcion_actual(self):
+        self.client.force_login(self.paciente)
+        casos = {'mis_citas': 'mis_citas', 'mi_cuenta': 'mi_cuenta',
+                 'cambiar_contrasena': 'mi_cuenta', 'inicio': 'buscar_especialistas'}
+        for ruta, marcada in casos.items():
+            with self.subTest(ruta=ruta):
+                menu = self.menu(self.client.get(reverse(ruta)).content.decode())
+                self.assertIn(f'href="{reverse(marcada)}" aria-current="page"', menu)
+                self.assertEqual(menu.count('aria-current'), 1)
+
+    def test_el_menu_no_muestra_datos_personales(self):
+        self.client.force_login(self.paciente)
+        menu = self.menu(self.client.get(reverse('mis_citas')).content.decode())
+        for dato in ('Ana', 'ana@correo-privado.example', '>ana<'):
+            self.assertNotIn(dato, menu)
+
+    def test_visitante_soporte_y_admin_no_tienen_menu_de_paciente(self):
+        html = self.client.get(reverse('inicio')).content.decode()
+        self.assertIsNone(self.menu(html))
+        self.assertIn('>Entrar</a>', html)
+        for rol in (Usuario.Rol.SOPORTE, Usuario.Rol.ADMIN):
+            with self.subTest(rol=rol):
+                usuario = Usuario.objects.create_user(
+                    f'u_{rol}', f'{rol}@example.com', CONTRASENA, rol=rol, first_name='Beto')
+                self.client.force_login(usuario)
+                html = self.client.get(reverse('inicio')).content.decode()
+                self.assertIsNone(self.menu(html))
+                self.assertIn(f'class="barra-usuario" href="{reverse("mi_cuenta")}"', html)
 
 
 class ProximamenteDelEspecialistaTests(TestCase):
@@ -3631,7 +3694,7 @@ def tarjeta_de_dia(html, dia):
     pedazos = html.split('<li class="agenda-dia" id="dia-')
     for pedazo in pedazos[1:]:
         if pedazo.startswith(f'{dia}"'):
-            return pedazo.split('Solicitudes de cita')[0]
+            return pedazo
     raise AssertionError(f'No se encontró la tarjeta del día {dia}')
 
 
@@ -3656,8 +3719,11 @@ class MiAgendaTests(TestCase):
         respuesta = self.client.get(self.url)
         self.assertTemplateUsed(respuesta, 'usuarios/mi_agenda.html')
         self.assertContains(respuesta, '<h1>Mi agenda</h1>')
-        self.assertContains(respuesta, 'Solicitudes de cita')
-        self.assertContains(respuesta, 'Próximamente')
+        # Las solicitudes ya no están aquí: viven en la pestaña Citas
+        self.assertNotContains(respuesta, 'Solicitudes')
+        self.assertContains(
+            respuesta, f'href="{reverse("citas_especialista")}">Ver mis citas</a>')
+        self.assertNotContains(respuesta, 'Próximamente')
         # Enlace a su página pública de Agendar cita
         self.assertContains(
             respuesta, f'href="{reverse("agendar_cita", args=[self.luis.pk])}">Agendar cita</a>')
@@ -3931,7 +3997,8 @@ class AgendaNoVerificadoTests(TestCase):
                 for texto in ('name="hora_inicio"', 'Agregar horario', 'Día libre',
                               'class="agenda-dia"'):
                     self.assertNotContains(respuesta, texto)
-                self.assertContains(respuesta, 'Solicitudes de cita')
+                # Aunque no esté verificado, puede ir a sus citas
+                self.assertContains(respuesta, 'Ver mis citas')
 
     def test_no_puede_agregar_aunque_mande_el_formulario(self):
         perfil = crear_especialista('luis', 'Luis', 'Pérez',
@@ -4224,16 +4291,20 @@ class SolicitarCitaTests(TestCase):
         datos = {'perfil': self.luis.pk if perfil is None else perfil, 'fecha': fecha, 'hora': hora}
         return self.client.get(self.url, datos)
 
-    def test_horario_valido_muestra_proximamente_con_lo_elegido(self, _ahora):
+    def test_horario_valido_muestra_confirmar_cita_sin_guardar(self, _ahora):
         self.client.force_login(self.paciente)
         respuesta = self.pedir()
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'Próximamente')
-        self.assertContains(respuesta, '<h1>Agendar cita</h1>')
-        self.assertNotContains(respuesta, 'Solicitar cita')
-        self.assertContains(respuesta, 'lunes 30 de noviembre a las 9:00 con Luis Pérez')
-        self.assertIn(f'class="boton-regresar" href="{self.url_agendar}"',
-                      respuesta.content.decode())
+        self.assertTemplateUsed(respuesta, 'usuarios/confirmar_cita.html')
+        self.assertContains(respuesta, '<h1>Confirmar cita</h1>')
+        self.assertNotContains(respuesta, 'Próximamente')
+        self.assertContains(respuesta, 'lunes 30 de noviembre')
+        self.assertContains(respuesta, '<dd>9:00 (dura una hora)</dd>')
+        self.assertContains(respuesta, 'Luis Pérez')
+        # Cancelar vuelve a Agendar cita de este especialista
+        self.assertContains(respuesta, f'href="{self.url_agendar}">Cancelar</a>')
+        # Solo mostrar el resumen no guarda nada
+        self.assertFalse(Cita.objects.exists())
 
     def test_hoy_una_hora_que_no_ha_pasado_es_valida(self, _ahora):
         self.client.force_login(self.paciente)
@@ -4245,9 +4316,9 @@ class SolicitarCitaTests(TestCase):
         respuesta = self.client.get(
             f'{self.url}?perfil={self.luis.pk}&fecha=2026-11-30&hora=11:00')
         self.assertEqual(respuesta.status_code, 200)
-        self.assertTemplateUsed(respuesta, 'paginas/proximamente.html')
-        self.assertContains(
-            respuesta, 'Elegiste el lunes 30 de noviembre a las 11:00 con Luis Pérez.')
+        self.assertTemplateUsed(respuesta, 'usuarios/confirmar_cita.html')
+        self.assertContains(respuesta, 'lunes 30 de noviembre')
+        self.assertContains(respuesta, '<dd>11:00 (dura una hora)</dd>')
 
     def test_parametros_falsos_o_fuera_de_rango_se_rechazan(self, _ahora):
         self.client.force_login(self.paciente)
@@ -4318,7 +4389,9 @@ class SolicitarCitaTests(TestCase):
             'username': 'ana', 'password': CONTRASENA, 'next': siguiente})
         self.assertRedirects(respuesta, siguiente, fetch_redirect_response=False)
         # 3. Y el horario se valida y se muestra
-        self.assertContains(self.client.get(siguiente), 'lunes 30 de noviembre a las 9:00')
+        respuesta = self.client.get(siguiente)
+        self.assertContains(respuesta, 'lunes 30 de noviembre')
+        self.assertContains(respuesta, '<dd>9:00 (dura una hora)</dd>')
 
 
 class DatosEjemploHorariosTests(TestCase):
@@ -4353,3 +4426,794 @@ class DatosEjemploHorariosTests(TestCase):
         self.assertTrue(HorarioAtencion.objects.filter(dia_semana=SABADO).exists())
         self.assertTrue(HorarioAtencion.objects.filter(dia_semana=LUNES)
                         .values('especialista').annotate(n=Count('pk')).filter(n=2).exists())
+
+
+# ===== Citas (RF-08, RF-15, CU-09, CU-10, CU-17) =====
+
+def en_mexico(texto):
+    """'2026-11-30 09:00' -> fecha y hora con zona horaria de México."""
+    return datetime.fromisoformat(texto).replace(tzinfo=MEXICO)
+
+
+def crear_cita(paciente, perfil, cuando, estado=Cita.Estado.SOLICITADA):
+    return Cita.objects.create(paciente=paciente, especialista=perfil.usuario,
+                               fecha_hora=en_mexico(cuando), estado=estado)
+
+
+class CitasBase(TestCase):
+    """Luis atiende los lunes de 9:00 a 13:00. "Ahora" es el lunes 23 de nov. a las 10:30."""
+
+    def setUp(self):
+        parche = mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)
+        parche.start()
+        self.addCleanup(parche.stop)
+        self.luis = crear_especialista('luis', 'Luis', 'Pérez',
+                                       especialidad='Fisioterapia deportiva',
+                                       precio_min=600, precio_max=900, municipio='Zapopan')
+        agregar_horario(self.luis, LUNES, '09:00', '13:00')
+        self.ana = Usuario.objects.create_user(
+            'ana', 'ana@correo-privado.example', CONTRASENA, first_name='Ana',
+            last_name='López', telefono='55 1111 2222')
+        self.beto = Usuario.objects.create_user(
+            'beto', 'beto@correo-privado.example', CONTRASENA, first_name='Beto',
+            last_name='Ríos')
+        self.url = reverse('solicitar_cita')
+        self.url_agendar = reverse('agendar_cita', args=[self.luis.pk])
+
+    def confirmar(self, fecha='2026-11-30', hora='09:00', perfil=None):
+        """Botón "Confirmar cita" (POST)."""
+        return self.client.post(self.url, {
+            'perfil': self.luis.pk if perfil is None else perfil.pk,
+            'fecha': fecha, 'hora': hora})
+
+    def ver_resumen(self, fecha='2026-11-30', hora='09:00'):
+        """Pantalla "Confirmar cita" (GET)."""
+        return self.client.get(self.url, {'perfil': self.luis.pk, 'fecha': fecha, 'hora': hora})
+
+    def horas_libres(self, fecha=date(2026, 11, 30)):
+        return dict(horarios_libres(self.luis.usuario)).get(fecha, [])
+
+
+class ConfirmarCitaTests(CitasBase):
+    """Pantalla "Confirmar cita" y guardado de la cita (RF-08, CU-09)."""
+
+    def test_resumen_completo(self):
+        self.client.force_login(self.ana)
+        respuesta = self.ver_resumen()
+        self.assertTemplateUsed(respuesta, 'base.html')  # menú normal y aviso de sesión
+        for texto in ('Luis Pérez', 'Fisioterapia deportiva', 'lunes 30 de noviembre',
+                      '<dd>9:00 (dura una hora)</dd>', 'Calle 1, Zapopan, Guadalajara, Jalisco',
+                      'Precio aproximado: $600 – $900 por sesión',
+                      '>Confirmar cita</button>'):
+            self.assertContains(respuesta, texto)
+        self.assertNotContains(respuesta, 'luis@correo-privado.example')
+        self.assertNotContains(respuesta, '55 9876 5432')
+
+    def test_el_formulario_es_post_con_csrf_y_campos_ocultos(self):
+        self.client.force_login(self.ana)
+        html = self.ver_resumen().content.decode()
+        formulario = re.search(r'<form method="post" action="/citas/solicitar/">.*?</form>',
+                               html, re.S).group(0)
+        self.assertIn('name="csrfmiddlewaretoken"', formulario)
+        self.assertIn(f'name="perfil" value="{self.luis.pk}"', formulario)
+        self.assertIn('name="fecha" value="2026-11-30"', formulario)
+        self.assertIn('name="hora" value="09:00"', formulario)
+
+    def test_agendar_bien_guarda_solicitada_y_lleva_a_mis_citas(self):
+        self.client.force_login(self.ana)
+        respuesta = self.confirmar()
+        self.assertRedirects(respuesta, reverse('mis_citas'), fetch_redirect_response=False)
+        cita = Cita.objects.get()
+        self.assertEqual(cita.paciente, self.ana)
+        self.assertEqual(cita.especialista, self.luis.usuario)
+        self.assertEqual(cita.estado, Cita.Estado.SOLICITADA)
+        self.assertIsNone(cita.codigo)
+        self.assertIsNotNone(cita.fecha_creacion)
+        respuesta = self.client.get(reverse('mis_citas'))
+        self.assertContains(respuesta, 'Solicitud enviada. Te avisaremos cuando el '
+                                       'especialista la confirme.')
+
+    def test_guarda_la_fecha_con_zona_horaria(self):
+        self.client.force_login(self.ana)
+        self.confirmar()
+        cita = Cita.objects.get()
+        self.assertTrue(timezone.is_aware(cita.fecha_hora))
+        self.assertEqual(cita.fecha_hora, en_mexico('2026-11-30 09:00'))
+        # En la base va en UTC: las 9:00 de México son las 15:00 UTC
+        self.assertEqual(cita.fecha_hora.astimezone(ZoneInfo('UTC')).hour, 15)
+        self.assertEqual(cita.fecha_hora_local.hour, 9)
+
+    def test_sin_token_csrf_no_guarda(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.ana)
+        respuesta = cliente.post(self.url, {'perfil': self.luis.pk, 'fecha': '2026-11-30',
+                                            'hora': '09:00'})
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertFalse(Cita.objects.exists())
+
+    def test_hora_ocupada_se_rechaza(self):
+        crear_cita(self.beto, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+        self.client.force_login(self.ana)
+        respuesta = self.confirmar()
+        self.assertRedirects(respuesta, self.url_agendar, fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_agendar),
+                            'Ese horario ya no está disponible, elige otro.')
+        self.assertEqual(Cita.objects.count(), 1)
+
+    def test_fuera_de_28_dias_pasada_o_inventada_se_rechaza(self):
+        self.client.force_login(self.ana)
+        for fecha, hora in (('2026-12-21', '09:00'),   # día 29
+                            ('2026-11-23', '10:00'),   # hoy, ya empezó
+                            ('2026-11-16', '09:00'),   # pasada
+                            ('2026-11-30', '13:00'),   # fuera de su horario
+                            ('2026-11-30', '9:00'), ('hola', '<b>'), ('', '')):
+            with self.subTest(fecha=fecha, hora=hora):
+                respuesta = self.confirmar(fecha=fecha, hora=hora)
+                self.assertRedirects(respuesta, self.url_agendar,
+                                     fetch_redirect_response=False)
+        self.assertFalse(Cita.objects.exists())
+
+    def test_perfil_falso_o_no_verificado_da_404(self):
+        self.client.force_login(self.ana)
+        for valor in ('hola', '-1', str(self.luis.pk + 99), ''):
+            with self.subTest(perfil=valor):
+                respuesta = self.client.post(self.url, {'perfil': valor, 'fecha': '2026-11-30',
+                                                        'hora': '09:00'})
+                self.assertEqual(respuesta.status_code, 404)
+        PerfilEspecialista.objects.update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertEqual(self.confirmar().status_code, 404)
+        self.assertFalse(Cita.objects.exists())
+
+    def test_dos_solicitudes_a_la_misma_hora_la_segunda_falla(self):
+        self.client.force_login(self.ana)
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+        self.client.force_login(self.beto)
+        self.assertRedirects(self.confirmar(), self.url_agendar, fetch_redirect_response=False)
+        self.assertEqual(Cita.objects.get().paciente, self.ana)
+
+    def test_si_dos_confirman_al_mismo_tiempo_la_base_rechaza_la_segunda(self):
+        """Simula la carrera: la revisión de Beto "no vio" la cita de Ana porque las dos
+        revisaron al mismo tiempo. La restricción de la base de datos lo detiene."""
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.client.force_login(self.beto)
+        with mock.patch('usuarios.citas.agenda.es_horario_libre', return_value=True):
+            respuesta = self.confirmar()
+        self.assertRedirects(respuesta, self.url_agendar, fetch_redirect_response=False)
+        self.assertEqual(Cita.objects.count(), 1)
+
+    def test_paciente_no_tiene_dos_citas_a_la_misma_hora(self):
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        agregar_horario(marta, LUNES, '09:00', '13:00')
+        crear_cita(self.ana, marta, '2026-11-30 09:00')
+        self.client.force_login(self.ana)
+        # Ni al ver el resumen ni al confirmar
+        self.assertRedirects(self.ver_resumen(), self.url_agendar, fetch_redirect_response=False)
+        self.assertRedirects(self.confirmar(), self.url_agendar, fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_agendar), 'Ya tienes otra cita a esa hora.')
+        self.assertEqual(Cita.objects.count(), 1)
+        # A otra hora sí puede
+        self.assertRedirects(self.confirmar(hora='10:00'), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+
+    def test_una_cita_rechazada_o_cancelada_no_ocupa_la_hora(self):
+        crear_cita(self.beto, self.luis, '2026-11-30 09:00', Cita.Estado.RECHAZADA)
+        crear_cita(self.beto, self.luis, '2026-11-30 09:00', Cita.Estado.CANCELADA)
+        self.client.force_login(self.ana)
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+        self.assertEqual(Cita.objects.filter(estado=Cita.Estado.SOLICITADA).count(), 1)
+
+    def test_solo_pacientes_agendan(self):
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        otros = [marta.usuario, self.luis.usuario]
+        for rol in (Usuario.Rol.SOPORTE, Usuario.Rol.ADMIN):
+            otros.append(Usuario.objects.create_user(f'u_{rol}', f'{rol}@example.com',
+                                                     CONTRASENA, rol=rol))
+        for usuario in otros:
+            with self.subTest(usuario=usuario.username):
+                self.client.force_login(usuario)
+                self.assertRedirects(self.ver_resumen(), self.url_agendar,
+                                     fetch_redirect_response=False)
+                self.assertRedirects(self.confirmar(), self.url_agendar,
+                                     fetch_redirect_response=False)
+                self.assertContains(self.client.get(self.url_agendar),
+                                    'Solo los pacientes pueden agendar citas.')
+        self.assertFalse(Cita.objects.exists())
+
+    def test_post_sin_sesion_pide_entrar_y_regresa_al_horario(self):
+        respuesta = self.confirmar()
+        self.assertEqual(respuesta.status_code, 302)
+        siguiente = parse_qs(urlparse(respuesta.url).query)['next'][0]
+        self.assertEqual(siguiente,
+                         f'{self.url}?perfil={self.luis.pk}&fecha=2026-11-30&hora=09:00')
+        self.assertFalse(Cita.objects.exists())
+
+
+class LimiteDeCitasTests(CitasBase):
+    """Límites por paciente: 1 cita futura con el mismo especialista y 3 pendientes."""
+
+    AVISO_ESPECIALISTA = 'Ya tienes una cita con este especialista.'
+    AVISO_PENDIENTES = ('Tienes 3 solicitudes pendientes; espera a que te respondan '
+                        'o cancela alguna.')
+
+    def setUp(self):
+        super().setUp()
+        self.otros = [crear_especialista(u, n, 'Ruiz') for u, n in
+                      (('marta', 'Marta'), ('sofia', 'Sofía'), ('diego', 'Diego'))]
+        self.client.force_login(self.ana)
+
+    def tres_con_otros(self, estado=Cita.Estado.SOLICITADA):
+        for perfil, cuando in zip(self.otros, ('2026-11-30 11:00', '2026-12-07 09:00',
+                                               '2026-12-14 09:00')):
+            crear_cita(self.ana, perfil, cuando, estado)
+
+    def rechazado_con(self, aviso):
+        """Ni el resumen (GET) ni el botón Confirmar (POST) dejan pasar, con el aviso."""
+        antes = Cita.objects.count()
+        self.assertRedirects(self.ver_resumen(), self.url_agendar,
+                             fetch_redirect_response=False)
+        self.assertRedirects(self.confirmar(), self.url_agendar, fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_agendar), aviso)
+        self.assertEqual(Cita.objects.count(), antes)
+
+    def test_una_cita_futura_con_el_mismo_especialista(self):
+        for estado in Cita.ESTADOS_QUE_OCUPAN:
+            with self.subTest(estado=estado):
+                Cita.objects.all().delete()
+                crear_cita(self.ana, self.luis, '2026-12-07 10:00', estado)
+                self.rechazado_con(self.AVISO_ESPECIALISTA)
+
+    def test_rechazadas_canceladas_y_pasadas_con_el_especialista_no_cuentan(self):
+        crear_cita(self.ana, self.luis, '2026-12-07 10:00', Cita.Estado.RECHAZADA)
+        crear_cita(self.ana, self.luis, '2026-12-07 11:00', Cita.Estado.CANCELADA)
+        crear_cita(self.ana, self.luis, '2026-11-16 09:00', Cita.Estado.CONFIRMADA)  # pasada
+        crear_cita(self.ana, self.luis, '2026-11-23 09:00')  # solicitada que ya pasó
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+
+    def test_tres_solicitudes_pendientes_en_total(self):
+        self.tres_con_otros()
+        self.rechazado_con(self.AVISO_PENDIENTES)
+
+    def test_con_dos_pendientes_si_puede(self):
+        self.tres_con_otros()
+        Cita.objects.filter(especialista=self.otros[0].usuario).update(
+            estado=Cita.Estado.CANCELADA)
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+        # Ya son 3 pendientes: la cuarta no (con otro especialista nuevo)
+        nuevo = crear_especialista('pepe', 'Pepe', 'Mora')
+        agregar_horario(nuevo, LUNES, '15:00', '17:00')
+        respuesta = self.confirmar(perfil=nuevo, hora='15:00')
+        self.assertRedirects(respuesta, reverse('agendar_cita', args=[nuevo.pk]),
+                             fetch_redirect_response=False)
+        self.assertEqual(Cita.objects.filter(estado=Cita.Estado.SOLICITADA).count(), 3)
+
+    def test_las_confirmadas_y_pasadas_no_son_pendientes(self):
+        self.tres_con_otros(Cita.Estado.CONFIRMADA)
+        crear_cita(self.ana, self.otros[0], '2026-11-16 09:00')  # solicitada pasada
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+
+    def test_las_citas_de_otro_paciente_no_cuentan(self):
+        crear_cita(self.beto, self.luis, '2026-12-07 10:00')
+        for perfil, cuando in zip(self.otros, ('2026-11-30 11:00', '2026-12-07 09:00',
+                                               '2026-12-14 09:00')):
+            crear_cita(self.beto, perfil, cuando)
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+
+    def test_se_revisa_dentro_de_la_transaccion(self):
+        """agendar() revisa los límites con la cuenta del paciente apartada: aunque el
+        resumen (GET) se haya saltado, al guardar se detiene."""
+        from django.db import connection
+        from .citas import LimiteDeCitas, agendar, revisar_limites
+        crear_cita(self.ana, self.luis, '2026-12-07 10:00')
+        afuera = len(connection.atomic_blocks)
+        profundidad = []
+
+        def revisar(*args):
+            profundidad.append(len(connection.atomic_blocks))
+            return revisar_limites(*args)
+
+        with mock.patch('usuarios.citas.revisar_limites', side_effect=revisar):
+            with self.assertRaises(LimiteDeCitas):
+                agendar(self.ana, self.luis, date(2026, 11, 30), h('09:00'))
+        self.assertEqual(len(profundidad), 1)
+        self.assertGreater(profundidad[0], afuera)  # se llamó dentro de transaction.atomic
+        self.assertEqual(Cita.objects.count(), 1)
+
+
+class CitaRestriccionesTests(CitasBase):
+    """La base de datos no deja guardar citas dobles (segunda protección)."""
+
+    def test_mismo_especialista_y_hora(self):
+        from django.db import IntegrityError, transaction
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        for estado in Cita.ESTADOS_QUE_OCUPAN:
+            with self.subTest(estado=estado):
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    crear_cita(self.beto, self.luis, '2026-11-30 09:00', estado)
+
+    def test_mismo_paciente_y_hora_con_otro_especialista(self):
+        from django.db import IntegrityError, transaction
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            crear_cita(self.ana, marta, '2026-11-30 09:00')
+
+    def test_las_que_no_ocupan_si_se_repiten(self):
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.RECHAZADA)
+        crear_cita(self.beto, self.luis, '2026-11-30 09:00', Cita.Estado.CANCELADA)
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CANCELADA)
+        crear_cita(self.beto, self.luis, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+        self.assertEqual(Cita.objects.count(), 4)
+
+    def test_la_base_calcula_ocupa_horario(self):
+        cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        cita.refresh_from_db()
+        self.assertTrue(cita.ocupa_horario)
+        cita.estado = Cita.Estado.CANCELADA
+        cita.save()
+        cita.refresh_from_db()
+        self.assertIsNone(cita.ocupa_horario)
+
+
+class CalendarioConCitasTests(CitasBase):
+    """El calendario oculta las horas ocupadas y las vuelve a mostrar al liberarse."""
+
+    def test_solicitadas_y_confirmadas_se_ocultan(self):
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+        crear_cita(self.beto, self.luis, '2026-11-30 10:00', Cita.Estado.CONFIRMADA)
+        crear_cita(self.ana, self.luis, '2026-11-30 11:00', Cita.Estado.RECHAZADA)
+        crear_cita(self.beto, self.luis, '2026-11-30 12:00', Cita.Estado.CANCELADA)
+        self.assertEqual(self.horas_libres(), [h('11:00'), h('12:00')])
+
+    def test_la_pagina_deja_de_mostrar_la_hora_sin_datos_del_paciente(self):
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.client.force_login(self.beto)  # otro paciente mira el calendario
+        html = self.client.get(self.url_agendar).content.decode()
+        self.assertNotIn('fecha=2026-11-30&amp;hora=09:00', html)
+        self.assertIn('fecha=2026-11-30&amp;hora=10:00', html)
+        for dato in ('Ana', 'López', 'ana@correo-privado.example'):
+            self.assertNotIn(dato, html)
+
+    def test_cita_de_otro_especialista_no_ocupa(self):
+        marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        crear_cita(self.ana, marta, '2026-11-30 09:00')
+        self.assertIn(h('09:00'), self.horas_libres())
+
+    def test_una_cita_encimada_tapa_las_horas_que_toca(self):
+        """Si el horario cambió y quedó una cita a las 9:30, tapa las 9:00 y las 10:00."""
+        crear_cita(self.ana, self.luis, '2026-11-30 09:30')
+        self.assertEqual(self.horas_libres(), [h('11:00'), h('12:00')])
+
+    def test_vuelve_a_aparecer_al_rechazar(self):
+        cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.assertNotIn(h('09:00'), self.horas_libres())
+        self.client.force_login(self.luis.usuario)
+        self.client.post(reverse('responder_cita', args=[cita.pk, 'rechazar']))
+        self.assertIn(h('09:00'), self.horas_libres())
+
+    def test_vuelve_a_aparecer_al_cancelar(self):
+        cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+        self.assertNotIn(h('09:00'), self.horas_libres())
+        self.client.force_login(self.ana)
+        self.client.post(reverse('cancelar_cita', args=[cita.pk]))
+        self.assertIn(h('09:00'), self.horas_libres())
+        # Y otra persona ya puede agendarla
+        self.client.force_login(self.beto)
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+
+
+class MisCitasTests(CitasBase):
+    """Mis citas del paciente (RF-08, CU-10): solo las suyas."""
+
+    def setUp(self):
+        super().setUp()
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.solicitada = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.confirmada = crear_cita(self.ana, self.luis, '2026-12-07 10:00',
+                                     Cita.Estado.CONFIRMADA)
+        self.rechazada = crear_cita(self.ana, self.luis, '2026-12-14 11:00',
+                                    Cita.Estado.RECHAZADA)
+        self.cancelada = crear_cita(self.ana, self.luis, '2026-12-14 12:00',
+                                    Cita.Estado.CANCELADA)
+        self.pasada = crear_cita(self.ana, self.luis, '2026-11-16 09:00', Cita.Estado.CONFIRMADA)
+        self.de_beto = crear_cita(self.beto, self.marta, '2026-12-01 09:00')
+        self.url_mis_citas = reverse('mis_citas')
+
+    def seccion(self, html, titulo):
+        """Solo el HTML de la sección "Próximas" o "Anteriores"."""
+        despues = html.split(f'<h2 class="subtitulo">{titulo}</h2>')[1]
+        return despues.split('<h2 class="subtitulo">')[0]
+
+    def test_sin_sesion_pide_entrar_y_otros_roles_403(self):
+        respuesta = self.client.get(self.url_mis_citas)
+        self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url_mis_citas}",
+                             fetch_redirect_response=False)
+        self.client.force_login(self.luis.usuario)
+        self.assertEqual(self.client.get(self.url_mis_citas).status_code, 403)
+
+    def ids(self, html):
+        return re.findall(r'id="cita-(\d+)"', html)
+
+    def test_tres_secciones_en_orden(self):
+        self.client.force_login(self.ana)
+        respuesta = self.client.get(self.url_mis_citas)
+        self.assertTemplateUsed(respuesta, 'base.html')
+        html = respuesta.content.decode()
+        titulos = re.findall(r'<h2 class="subtitulo">([^<]+)</h2>', html)
+        self.assertEqual(titulos, ['Próximas', 'Canceladas y rechazadas', 'Anteriores'])
+
+    def test_proximas_solo_solicitadas_y_confirmadas_futuras(self):
+        self.client.force_login(self.ana)
+        proximas = self.seccion(self.client.get(self.url_mis_citas).content.decode(),
+                                'Próximas')
+        # De la más cercana a la más lejana
+        self.assertEqual(self.ids(proximas),
+                         [str(self.solicitada.pk), str(self.confirmada.pk)])
+        self.assertIn('lunes 30 de noviembre, 9:00', proximas)
+        self.assertIn('Luis Pérez', proximas)
+        self.assertIn('<span aria-hidden="true">●</span> Solicitada', proximas)
+        self.assertIn('<span aria-hidden="true">✓</span> Confirmada', proximas)
+        self.assertNotIn('Rechazada', proximas)
+        self.assertNotIn('Cancelada', proximas)
+
+    def test_canceladas_y_rechazadas_futuras(self):
+        self.client.force_login(self.ana)
+        seccion = self.seccion(self.client.get(self.url_mis_citas).content.decode(),
+                               'Canceladas y rechazadas')
+        self.assertEqual(self.ids(seccion), [str(self.rechazada.pk), str(self.cancelada.pk)])
+        self.assertIn('<span aria-hidden="true">✗</span> Rechazada', seccion)
+        self.assertIn('estado-cancelada">Cancelada</span>', seccion)
+
+    def test_anteriores_son_las_que_ya_pasaron(self):
+        rechazada_pasada = crear_cita(self.ana, self.luis, '2026-11-09 09:00',
+                                      Cita.Estado.RECHAZADA)
+        self.client.force_login(self.ana)
+        html = self.client.get(self.url_mis_citas).content.decode()
+        # De la más reciente a la más vieja
+        self.assertEqual(self.ids(self.seccion(html, 'Anteriores')),
+                         [str(self.pasada.pk), str(rechazada_pasada.pk)])
+        self.assertNotIn(f'id="cita-{rechazada_pasada.pk}"',
+                         self.seccion(html, 'Canceladas y rechazadas'))
+
+    def test_secciones_vacias(self):
+        Cita.objects.filter(paciente=self.ana).delete()
+        self.client.force_login(self.ana)
+        respuesta = self.client.get(self.url_mis_citas)
+        for texto in ('No tienes citas próximas.', 'No tienes citas canceladas ni rechazadas.',
+                      'Todavía no tienes citas anteriores.'):
+            self.assertContains(respuesta, texto)
+
+    def test_elegir_otro_horario_solo_en_rechazadas(self):
+        self.client.force_login(self.ana)
+        html = self.client.get(self.url_mis_citas).content.decode()
+        self.assertEqual(html.count('>Elegir otro horario</a>'), 1)
+        tarjeta = html.split(f'id="cita-{self.rechazada.pk}"')[1].split('</li>')[0]
+        self.assertIn(f'<a href="{self.url_agendar}">Elegir otro horario</a>', tarjeta)
+        for cita in (self.solicitada, self.confirmada, self.cancelada, self.pasada):
+            with self.subTest(estado=cita.estado):
+                otra = html.split(f'id="cita-{cita.pk}"')[1].split('</li>')[0]
+                self.assertNotIn('Elegir otro horario', otra)
+
+    def test_elegir_otro_horario_no_se_toma_de_la_url(self):
+        self.client.force_login(self.ana)
+        html = self.client.get(self.url_mis_citas, {
+            'next': 'https://malo.example.com', 'perfil': '999',
+            'regresar': '//malo.example.com'}).content.decode()
+        enlaces = re.findall(r'<a href="([^"]*)">Elegir otro horario</a>', html)
+        self.assertEqual(enlaces, [self.url_agendar])
+
+    def test_sin_enlace_si_el_especialista_ya_no_es_publico(self):
+        PerfilEspecialista.objects.filter(pk=self.luis.pk).update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.client.force_login(self.ana)
+        respuesta = self.client.get(self.url_mis_citas)
+        self.assertNotContains(respuesta, 'Elegir otro horario')
+        self.assertContains(respuesta, f'id="cita-{self.rechazada.pk}"')  # la cita sí se ve
+
+    def test_cancelar_solo_en_solicitadas_o_confirmadas_futuras(self):
+        self.client.force_login(self.ana)
+        html = self.client.get(self.url_mis_citas).content.decode()
+        for cita, tiene in ((self.solicitada, True), (self.confirmada, True),
+                            (self.rechazada, False), (self.cancelada, False),
+                            (self.pasada, False)):
+            with self.subTest(estado=cita.estado, fecha=cita.fecha_hora):
+                accion = f'action="{reverse("cancelar_cita", args=[cita.pk])}"'
+                self.assertEqual(accion in html, tiene)
+        # Pide confirmar antes de cancelar
+        self.assertIn('<summary class="boton-chico">Cancelar cita</summary>', html)
+        self.assertIn('>Sí, cancelar</button>', html)
+
+    def test_solo_ve_las_suyas_sin_datos_privados(self):
+        self.client.force_login(self.ana)
+        html = self.client.get(self.url_mis_citas).content.decode()
+        self.assertNotIn(f'id="cita-{self.de_beto.pk}"', html)
+        self.assertNotIn('Marta', html)
+        for dato in ('luis@correo-privado.example', '55 9876 5432', '>luis<'):
+            self.assertNotIn(dato, html)
+
+    def test_cancelar_su_cita(self):
+        self.client.force_login(self.ana)
+        respuesta = self.client.post(reverse('cancelar_cita', args=[self.confirmada.pk]))
+        self.assertRedirects(respuesta, self.url_mis_citas, fetch_redirect_response=False)
+        self.confirmada.refresh_from_db()
+        self.assertEqual(self.confirmada.estado, Cita.Estado.CANCELADA)
+        self.assertContains(self.client.get(self.url_mis_citas),
+                            'Cancelaste tu cita del lunes 7 de diciembre a las 10:00.')
+
+    def test_no_cancela_rechazadas_canceladas_ni_pasadas(self):
+        self.client.force_login(self.ana)
+        for cita in (self.rechazada, self.cancelada, self.pasada):
+            with self.subTest(estado=cita.estado):
+                antes = cita.estado
+                self.client.post(reverse('cancelar_cita', args=[cita.pk]))
+                cita.refresh_from_db()
+                self.assertEqual(cita.estado, antes)
+
+    def test_la_cita_de_otro_da_404(self):
+        self.client.force_login(self.ana)
+        respuesta = self.client.post(reverse('cancelar_cita', args=[self.de_beto.pk]))
+        self.assertEqual(respuesta.status_code, 404)
+        self.assertEqual(self.client.post(reverse('cancelar_cita', args=[99999])).status_code,
+                         404)
+        self.de_beto.refresh_from_db()
+        self.assertEqual(self.de_beto.estado, Cita.Estado.SOLICITADA)
+
+    def test_cancelar_solo_por_post_con_sesion_y_rol_paciente(self):
+        url = reverse('cancelar_cita', args=[self.solicitada.pk])
+        self.assertRedirects(self.client.post(url),
+                             f"{reverse('entrar')}?next={self.url_mis_citas}",
+                             fetch_redirect_response=False)
+        self.client.force_login(self.ana)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.force_login(self.luis.usuario)  # el especialista usa Mi agenda
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.SOLICITADA)
+
+    def test_cancelar_sin_token_csrf_no_cambia_nada(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.ana)
+        respuesta = cliente.post(reverse('cancelar_cita', args=[self.solicitada.pk]))
+        self.assertEqual(respuesta.status_code, 403)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.SOLICITADA)
+
+
+class CitasDelEspecialistaTests(CitasBase):
+    """Pestaña "Citas" del especialista (RF-15, CU-17): confirmar, rechazar y cancelar."""
+
+    def setUp(self):
+        super().setUp()
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.solicitada = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.confirmada = crear_cita(self.beto, self.luis, '2026-12-07 10:00',
+                                     Cita.Estado.CONFIRMADA)
+        self.de_marta = crear_cita(self.beto, self.marta, '2026-11-30 09:00')
+        self.url_agenda = reverse('citas_especialista')
+        self.client.force_login(self.luis.usuario)
+
+    def accion(self, cita, accion):
+        return self.client.post(reverse('responder_cita', args=[cita.pk, accion]))
+
+    def menu_citas(self, html):
+        """El texto del enlace "Citas" del menú del especialista."""
+        return re.search(rf'href="{self.url_agenda}"[^>]*>([^<]*)</a>', html).group(1)
+
+    def test_ruta_y_pagina(self):
+        self.assertEqual(self.url_agenda, '/citas/')
+        respuesta = self.client.get(self.url_agenda)
+        self.assertTemplateUsed(respuesta, 'usuarios/citas_especialista.html')
+        self.assertTemplateUsed(respuesta, 'base.html')
+        self.assertContains(respuesta, '<h1>Citas</h1>')
+        self.assertContains(respuesta, f'href="{self.url_agenda}" aria-current="page"')
+
+    def test_solo_especialistas(self):
+        for rol in (Usuario.Rol.SOPORTE, Usuario.Rol.ADMIN):
+            Usuario.objects.create_user(f'u_{rol}', f'{rol}@example.com', CONTRASENA, rol=rol)
+        for usuario in (self.ana, *Usuario.objects.filter(username__startswith='u_')):
+            with self.subTest(usuario=usuario.username):
+                self.client.force_login(usuario)
+                self.assertEqual(self.client.get(self.url_agenda).status_code, 403)
+        self.client.logout()
+        self.assertRedirects(self.client.get(self.url_agenda),
+                             f"{reverse('entrar')}?next={self.url_agenda}",
+                             fetch_redirect_response=False)
+
+    def test_el_menu_muestra_las_solicitudes_pendientes(self):
+        crear_cita(self.beto, self.luis, '2026-12-14 09:00')  # otra pendiente
+        crear_cita(self.ana, self.luis, '2026-11-23 09:00')   # pasada: no cuenta
+        crear_cita(self.ana, self.luis, '2026-12-14 10:00', Cita.Estado.RECHAZADA)
+        crear_cita(self.ana, self.marta, '2026-12-14 11:00')  # de otro especialista
+        for ruta in ('mi_perfil', 'mi_agenda', 'citas_especialista', 'mi_cuenta'):
+            with self.subTest(ruta=ruta):
+                html = self.client.get(reverse(ruta)).content.decode()
+                self.assertEqual(self.menu_citas(html), 'Citas (2)')
+
+    def test_sin_pendientes_el_menu_dice_solo_citas(self):
+        self.accion(self.solicitada, 'confirmar')
+        html = self.client.get(reverse('mi_perfil')).content.decode()
+        self.assertEqual(self.menu_citas(html), 'Citas')
+
+    def test_mi_agenda_ya_no_tiene_las_citas(self):
+        respuesta = self.client.get(reverse('mi_agenda'))
+        self.assertNotContains(respuesta, f'id="cita-{self.solicitada.pk}"')
+        self.assertNotContains(respuesta, 'responder_cita')
+        self.assertNotContains(respuesta, '/confirmar/')
+        self.assertContains(respuesta, f'href="{self.url_agenda}">Ver mis citas</a>')
+
+    def test_muestra_solicitudes_y_confirmadas_con_botones(self):
+        html = self.client.get(self.url_agenda).content.decode()
+        citas = html.split('<h1>Citas</h1>')[1]
+        self.assertIn('<h2 class="subtitulo">Solicitudes pendientes</h2>', citas)
+        pendientes, confirmadas = citas.split('<h2 class="subtitulo">Próximas confirmadas</h2>')
+        self.assertIn('Ana López', pendientes)
+        self.assertIn('lunes 30 de noviembre, 9:00', pendientes)
+        for accion in ('confirmar', 'rechazar'):
+            url = reverse('responder_cita', args=[self.solicitada.pk, accion])
+            self.assertIn(f'action="{url}"', pendientes)
+        self.assertIn('Beto Ríos', confirmadas)
+        url = reverse('responder_cita', args=[self.confirmada.pk, 'cancelar'])
+        self.assertIn(f'action="{url}"', confirmadas)
+        self.assertNotIn('/confirmar/', confirmadas)
+        self.assertEqual(citas.count('name="csrfmiddlewaretoken"'), 3)
+
+    def test_del_paciente_solo_el_nombre(self):
+        html = self.client.get(self.url_agenda).content.decode()
+        for dato in ('ana@correo-privado.example', '55 1111 2222', '>ana<',
+                     'beto@correo-privado.example'):
+            self.assertNotIn(dato, html)
+
+    def test_solo_ve_las_suyas(self):
+        html = self.client.get(self.url_agenda).content.decode()
+        self.assertNotIn(f'id="cita-{self.de_marta.pk}"', html)
+
+    def test_no_muestra_citas_pasadas_ni_rechazadas(self):
+        pasada = crear_cita(self.ana, self.luis, '2026-11-23 09:00')
+        rechazada = crear_cita(self.ana, self.luis, '2026-12-14 09:00', Cita.Estado.RECHAZADA)
+        html = self.client.get(self.url_agenda).content.decode()
+        self.assertNotIn(f'id="cita-{pasada.pk}"', html)
+        self.assertNotIn(f'id="cita-{rechazada.pk}"', html)
+
+    def test_confirmar(self):
+        respuesta = self.accion(self.solicitada, 'confirmar')
+        self.assertRedirects(respuesta, self.url_agenda, fetch_redirect_response=False)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.CONFIRMADA)
+        self.assertContains(
+            self.client.get(self.url_agenda),
+            'Confirmaste la cita con Ana López del lunes 30 de noviembre a las 9:00.')
+
+    def test_rechazar(self):
+        respuesta = self.accion(self.solicitada, 'rechazar')
+        self.assertRedirects(respuesta, self.url_agenda, fetch_redirect_response=False)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.RECHAZADA)
+
+    def test_cancelar_una_confirmada(self):
+        respuesta = self.accion(self.confirmada, 'cancelar')
+        self.assertRedirects(respuesta, self.url_agenda, fetch_redirect_response=False)
+        self.confirmada.refresh_from_db()
+        self.assertEqual(self.confirmada.estado, Cita.Estado.CANCELADA)
+
+    def test_no_confirma_una_cita_pasada(self):
+        pasada = crear_cita(self.ana, self.luis, '2026-11-23 09:00')  # hoy a las 9:00 (ya pasó)
+        for accion in ('confirmar', 'rechazar', 'cancelar'):
+            with self.subTest(accion=accion):
+                self.accion(pasada, accion)
+                pasada.refresh_from_db()
+                self.assertEqual(pasada.estado, Cita.Estado.SOLICITADA)
+        self.assertContains(self.client.get(self.url_agenda), 'Esta cita ya no se puede')
+
+    def test_no_confirma_ni_rechaza_si_ya_no_esta_solicitada(self):
+        cancelada = crear_cita(self.ana, self.luis, '2026-12-14 09:00', Cita.Estado.CANCELADA)
+        for cita, antes in ((self.confirmada, Cita.Estado.CONFIRMADA),
+                            (cancelada, Cita.Estado.CANCELADA)):
+            for accion in ('confirmar', 'rechazar'):
+                with self.subTest(estado=antes, accion=accion):
+                    self.accion(cita, accion)
+                    cita.refresh_from_db()
+                    self.assertEqual(cita.estado, antes)
+        # Una cancelada tampoco se "vuelve a cancelar"
+        self.accion(cancelada, 'cancelar')
+        self.assertContains(self.client.get(self.url_agenda), 'Esta cita ya no se puede cancelar.')
+
+    def test_la_cita_de_otro_especialista_da_404(self):
+        for accion in ('confirmar', 'rechazar', 'cancelar'):
+            with self.subTest(accion=accion):
+                self.assertEqual(self.accion(self.de_marta, accion).status_code, 404)
+        self.de_marta.refresh_from_db()
+        self.assertEqual(self.de_marta.estado, Cita.Estado.SOLICITADA)
+
+    def test_accion_desconocida_da_404(self):
+        for accion in ('completar', 'borrar', 'CONFIRMAR'):
+            with self.subTest(accion=accion):
+                self.assertEqual(self.accion(self.solicitada, accion).status_code, 404)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.SOLICITADA)
+
+    def test_solo_el_especialista_por_post_y_con_sesion(self):
+        url = reverse('responder_cita', args=[self.solicitada.pk, 'confirmar'])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        # El paciente dueño de la cita no puede confirmarla él mismo
+        self.client.force_login(self.ana)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.logout()
+        self.assertRedirects(self.client.post(url), f"{reverse('entrar')}?next={self.url_agenda}",
+                             fetch_redirect_response=False)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.SOLICITADA)
+
+    def test_sin_token_csrf_no_cambia_nada(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.luis.usuario)
+        url = reverse('responder_cita', args=[self.solicitada.pk, 'confirmar'])
+        self.assertEqual(cliente.post(url).status_code, 403)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.estado, Cita.Estado.SOLICITADA)
+
+    def test_el_paciente_ve_el_cambio_en_mis_citas(self):
+        self.accion(self.solicitada, 'confirmar')
+        self.client.force_login(self.ana)
+        self.assertContains(self.client.get(reverse('mis_citas')),
+                            '<span aria-hidden="true">✓</span> Confirmada')
+
+
+class CitaAdminTests(CitasBase):
+    """En el panel de administración las citas son de solo lectura."""
+
+    def setUp(self):
+        super().setUp()
+        self.cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.client.force_login(
+            Usuario.objects.create_superuser('jefe', 'j@example.com', CONTRASENA))
+
+    def test_lista_y_detalle_en_modo_lectura(self):
+        self.assertEqual(self.client.get(reverse('admin:usuarios_cita_changelist')).status_code,
+                         200)
+        detalle = reverse('admin:usuarios_cita_change', args=[self.cita.pk])
+        respuesta = self.client.get(detalle)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotContains(respuesta, 'name="_save"')
+        self.assertNotContains(respuesta, 'name="estado"')
+        self.client.post(detalle, {'estado': Cita.Estado.CONFIRMADA})
+        self.cita.refresh_from_db()
+        self.assertEqual(self.cita.estado, Cita.Estado.SOLICITADA)
+
+    def test_no_se_agregan_ni_se_borran_desde_el_panel(self):
+        self.assertEqual(self.client.get(reverse('admin:usuarios_cita_add')).status_code, 403)
+        borrar = reverse('admin:usuarios_cita_delete', args=[self.cita.pk])
+        self.assertEqual(self.client.post(borrar, {'post': 'yes'}).status_code, 403)
+        self.assertTrue(Cita.objects.filter(pk=self.cita.pk).exists())
+
+    def test_eliminar_la_cuenta_borra_sus_citas(self):
+        borrar = reverse('admin:usuarios_usuario_delete', args=[self.ana.pk])
+        self.client.post(borrar, {'post': 'yes'})
+        self.assertFalse(Usuario.objects.filter(pk=self.ana.pk).exists())
+        self.assertFalse(Cita.objects.exists())
+
+
+class DatosEjemploCitasTests(TestCase):
+    """datos_ejemplo: citas de ejemplo_ana con estados variados y fechas futuras."""
+
+    @override_settings(DEBUG=True)
+    def test_citas_de_ana(self):
+        from io import StringIO
+        from django.core.management import call_command
+        for _ in range(2):  # correrlo dos veces no duplica
+            call_command('datos_ejemplo', stdout=StringIO())
+        citas = Cita.objects.filter(paciente__username='ejemplo_ana')
+        self.assertEqual(sorted(citas.values_list('estado', flat=True)),
+                         sorted([Cita.Estado.SOLICITADA, Cita.Estado.CONFIRMADA,
+                                 Cita.Estado.RECHAZADA, Cita.Estado.CANCELADA]))
+        ahora = timezone.now()
+        for cita in citas:
+            with self.subTest(estado=cita.estado):
+                self.assertGreater(cita.fecha_hora, ahora)
+                self.assertEqual(cita.especialista.rol, Usuario.Rol.DOCTOR)

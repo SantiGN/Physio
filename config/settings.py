@@ -75,6 +75,8 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'usuarios.context_processors.nombre_app',
+                # Número de solicitudes en el menú del especialista: "Citas (2)"
+                'usuarios.context_processors.solicitudes_pendientes',
             ],
         },
     },

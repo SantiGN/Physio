@@ -12,7 +12,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from .models import HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario
+from .models import Cita, HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario
 
 @admin.register(Usuario)
 class UsuarioAdmin(UserAdmin):
@@ -31,7 +31,7 @@ class UsuarioAdmin(UserAdmin):
     list_filter = ('rol', 'is_staff', 'is_active')
 
     def get_deleted_objects(self, objs, request):
-        """Permite eliminar la cuenta de un especialista aunque tenga solicitudes.
+        """Permite eliminar la cuenta de un especialista aunque tenga solicitudes o citas.
 
         Las solicitudes de verificación no se pueden borrar solas desde el panel
         (SolicitudVerificacionAdmin.has_delete_permission), así que Django diría
@@ -41,6 +41,7 @@ class UsuarioAdmin(UserAdmin):
         eliminados, conteo, permisos_faltantes, protegidos = super().get_deleted_objects(
             objs, request)
         permisos_faltantes.discard(SolicitudVerificacion._meta.verbose_name)
+        permisos_faltantes.discard(Cita._meta.verbose_name)  # igual con sus citas
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
@@ -63,6 +64,35 @@ class HorarioAtencionAdmin(admin.ModelAdmin):
                      'especialista__last_name')
     list_select_related = ('especialista',)
     ordering = ('especialista__first_name', 'especialista__last_name', 'dia_semana', 'hora_inicio')
+
+
+@admin.register(Cita)
+class CitaAdmin(admin.ModelAdmin):
+    """Citas (RF-08, RF-15): el administrador solo las CONSULTA.
+
+    Nadie las crea ni las edita desde aquí: las crea el paciente desde "Agendar cita"
+    y el estado lo cambian el paciente (cancelar) y el especialista (confirmar,
+    rechazar, cancelar) desde sus pantallas, que revisan todas las reglas.
+    """
+
+    list_display = ('fecha_hora', 'especialista', 'paciente', 'estado', 'fecha_creacion')
+    list_filter = ('estado',)
+    search_fields = ('especialista__username', 'especialista__first_name',
+                     'especialista__last_name', 'paciente__username',
+                     'paciente__first_name', 'paciente__last_name')
+    list_select_related = ('especialista', 'paciente')
+    fields = ('paciente', 'especialista', 'fecha_hora', 'estado', 'codigo', 'fecha_creacion')
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # la página de la cita se ve en modo lectura
+
+    def has_delete_permission(self, request, obj=None):
+        # Solo se borran al eliminar la cuenta del paciente o del especialista
+        return False
 
 
 # --- Solicitudes de verificación (RF-05) ---

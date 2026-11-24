@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Pestaña "Citas" del especialista (RF-15, CU-17). Solo sus citas que todavía no pasan.
+  Del paciente se muestra SOLO el nombre (nunca correo ni teléfono).
+  Confirmar, Rechazar y Cancelar son formularios POST con token CSRF y regresan aquí.
+{% endcomment %}
+
+{% block titulo %}Citas{% endblock %}
+
+{% block contenido %}
+  <h1>Citas</h1>
+
+  <h2 class="subtitulo">Solicitudes pendientes</h2>
+  {% if solicitudes %}
+    <ul class="citas">
+      {% for cita in solicitudes %}
+        <li class="cita" id="cita-{{ cita.pk }}">
+          <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
+          <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
+          {% include 'includes/estado_cita.html' with cita=cita %}
+          <div class="cita-botones">
+            <form method="post" action="{% url 'responder_cita' cita.pk 'confirmar' %}">
+              {% csrf_token %}
+              <button type="submit" class="boton-chico boton-confirmar">
+                Confirmar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
+              </button>
+            </form>
+            <form method="post" action="{% url 'responder_cita' cita.pk 'rechazar' %}">
+              {% csrf_token %}
+              <button type="submit" class="boton-chico">
+                Rechazar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
+              </button>
+            </form>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="nota">No tienes solicitudes pendientes.</p>
+  {% endif %}
+
+  <h2 class="subtitulo">Próximas confirmadas</h2>
+  {% if confirmadas %}
+    <ul class="citas">
+      {% for cita in confirmadas %}
+        <li class="cita" id="cita-{{ cita.pk }}">
+          <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
+          <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
+          {% include 'includes/estado_cita.html' with cita=cita %}
+          {# Pide confirmar sin JavaScript: <details> abre la pregunta #}
+          <details class="cita-cancelar">
+            <summary class="boton-chico">Cancelar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span></summary>
+            <p>¿Seguro que quieres cancelar esta cita? El horario quedará libre.</p>
+            <form method="post" action="{% url 'responder_cita' cita.pk 'cancelar' %}">
+              {% csrf_token %}
+              <button type="submit" class="boton-chico boton-peligro">Sí, cancelar</button>
+            </form>
+          </details>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="nota">No tienes citas confirmadas próximas.</p>
+  {% endif %}
+{% endblock %}

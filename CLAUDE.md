@@ -25,6 +25,7 @@ Obligatoria para todo el código futuro.
 - Nunca `|safe` ni `mark_safe` con datos del usuario. Nunca SQL crudo.
 - Subidas: solo JPG y PNG validados con Pillow, máximo 5 MB, imagen re-guardada, nombre aleatorio, fuera de la carpeta pública, servidas por una vista que revisa permisos.
 - Límite de intentos en login, recuperar contraseña, chat, incidencias y canje de códigos.
+- Límite de citas por paciente (usuarios/citas.py): máximo 1 cita futura solicitada o confirmada con el mismo especialista y máximo 3 solicitudes pendientes en total. Se valida dentro de la transacción que guarda la cita.
 - Ninguna ruta devuelve listas de usuarios o datos personales en JSON.
 - Buscar y ver perfiles y reseñas no requiere sesión. Escribir mensajes, solicitar o cambiar citas, escribir o comentar reseñas y reportar a un usuario sí requieren sesión, y después de iniciar sesión se regresa a la misma página. Excepción: el formulario público de Ayuda para reportar incidencias.
 - Toda página nueva debe extender base.html para que tenga el aviso de sesión por inactividad (sesion.js). Si una página consulta al servidor de forma automática (por ejemplo, el chat o el calendario actualizándose solos), esas rutas no deben renovar la hora de la sesión: hay que excluirlas en usuarios/middleware.py igual que /sesion/estado/.
