@@ -25,11 +25,9 @@
     </div>
   {% endif %}
 
-  {# --- Resumen del especialista (todavía no hay fotos: usamos las iniciales) --- #}
+  {# --- Resumen del especialista (su foto o, si no tiene, las iniciales) --- #}
   <section class="agendar-resumen">
-    <div class="iniciales-chicas" aria-hidden="true">
-      {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
-    </div>
+    {% include 'includes/avatar.html' with perfil=perfil clase='iniciales-chicas' %}
     <div class="agendar-resumen-datos">
       <p class="agendar-resumen-nombre">{{ usuario.get_full_name }}</p>
       <p class="agendar-resumen-especialidad">{{ perfil.especialidad }}</p>

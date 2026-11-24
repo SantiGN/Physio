@@ -10,11 +10,22 @@
 {% block contenido %}
   {% with usuario=perfil.usuario %}
 
-  {# --- Cabecera: iniciales, nombre, especialidad e insignia --- #}
-  <section class="perfil-cabecera">
-    <div class="perfil-iniciales" aria-hidden="true">
-      {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
+  {% comment %}
+    Vista previa ("Ver cómo me ven los pacientes", solo para el dueño del perfil):
+    es esta misma página con un aviso arriba. Funciona aunque aún no esté verificado.
+  {% endcomment %}
+  {% if es_vista_previa %}
+    <div class="aviso aviso-vista-previa" role="status">
+      <p><strong>Esto es una vista previa</strong></p>
+      <p>Así ven los pacientes tu perfil público.
+        {% if es_publico %}Ya aparece en el buscador.{% else %}Todavía no aparece en el buscador: será visible cuando se verifique tu cuenta.{% endif %}
+        Los botones de esta página no funcionan en la vista previa.</p>
     </div>
+  {% endif %}
+
+  {# --- Cabecera: foto (o iniciales), nombre, especialidad e insignia --- #}
+  <section class="perfil-cabecera">
+    {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
     <h1 class="perfil-nombre">{{ usuario.get_full_name }}</h1>
     <p class="perfil-especialidad">{{ perfil.especialidad }}</p>
     <span class="insignia">
@@ -28,13 +39,17 @@
   {# --- Botones: sin sesión, el chat pasa por Entrar y después llega a la página (con ?perfil=) --- #}
   {#     "Agendar cita" lleva a la página del calendario (pública, sin sesión). #}
   <div class="acciones perfil-acciones">
-    {% if user.is_authenticated %}
+    {% if es_vista_previa %}
+      {# Un perfil sin verificar no recibe chats ni citas: los botones se ven pero no hacen nada #}
+      <span class="boton boton-principal" aria-disabled="true">¡Escríbeme!</span>
+      <span class="boton boton-secundario" aria-disabled="true">Agendar cita</span>
+    {% elif user.is_authenticated %}
       <a class="boton boton-principal" href="{{ url_chat }}">¡Escríbeme!</a>
     {% else %}
       {# urlencode convierte "?" y "=" en %3F y %3D, así ?perfil= viaja dentro de next #}
       <a class="boton boton-principal" href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">¡Escríbeme!</a>
     {% endif %}
-    <a class="boton boton-secundario" href="{{ url_agendar }}">Agendar cita</a>
+    {% if not es_vista_previa %}<a class="boton boton-secundario" href="{{ url_agendar }}">Agendar cita</a>{% endif %}
   </div>
 
   {# --- Datos generales --- #}

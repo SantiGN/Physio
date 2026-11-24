@@ -94,9 +94,7 @@
           {% with usuario=perfil.usuario %}
           <li class="tarjeta-especialista">
             <div class="tarjeta-especialista-cabecera">
-              <div class="iniciales-chicas" aria-hidden="true">
-                {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
-              </div>
+              {% include 'includes/avatar.html' with perfil=perfil clase='iniciales-chicas' %}
               <div class="tarjeta-especialista-datos">
                 <h3 class="tarjeta-especialista-nombre">{{ usuario.get_full_name }}</h3>
                 <p class="tarjeta-especialista-especialidad">{{ perfil.especialidad }}</p>
