@@ -367,6 +367,138 @@ class HorarioAtencion(models.Model):
                 f'{self.get_dia_semana_display().lower()}: {otro.rango_texto}.')
 
 
+class Cita(models.Model):
+    """Cita de un paciente con un especialista (RF-08, RF-15, CU-09, CU-10, CU-17).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idCita        -> id (lo crea Django)   pacienteID     -> paciente
+      especialistaID -> especialista         fechaHora      -> fecha_hora
+      estado        -> estado                codigoID       -> codigo (sin usar todavía)
+      fechaCreacion -> fecha_creacion
+    Reglas:
+    - Cada cita dura una hora (DURACION_CITA en usuarios/agenda.py).
+    - Nace "solicitada"; el especialista la confirma o la rechaza.
+    - Solo las solicitadas y confirmadas ocupan el horario. Si se rechaza o se
+      cancela, la hora vuelve a quedar libre en el calendario.
+    Para crear una cita usa usuarios/citas.py (agendar), que revisa todas las reglas.
+    """
+
+    class Estado(models.TextChoices):
+        SOLICITADA = 'solicitada', 'Solicitada'
+        CONFIRMADA = 'confirmada', 'Confirmada'
+        RECHAZADA = 'rechazada', 'Rechazada'
+        CANCELADA = 'cancelada', 'Cancelada'
+        COMPLETADA = 'completada', 'Completada'  # se usará en otra rama
+
+    # Estados que "apartan" la hora: no se puede pedir otra cita a esa hora
+    ESTADOS_QUE_OCUPAN = (Estado.SOLICITADA, Estado.CONFIRMADA)
+
+    # Si se borra la cuenta del paciente o del especialista, se borran sus citas (RNF-15)
+    paciente = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='citas_como_paciente',
+        limit_choices_to={'rol': Usuario.Rol.PACIENTE},
+    )
+    especialista = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='citas_como_especialista',
+        limit_choices_to={'rol': Usuario.Rol.DOCTOR},
+    )
+    # Con USE_TZ = True, Django guarda la fecha y hora en UTC en la base de datos
+    # y la convierte a la hora de México al mostrarla. Así no hay confusiones.
+    fecha_hora = models.DateTimeField('fecha y hora')
+    estado = models.CharField(
+        'estado', max_length=10, choices=Estado.choices, default=Estado.SOLICITADA)
+    # codigoID: el código de descuento todavía no existe. Cuando exista el modelo,
+    # este campo se cambiará por una ForeignKey (la columna se sigue llamando codigo_id).
+    codigo = models.PositiveIntegerField(
+        'código de descuento', null=True, blank=True, editable=False, db_column='codigo_id')
+    fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
+
+    # Columna que CALCULA la propia base de datos (no se escribe a mano):
+    #   1    si la cita está solicitada o confirmada (ocupa la hora)
+    #   NULL si está rechazada, cancelada o completada
+    # Sirve para las restricciones de abajo: en un índice único, MariaDB permite
+    # repetir NULL, así que solo chocan las citas que ocupan la hora.
+    ocupa_horario = models.GeneratedField(
+        expression=models.Case(
+            models.When(estado__in=ESTADOS_QUE_OCUPAN, then=models.Value(True)),
+            default=models.Value(None),
+            output_field=models.BooleanField(null=True),
+        ),
+        output_field=models.BooleanField(null=True),
+        db_persist=True,
+        verbose_name='ocupa el horario',
+    )
+
+    class Meta:
+        verbose_name = 'cita'
+        verbose_name_plural = 'citas'
+        ordering = ['fecha_hora']
+        indexes = [
+            # El calendario y "Mi agenda" buscan "las citas de este especialista entre fechas"
+            models.Index(fields=['especialista', 'fecha_hora'], name='cita_especialista_idx'),
+            models.Index(fields=['paciente', 'fecha_hora'], name='cita_paciente_idx'),
+        ]
+        constraints = [
+            # Segunda protección contra citas dobles, en la propia base de datos.
+            # Aunque dos pacientes confirmen en el mismo instante, la base deja
+            # guardar solo una cita solicitada/confirmada por especialista y hora...
+            models.UniqueConstraint(
+                fields=['especialista', 'fecha_hora', 'ocupa_horario'],
+                name='cita_unica_por_especialista',
+            ),
+            # ...y un paciente tampoco puede tener dos a la misma hora.
+            models.UniqueConstraint(
+                fields=['paciente', 'fecha_hora', 'ocupa_horario'],
+                name='cita_unica_por_paciente',
+            ),
+        ]
+
+    def __str__(self):
+        return f'Cita {self.pk} - {self.get_estado_display()}'
+
+    @property
+    def fecha_hora_local(self):
+        """La fecha y hora en México (para mostrarla o compararla con el calendario)."""
+        return timezone.localtime(self.fecha_hora)
+
+    @property
+    def ocupa(self):
+        return self.estado in self.ESTADOS_QUE_OCUPAN
+
+    def puede_cancelarse(self, ahora):
+        """Solicitada o confirmada y todavía no empieza."""
+        return self.ocupa and self.fecha_hora > ahora
+
+    def puede_responderse(self, ahora):
+        """El especialista solo confirma o rechaza una cita solicitada que no ha pasado."""
+        return self.estado == self.Estado.SOLICITADA and self.fecha_hora > ahora
+
+    def _cambiar_estado(self, nuevo, se_puede, ahora):
+        """Cambia el estado solo si se_puede(cita, ahora) sigue siendo cierto.
+
+        select_for_update "aparta" la fila: si el paciente cancela justo cuando el
+        especialista confirma, el segundo espera y ve el estado ya cambiado.
+        Devuelve False (sin cambiar nada) si ya no se podía.
+        """
+        with transaction.atomic():
+            actual = Cita.objects.select_for_update().get(pk=self.pk)
+            if not se_puede(actual, ahora):
+                return False
+            actual.estado = nuevo
+            actual.save(update_fields=['estado'])
+        self.estado = nuevo
+        return True
+
+    def confirmar(self, ahora):
+        return self._cambiar_estado(self.Estado.CONFIRMADA, Cita.puede_responderse, ahora)
+
+    def rechazar(self, ahora):
+        return self._cambiar_estado(self.Estado.RECHAZADA, Cita.puede_responderse, ahora)
+
+    def cancelar(self, ahora):
+        return self._cambiar_estado(self.Estado.CANCELADA, Cita.puede_cancelarse, ahora)
+
+
 @receiver(post_delete, sender=SolicitudVerificacion)
 def borrar_documentos_del_disco(sender, instance, **kwargs):
     """Al borrar una solicitud (sola, desde el admin, o al eliminar la cuenta del

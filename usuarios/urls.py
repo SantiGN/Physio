@@ -94,9 +94,18 @@ urlpatterns = [
     path('especialistas/<int:pk>/agendar/', views.agendar_cita, name='agendar_cita'),
     # El chat todavía no existe. "Regresar" vuelve al perfil indicado en ?perfil=<número>.
     path('chat/', views.ProximamentePerfilView.as_view(titulo='Chat'), name='chat'),
-    # Una hora del calendario de "Agendar cita": ?perfil=&fecha=&hora=, validados en
-    # el servidor. Por ahora muestra Próximamente; la cita se guarda en la siguiente rama.
+    # "Confirmar cita": una hora del calendario (?perfil=&fecha=&hora=, validados en
+    # el servidor). El botón "Confirmar cita" manda POST y guarda la cita "solicitada".
     path('citas/solicitar/', views.SolicitarCitaView.as_view(), name='solicitar_cita'),
+
+    # Citas del paciente (RF-08). Solo las suyas; la de otro da 404.
+    path('mis-citas/', views.MisCitasView.as_view(), name='mis_citas'),
+    path('mis-citas/<int:pk>/cancelar/', views.cancelar_cita, name='cancelar_cita'),
+    # Pestaña "Citas" del especialista (RF-15): solicitudes pendientes y próximas
+    # confirmadas. Solo rol especialista; otro rol: 403.
+    path('citas/', views.CitasEspecialistaView.as_view(), name='citas_especialista'),
+    # Botones Confirmar, Rechazar y Cancelar de esa pestaña (solo POST)
+    path('citas/<int:pk>/<str:accion>/', views.responder_cita, name='responder_cita'),
 
     # Legales
     path('terminos/', legal('terminos', 'Términos y condiciones',

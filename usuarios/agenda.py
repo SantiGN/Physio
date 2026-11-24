@@ -4,6 +4,7 @@ Reglas (Fase 3):
 - Cada cita dura una hora.
 - Solo se pueden pedir horarios dentro de los próximos 28 días, empezando hoy.
 - Las horas de hoy que ya pasaron no aparecen.
+- Las horas con una cita solicitada o confirmada no aparecen (horas_ocupadas).
 Todo se calcula en la zona horaria de México (settings.TIME_ZONE con USE_TZ = True).
 
 Ejemplo: si el especialista atiende los lunes de 9:00 a 13:00, cada lunes
@@ -14,7 +15,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.utils import timezone
 
-from .models import HorarioAtencion
+from .models import Cita, HorarioAtencion
 
 DIAS_CALENDARIO = 28
 DURACION_CITA = timedelta(hours=1)
@@ -40,21 +41,49 @@ def horas_del_rango(hora_inicio, hora_fin):
     return horas
 
 
+def inicio_del_dia(fecha):
+    """date(2026, 11, 30) -> 30 de noviembre de 2026 a las 0:00, hora de México."""
+    return timezone.make_aware(datetime.combine(fecha, time.min))
+
+
+def fecha_hora_mexico(fecha, hora):
+    """(date, time) del calendario -> fecha y hora con zona horaria de México."""
+    return timezone.make_aware(datetime.combine(fecha, hora))
+
+
 def horas_ocupadas(especialista, desde, hasta):
-    """Horarios que ya NO están libres: conjunto de (fecha, hora).
+    """Horarios que ya NO están libres: conjunto de (fecha, hora) en hora de México.
 
-    PENDIENTE (siguiente rama, citas): todavía no existe el modelo de citas,
-    así que nada está ocupado. Cuando exista, devolver las citas solicitadas o
-    confirmadas del especialista entre esas fechas, algo como:
-
-        citas = Cita.objects.filter(
-            especialista=especialista, fecha__range=(desde, hasta),
-            estado__in=[Cita.Estado.SOLICITADA, Cita.Estado.CONFIRMADA])
-        return {(cita.fecha, cita.hora) for cita in citas}
-
-    horarios_libres() ya descuenta lo que regrese esta función.
+    Son las citas solicitadas o confirmadas del especialista entre esas fechas
+    (las rechazadas y canceladas liberan la hora). Buscamos por rango de fecha y
+    hora completas (no con __date) porque así no dependemos de las tablas de
+    zonas horarias de MariaDB.
     """
-    return set()
+    fechas = Cita.objects.filter(
+        especialista=especialista,
+        estado__in=Cita.ESTADOS_QUE_OCUPAN,
+        fecha_hora__gte=inicio_del_dia(desde),
+        fecha_hora__lt=inicio_del_dia(hasta + timedelta(days=1)),
+    ).values_list('fecha_hora', flat=True)
+    ocupadas = set()
+    for fecha_hora in fechas:
+        local = timezone.localtime(fecha_hora)
+        ocupadas.add((local.date(), local.time().replace(tzinfo=None)))
+    return ocupadas
+
+
+def se_encima(fecha, hora, ocupadas):
+    """True si una cita de una hora en (fecha, hora) choca con alguna ocupada.
+
+    Normalmente la cita ocupada es a la misma hora. Pero si el especialista
+    cambió su horario (por ejemplo, de 9:00 a 9:30), una cita de 9:00 a 10:00
+    también tapa la hora 9:30.
+    """
+    if (fecha, hora) in ocupadas:
+        return True
+    inicio = datetime.combine(fecha, hora)
+    return any(abs(inicio - datetime.combine(dia, otra)) < DURACION_CITA
+               for dia, otra in ocupadas if dia == fecha)
 
 
 def horarios_libres(especialista, ahora=None):
@@ -81,7 +110,7 @@ def horarios_libres(especialista, ahora=None):
         fecha = hoy + timedelta(days=numero)
         horas = []
         for hora in sorted(por_dia_semana.get(fecha.weekday(), [])):
-            if (fecha, hora) in ocupadas:
+            if se_encima(fecha, hora, ocupadas):
                 continue
             # Hoy solo cuentan las horas que todavía no empiezan
             if fecha == hoy and hora <= ahora.time():

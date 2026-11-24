@@ -9,6 +9,8 @@
 
 {% block contenido %}
   <h1>Mi agenda</h1>
+  {# Las solicitudes y citas viven en su propia pestaña del menú #}
+  <p class="nota"><a class="enlace-ver-citas" href="{% url 'citas_especialista' %}">Ver mis citas</a></p>
 
   <h2 class="subtitulo">Horario de atención</h2>
   {% if not verificado %}
@@ -82,9 +84,4 @@
     </ul>
   {% endif %}
 
-  {# La siguiente rama (citas) llena esta sección #}
-  <h2 class="subtitulo">Solicitudes de cita</h2>
-  <div class="aviso">
-    <p><strong>Próximamente.</strong> Aquí verás las citas que te soliciten los pacientes.</p>
-  </div>
 {% endblock %}

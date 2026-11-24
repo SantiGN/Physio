@@ -14,9 +14,11 @@
     {# Barra superior: inicio y páginas internas. Las pantallas de acceso la reemplazan. #}
     {% comment %}
       Cada rol tiene su propio menú (Fase 3, sección 3).
-      - Especialista (rol "doctor"): marca + Salir arriba, y debajo sus 5 opciones.
-        Solo son enlaces fijos: el menú no muestra datos de nadie.
-      - Paciente, soporte, admin y visitante: la barra de siempre (nombre o Entrar/Registrarme).
+      - Especialista (rol "doctor"): marca + Salir arriba, y debajo sus 6 opciones.
+        "Citas" muestra cuántas solicitudes tiene sin responder (solo un número).
+      - Paciente: marca + Salir arriba, y debajo sus 4 opciones.
+        Solo son enlaces fijos: los menús no muestran datos de nadie.
+      - Soporte, admin y visitante: la barra de siempre (nombre o Entrar/Registrarme).
     {% endcomment %}
     {% with actual=request.resolver_match.url_name %}
     <header class="barra">
@@ -28,7 +30,7 @@
         {% endif %}
 
         <nav class="barra-menu" aria-label="Cuenta">
-          {% if user.is_authenticated and user.rol == 'doctor' %}
+          {% if user.is_authenticated and user.rol == 'doctor' or user.is_authenticated and user.rol == 'paciente' %}
             <form method="post" action="{% url 'salir' %}">
               {% csrf_token %}
               <button type="submit" class="barra-enlace">Salir</button>
@@ -53,7 +55,19 @@
         <nav class="barra-rol" aria-label="Menú del especialista">
           <a class="barra-rol-enlace" href="{% url 'mi_perfil' %}"{% if actual == 'mi_perfil' %} aria-current="page"{% endif %}>Mi perfil y verificación</a>
           <a class="barra-rol-enlace" href="{% url 'mi_agenda' %}"{% if actual == 'mi_agenda' %} aria-current="page"{% endif %}>Mi agenda</a>
+          {# "Citas (2)": solicitudes futuras sin responder (context_processors.solicitudes_pendientes) #}
+          {% with pendientes=SOLICITUDES_PENDIENTES %}
+          <a class="barra-rol-enlace" href="{% url 'citas_especialista' %}"{% if actual == 'citas_especialista' %} aria-current="page"{% endif %}>Citas{% if pendientes %} ({{ pendientes }}){% endif %}</a>
+          {% endwith %}
           <a class="barra-rol-enlace" href="{% url 'mis_promociones' %}"{% if actual == 'mis_promociones' %} aria-current="page"{% endif %}>Mis promociones</a>
+          <a class="barra-rol-enlace" href="{% url 'chat' %}"{% if actual == 'chat' %} aria-current="page"{% endif %}>Chat</a>
+          <a class="barra-rol-enlace" href="{% url 'mi_cuenta' %}"{% if actual == 'mi_cuenta' or actual == 'cambiar_contrasena' or actual == 'eliminar_cuenta' %} aria-current="page"{% endif %}>Mi cuenta</a>
+        </nav>
+      {% elif user.is_authenticated and user.rol == 'paciente' %}
+        {# "Buscar especialistas" también queda marcada en el inicio (es el mismo buscador) #}
+        <nav class="barra-rol" aria-label="Menú del paciente">
+          <a class="barra-rol-enlace" href="{% url 'buscar_especialistas' %}"{% if actual == 'buscar_especialistas' or actual == 'inicio' %} aria-current="page"{% endif %}>Buscar especialistas</a>
+          <a class="barra-rol-enlace" href="{% url 'mis_citas' %}"{% if actual == 'mis_citas' %} aria-current="page"{% endif %}>Mis citas</a>
           <a class="barra-rol-enlace" href="{% url 'chat' %}"{% if actual == 'chat' %} aria-current="page"{% endif %}>Chat</a>
           <a class="barra-rol-enlace" href="{% url 'mi_cuenta' %}"{% if actual == 'mi_cuenta' or actual == 'cambiar_contrasena' or actual == 'eliminar_cuenta' %} aria-current="page"{% endif %}>Mi cuenta</a>
         </nav>

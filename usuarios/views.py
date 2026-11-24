@@ -18,13 +18,19 @@ from django.http import FileResponse, Http404, HttpResponseServerError, JsonResp
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
-from django.utils.formats import date_format
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
-from .agenda import es_horario_libre, horarios_libres, leer_fecha, leer_hora
+from . import agenda
+from .agenda import (
+    es_horario_libre, fecha_hora_mexico, horarios_libres, leer_fecha, leer_hora,
+)
+from .citas import (
+    HorarioNoDisponible, LimiteDeCitas, PacienteOcupado, agendar, paciente_tiene_cita,
+    revisar_limites, texto_de_cita,
+)
 from .especialidades import ESPECIALIDADES
 from .forms import (
     CambiarContrasenaForm,
@@ -40,8 +46,8 @@ from .forms import (
 )
 from .middleware import segundos_restantes
 from .models import (
-    HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario, formatear_ubicacion,
-    formato_hora, normalizar_texto,
+    Cita, HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario,
+    formatear_ubicacion, normalizar_texto,
 )
 
 
@@ -938,50 +944,246 @@ def perfil_publico_de_parametro(valor):
     return perfiles_publicos().filter(pk=int(valor)).first()
 
 
-class SolicitarCitaView(LoginRequiredMixin, TemplateView):
-    """Llega desde una hora del calendario de la página "Agendar cita":
-    /citas/solicitar/?perfil=<número>&fecha=AAAA-MM-DD&hora=HH:MM
-    (El nombre interno sigue siendo solicitar_cita; en pantalla dice "Agendar cita".)
+def es_paciente(usuario):
+    """True si la persona tiene sesión y su rol es paciente."""
+    return usuario.is_authenticated and usuario.rol == Usuario.Rol.PACIENTE
 
-    - Sin sesión: LoginRequiredMixin manda a Entrar con ?next= y, al entrar,
-      regresa aquí con el mismo perfil, fecha y hora.
-    - Revisa en el servidor que sea un horario libre REAL de ese especialista,
-      dentro de los próximos 28 días y que todavía no haya pasado. Nunca
-      confiamos en lo que viene en la dirección.
-    - Perfil inexistente o no verificado: 404.
-    - Fecha u hora inválidas, fuera de rango o ya ocupadas: regresa a
-      "Agendar cita" de ese especialista con un aviso.
-    Por ahora solo muestra "Próximamente": la cita se guardará en la siguiente rama.
+
+class PacienteRequeridoMixin(LoginRequiredMixin):
+    """Para las pantallas que son SOLO del paciente (por ejemplo, Mis citas).
+
+    Sin sesión: a Entrar con ?next=. Con otro rol: error 403.
     """
 
-    template_name = 'paginas/proximamente.html'
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not es_paciente(request.user):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
 
-    def get(self, request, *args, **kwargs):
-        perfil = perfil_publico_de_parametro(request.GET.get('perfil', ''))
+
+AVISO_SOLO_PACIENTES = 'Solo los pacientes pueden agendar citas.'
+
+
+class SolicitarCitaView(LoginRequiredMixin, TemplateView):
+    """Pantalla "Confirmar cita" (RF-08, CU-09).
+
+    GET  /citas/solicitar/?perfil=<número>&fecha=AAAA-MM-DD&hora=HH:MM
+         Llega desde una hora del calendario de "Agendar cita" y muestra el resumen.
+    POST /citas/solicitar/ (botón "Confirmar cita", con token CSRF)
+         Trae perfil, fecha y hora en campos ocultos y guarda la cita "solicitada".
+
+    - Sin sesión: a Entrar con ?next= y, al entrar, regresa con el mismo horario.
+    - Solo pacientes: un especialista, soporte o administrador ve un aviso y no se guarda.
+    - Límites del paciente (usuarios/citas.py, revisar_limites): 1 cita futura con el
+      mismo especialista y 3 solicitudes pendientes. Si se pasa, regresa a Agendar cita.
+    - Perfil inexistente o no verificado: 404.
+    - Nunca confiamos en lo que llega: en el GET y otra vez en el POST se revisa
+      que sea un horario libre REAL de ese especialista (próximos 28 días, que no
+      haya pasado y sin otra cita). Al guardar, la revisión se repite dentro de
+      una transacción (ver usuarios/citas.py).
+    """
+
+    template_name = 'usuarios/confirmar_cita.html'
+
+    def leer_horario(self, datos):
+        """(perfil, fecha, hora) de la dirección o del formulario. Perfil inválido: 404.
+        fecha y hora quedan en None si no tienen el formato correcto."""
+        perfil = perfil_publico_de_parametro(datos.get('perfil', ''))
         if perfil is None:
             raise Http404
+        return perfil, leer_fecha(datos.get('fecha')), leer_hora(datos.get('hora'))
+
+    def handle_no_permission(self):
+        """Sin sesión. Con GET, Django ya regresa a la misma dirección después de entrar.
+        Con POST, la dirección no trae el horario: lo armamos con los datos del formulario."""
+        if self.request.method == 'POST':
+            perfil = perfil_publico_de_parametro(self.request.POST.get('perfil', ''))
+            fecha = leer_fecha(self.request.POST.get('fecha'))
+            hora = leer_hora(self.request.POST.get('hora'))
+            if perfil and fecha and hora:
+                return redirect_to_login(url_solicitar_cita(perfil.pk, fecha, hora))
+        return super().handle_no_permission()
+
+    def get(self, request, *args, **kwargs):
+        perfil, fecha, hora = self.leer_horario(request.GET)
         url_agendar = reverse('agendar_cita', args=[perfil.pk])
 
-        fecha = leer_fecha(request.GET.get('fecha'))
-        hora = leer_hora(request.GET.get('hora'))
+        if not es_paciente(request.user):
+            messages.info(request, AVISO_SOLO_PACIENTES)
+            return redirect(url_agendar)
         es_valido = (fecha is not None and hora is not None
                      and es_horario_libre(perfil.usuario, fecha, hora))
         if not es_valido:
             messages.error(request, 'Ese horario no está disponible. Elige otro del calendario.')
             return redirect(url_agendar)
-        if perfil.usuario_id == request.user.pk:
-            messages.info(request, 'No puedes agendar una cita contigo.')
+        if paciente_tiene_cita(request.user, fecha_hora_mexico(fecha, hora)):
+            messages.error(request, AVISO_PACIENTE_OCUPADO)
+            return redirect(url_agendar)
+        try:
+            # Aviso temprano; al confirmar se revisa otra vez dentro de la transacción
+            revisar_limites(request.user, perfil.usuario)
+        except LimiteDeCitas as limite:
+            messages.error(request, str(limite))
             return redirect(url_agendar)
 
-        nombre = perfil.usuario.get_full_name()
-        # Django escribe "Lunes 30 de Noviembre": en español van en minúscula
-        dia = date_format(fecha, 'l j \\d\\e F').lower()
-        # formato_hora: 9:00 (sin cero al inicio), igual que en Mi agenda y el calendario
-        detalle = f'Elegiste el {dia} a las {formato_hora(hora)} con {nombre}.'
-        # Regresar: al calendario de este especialista, para elegir otra hora
         return self.render_to_response(self.get_context_data(
-            titulo='Agendar cita', regresar='inicio', regresar_url=url_agendar,
-            detalle=detalle))
+            perfil=perfil, fecha=fecha, hora=hora,
+            # Los campos ocultos del formulario (los mismos formatos que en la dirección)
+            fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
+            url_agendar=url_agendar,
+        ))
+
+    def post(self, request, *args, **kwargs):
+        perfil, fecha, hora = self.leer_horario(request.POST)
+        url_agendar = reverse('agendar_cita', args=[perfil.pk])
+
+        if not es_paciente(request.user):
+            messages.info(request, AVISO_SOLO_PACIENTES)
+            return redirect(url_agendar)
+        try:
+            if fecha is None or hora is None:
+                raise HorarioNoDisponible
+            agendar(request.user, perfil, fecha, hora)
+        except HorarioNoDisponible:
+            messages.error(request, 'Ese horario ya no está disponible, elige otro.')
+            return redirect(url_agendar)
+        except PacienteOcupado:
+            messages.error(request, AVISO_PACIENTE_OCUPADO)
+            return redirect(url_agendar)
+        except LimiteDeCitas as limite:
+            messages.error(request, str(limite))
+            return redirect(url_agendar)
+
+        messages.success(request, 'Solicitud enviada. Te avisaremos cuando el '
+                                  'especialista la confirme.')
+        return redirect('mis_citas')
+
+
+AVISO_PACIENTE_OCUPADO = 'Ya tienes otra cita a esa hora. Elige otro horario.'
+
+
+# ===== Mis citas del paciente (RF-08, CU-10) =====
+
+class MisCitasView(PacienteRequeridoMixin, TemplateView):
+    """Citas del paciente en tres secciones:
+    - Próximas: solicitadas y confirmadas que no han pasado (de la más cercana a la más lejana).
+    - Canceladas y rechazadas: las futuras con esos estados.
+    - Anteriores: las que ya pasaron, con cualquier estado (de la más reciente a la más vieja).
+
+    Solo las de request.user (no hay número de paciente en la dirección).
+    Del especialista se muestra solo el nombre.
+    """
+
+    template_name = 'usuarios/mis_citas.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        ahora = agenda.ahora_local()
+        citas = list(Cita.objects.filter(paciente=self.request.user)
+                     .select_related('especialista').order_by('fecha_hora'))
+
+        # "Elegir otro horario" en las rechazadas: lleva a Agendar cita del especialista.
+        # La dirección se ARMA aquí con reverse() y solo si su perfil sigue siendo
+        # público (verificado y cuenta activa); si no, daría 404 y no se muestra.
+        rechazadas = {c.especialista_id for c in citas if c.estado == Cita.Estado.RECHAZADA}
+        perfil_de = dict(perfiles_publicos().filter(usuario_id__in=rechazadas)
+                         .values_list('usuario_id', 'pk'))
+        for cita in citas:
+            cita.se_puede_cancelar = cita.puede_cancelarse(ahora)
+            cita.url_otro_horario = None
+            if cita.estado == Cita.Estado.RECHAZADA and cita.especialista_id in perfil_de:
+                cita.url_otro_horario = reverse('agendar_cita',
+                                                args=[perfil_de[cita.especialista_id]])
+
+        futuras = [c for c in citas if c.fecha_hora > ahora]
+        contexto.update(
+            proximas=[c for c in futuras if c.ocupa],
+            canceladas_rechazadas=[c for c in futuras if c.estado in (
+                Cita.Estado.CANCELADA, Cita.Estado.RECHAZADA)],
+            anteriores=[c for c in reversed(citas) if c.fecha_hora <= ahora],
+        )
+        return contexto
+
+
+@require_POST
+def cancelar_cita(request, pk):
+    """Botón "Cancelar cita" de Mis citas. Solo POST (con token CSRF).
+
+    Busca la cita ENTRE LAS DEL PACIENTE: la de otra persona da 404.
+    Solo se cancelan las solicitadas o confirmadas que no han pasado.
+    """
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse('mis_citas'))
+    if not es_paciente(request.user):
+        raise PermissionDenied
+    cita = get_object_or_404(Cita, pk=pk, paciente=request.user)
+    if cita.cancelar(agenda.ahora_local()):
+        messages.success(request, f'Cancelaste tu cita del {texto_de_cita(cita)}. '
+                                  'El horario quedó libre.')
+    else:
+        messages.info(request, 'Esta cita ya no se puede cancelar.')
+    return redirect('mis_citas')
+
+
+# ===== Pestaña "Citas" del especialista (RF-15, CU-17) =====
+
+class CitasEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
+    """Solicitudes pendientes (Confirmar / Rechazar) y próximas confirmadas (Cancelar).
+
+    Solo las citas FUTURAS de request.user (no hay número de especialista en la
+    dirección). Del paciente solo se muestra el nombre: nunca correo ni teléfono.
+    """
+
+    template_name = 'usuarios/citas_especialista.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        citas = list(Cita.objects.filter(especialista=self.request.user,
+                                         fecha_hora__gt=agenda.ahora_local())
+                     .select_related('paciente').order_by('fecha_hora'))
+        contexto.update(
+            solicitudes=[c for c in citas if c.estado == Cita.Estado.SOLICITADA],
+            confirmadas=[c for c in citas if c.estado == Cita.Estado.CONFIRMADA],
+        )
+        return contexto
+
+
+# accion de la dirección -> (método de Cita, mensaje si sale bien, mensaje si no)
+ACCIONES_ESPECIALISTA = {
+    'confirmar': ('confirmar', 'Confirmaste la cita con {paciente} del {cuando}.',
+                  'Esta cita ya no se puede confirmar: ya pasó o ya no está solicitada.'),
+    'rechazar': ('rechazar', 'Rechazaste la solicitud de {paciente} del {cuando}. '
+                             'El horario vuelve a estar libre.',
+                 'Esta cita ya no se puede rechazar: ya pasó o ya no está solicitada.'),
+    'cancelar': ('cancelar', 'Cancelaste la cita con {paciente} del {cuando}. '
+                             'El horario vuelve a estar libre.',
+                 'Esta cita ya no se puede cancelar.'),
+}
+
+
+@require_POST
+def responder_cita(request, pk, accion):
+    """Botones Confirmar, Rechazar y Cancelar de la pestaña Citas. Solo POST (con token CSRF).
+
+    Busca la cita ENTRE LAS DEL ESPECIALISTA: la de otro da 404. La acción viene
+    de una lista cerrada (otra palabra también da 404). El modelo revisa el estado
+    y la fecha dentro de una transacción (Cita._cambiar_estado).
+    """
+    if not request.user.is_authenticated:
+        return redirect_to_login(reverse('citas_especialista'))
+    if not es_especialista(request.user):
+        raise PermissionDenied
+    if accion not in ACCIONES_ESPECIALISTA:
+        raise Http404
+    cita = get_object_or_404(Cita.objects.select_related('paciente'),
+                             pk=pk, especialista=request.user)
+    metodo, texto_bien, texto_no = ACCIONES_ESPECIALISTA[accion]
+    if getattr(cita, metodo)(agenda.ahora_local()):
+        messages.success(request, texto_bien.format(
+            paciente=cita.paciente.get_full_name(), cuando=texto_de_cita(cita)))
+    else:
+        messages.info(request, texto_no)
+    return redirect('citas_especialista')
 
 
 class CambiarContrasenaView(PasswordChangeView):
