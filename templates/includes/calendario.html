@@ -1,0 +1,55 @@
+{% comment %}
+  Calendario de horas libres de los próximos 28 días. Lo usan "Agendar cita"
+  (también en modo reprogramar) y "Reprogramar cita" del especialista.
+  Recibe:
+    calendario:        [(fecha, [(hora, url), ...]), ...] armado en la vista
+    tiene_horario:     False si el especialista no ha publicado su horario
+    texto_sin_horario: aviso para ese caso
+  Solo fechas y horas libres: nunca datos de pacientes ni de otras citas.
+  Sin JavaScript se ve como una lista de días que se desplaza; js/calendario.js
+  la convierte en pestañas (una por día) que se deslizan de lado.
+  Cada hora es un enlace; sin sesión pasa por Entrar con ?next= y, al entrar,
+  regresa al mismo horario.
+{% endcomment %}
+<section class="perfil-tarjeta calendario" id="calendario" aria-labelledby="calendario-titulo">
+  <h2 class="perfil-titulo" id="calendario-titulo">Horarios disponibles</h2>
+  {% if not tiene_horario %}
+    <p class="perfil-vacio">{{ texto_sin_horario }}</p>
+  {% elif not calendario %}
+    <p class="perfil-vacio">No hay horas libres en los próximos 28 días.</p>
+  {% else %}
+    <p class="calendario-nota">Citas de una hora. Elige un día y una hora.</p>
+
+    {# Pestañas de días: escondidas hasta que js/calendario.js las activa #}
+    <div class="calendario-dias" data-calendario-dias hidden>
+      {% for fecha, horas in calendario %}
+        <button type="button" class="calendario-dia" id="dia-{{ forloop.counter }}"
+                data-panel="panel-{{ forloop.counter }}">
+          <span>{{ fecha|date:"D"|lower }}</span>
+          <strong>{{ fecha|date:"j" }}</strong>
+          <span>{{ fecha|date:"M"|lower }}</span>
+        </button>
+      {% endfor %}
+    </div>
+
+    <div class="calendario-lista" data-calendario-lista>
+      {% for fecha, horas in calendario %}
+        <div class="calendario-panel" id="panel-{{ forloop.counter }}">
+          {# lower: "lunes 30 de noviembre"; el CSS pone mayúscula solo a la primera letra #}
+          <h3 class="calendario-fecha">{{ fecha|date:"l j \d\e F"|lower }}</h3>
+          <ul class="calendario-horas">
+            {% for hora, url in horas %}
+              <li>
+                {% if user.is_authenticated %}
+                  <a class="boton-hora" href="{{ url }}">{{ hora|time:"G:i" }}</a>
+                {% else %}
+                  <a class="boton-hora" href="{% url 'entrar' %}?next={{ url|urlencode }}">{{ hora|time:"G:i" }}</a>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>

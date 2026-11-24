@@ -5132,7 +5132,7 @@ class CitasDelEspecialistaTests(CitasBase):
         self.assertEqual(self.de_marta.estado, Cita.Estado.SOLICITADA)
 
     def test_accion_desconocida_da_404(self):
-        for accion in ('completar', 'borrar', 'CONFIRMAR'):
+        for accion in ('completada', 'borrar', 'CONFIRMAR'):
             with self.subTest(accion=accion):
                 self.assertEqual(self.accion(self.solicitada, accion).status_code, 404)
         self.solicitada.refresh_from_db()
@@ -5200,7 +5200,8 @@ class CitaAdminTests(CitasBase):
 
 
 class DatosEjemploCitasTests(TestCase):
-    """datos_ejemplo: citas de ejemplo_ana con estados variados y fechas futuras."""
+    """datos_ejemplo: citas de ejemplo_ana con estados variados: 4 futuras y 2 de
+    ayer o antier (una confirmada y una completada)."""
 
     @override_settings(DEBUG=True)
     def test_citas_de_ana(self):
@@ -5209,11 +5210,636 @@ class DatosEjemploCitasTests(TestCase):
         for _ in range(2):  # correrlo dos veces no duplica
             call_command('datos_ejemplo', stdout=StringIO())
         citas = Cita.objects.filter(paciente__username='ejemplo_ana')
-        self.assertEqual(sorted(citas.values_list('estado', flat=True)),
+        ahora = timezone.now()
+        futuras = citas.filter(fecha_hora__gt=ahora)
+        pasadas = citas.filter(fecha_hora__lte=ahora)
+        self.assertEqual(sorted(futuras.values_list('estado', flat=True)),
                          sorted([Cita.Estado.SOLICITADA, Cita.Estado.CONFIRMADA,
                                  Cita.Estado.RECHAZADA, Cita.Estado.CANCELADA]))
-        ahora = timezone.now()
-        for cita in citas:
+        self.assertEqual(sorted(pasadas.values_list('estado', flat=True)),
+                         sorted([Cita.Estado.CONFIRMADA, Cita.Estado.COMPLETADA]))
+        hoy = timezone.localdate()
+        for cita in pasadas:
             with self.subTest(estado=cita.estado):
-                self.assertGreater(cita.fecha_hora, ahora)
+                dia = timezone.localtime(cita.fecha_hora).date()
+                self.assertIn(dia, (hoy - timedelta(days=1), hoy - timedelta(days=2)))
+        for cita in citas:
+            with self.subTest(estado=cita.estado, fecha=cita.fecha_hora):
                 self.assertEqual(cita.especialista.rol, Usuario.Rol.DOCTOR)
+        # La confirmada de ayer o antier aparece en "Por marcar como completadas"
+        confirmada = pasadas.get(estado=Cita.Estado.CONFIRMADA)
+        self.client.force_login(confirmada.especialista)
+        self.assertContains(self.client.get(reverse('citas_especialista')),
+                            f'id="cita-{confirmada.pk}"')
+
+
+# ===== Reprogramar y completar citas (RF-08, CU-10) =====
+
+AVISO_NO_DISPONIBLE = 'Ese horario ya no está disponible, elige otro.'
+AVISO_MISMA_HORA = 'Esa ya es la hora de la cita. Elige otra.'
+AVISO_NO_REPROGRAMABLE = 'Esta cita ya no se puede reprogramar'
+
+
+def seccion_de(html, titulo):
+    """Solo el HTML de una sección (entre su <h2> y el siguiente)."""
+    despues = html.split(f'<h2 class="subtitulo">{titulo}</h2>')[1]
+    return despues.split('<h2 class="subtitulo">')[0]
+
+
+class ReprogramarBase(CitasBase):
+    """Además de lo de CitasBase: Marta también atiende los lunes de 9:00 a 13:00."""
+
+    ruta_calendario = ''
+    ruta_confirmar = ''
+
+    def setUp(self):
+        super().setUp()
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        agregar_horario(self.marta, LUNES, '09:00', '13:00')
+
+    def url_cal(self, cita):
+        return reverse(self.ruta_calendario, args=[cita.pk])
+
+    def url_conf(self, cita):
+        return reverse(self.ruta_confirmar, args=[cita.pk])
+
+    def ver_cambio(self, cita, fecha='2026-12-07', hora='10:00'):
+        """Pantalla "Antes / Ahora" (GET)."""
+        return self.client.get(self.url_conf(cita), {'fecha': fecha, 'hora': hora})
+
+    def cambiar(self, cita, fecha='2026-12-07', hora='10:00'):
+        """Botón "Confirmar cambio" (POST)."""
+        return self.client.post(self.url_conf(cita), {'fecha': fecha, 'hora': hora})
+
+    def sin_cambios(self, cita, cuando, estado):
+        cita.refresh_from_db()
+        self.assertEqual(cita.fecha_hora, en_mexico(cuando))
+        self.assertEqual(cita.estado, estado)
+        self.assertIsNone(cita.fecha_hora_anterior)
+        self.assertEqual(cita.reprogramada_por, '')
+
+
+class ReprogramarPacienteTests(ReprogramarBase):
+    """El paciente reprograma desde Mis citas: queda "solicitada"."""
+
+    ruta_calendario = 'reprogramar_cita'
+    ruta_confirmar = 'reprogramar_cita_confirmar'
+
+    def setUp(self):
+        super().setUp()
+        self.cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+        self.client.force_login(self.ana)
+
+    def test_rutas(self):
+        self.assertEqual(self.url_cal(self.cita), f'/mis-citas/{self.cita.pk}/reprogramar/')
+        self.assertEqual(self.url_conf(self.cita),
+                         f'/mis-citas/{self.cita.pk}/reprogramar/confirmar/')
+
+    def test_boton_reprogramar_solo_en_futuras_solicitadas_o_confirmadas(self):
+        solicitada = crear_cita(self.ana, self.marta, '2026-12-07 09:00')
+        otras = [crear_cita(self.ana, self.luis, cuando, estado) for cuando, estado in (
+            ('2026-12-14 09:00', Cita.Estado.RECHAZADA),
+            ('2026-12-14 10:00', Cita.Estado.CANCELADA),
+            ('2026-11-16 09:00', Cita.Estado.CONFIRMADA),   # pasada
+            ('2026-11-09 09:00', Cita.Estado.COMPLETADA))]
+        html = self.client.get(reverse('mis_citas')).content.decode()
+        for cita in (self.cita, solicitada):
+            self.assertIn(f'<a class="boton-chico" href="{self.url_cal(cita)}">Reprogramar</a>',
+                          html)
+        for cita in otras:
+            with self.subTest(estado=cita.estado, fecha=cita.fecha_hora):
+                self.assertNotIn(self.url_cal(cita), html)
+
+    def test_reprogramar_y_cancelar_en_la_misma_fila(self):
+        html = self.client.get(reverse('mis_citas')).content.decode()
+        tarjeta = html.split(f'id="cita-{self.cita.pk}"')[1].split('</li>')[0]
+        fila = tarjeta.split('<div class="cita-botones">')[1]
+        self.assertIn('>Reprogramar</a>', fila)
+        self.assertIn('<summary class="boton-chico">Cancelar cita</summary>', fila)
+        self.assertLess(fila.index('>Reprogramar</a>'), fila.index('Cancelar cita'))
+
+    def test_calendario_en_modo_reprogramar(self):
+        respuesta = self.client.get(self.url_cal(self.cita))
+        self.assertTemplateUsed(respuesta, 'usuarios/agendar_cita.html')
+        self.assertTemplateUsed(respuesta, 'base.html')
+        self.assertContains(respuesta, '<h1>Reprogramar cita</h1>')
+        self.assertContains(respuesta, 'Tu cita es el <strong>lunes 30 de noviembre</strong>')
+        self.assertContains(respuesta, 'a las <strong>9:00</strong>')
+        self.assertContains(respuesta, 'Luis Pérez')  # el mismo especialista
+        html = respuesta.content.decode()
+        # Cada hora lleva a "Antes / Ahora" de ESTA cita
+        self.assertIn(f'href="{self.url_conf(self.cita)}?fecha=2026-12-07&amp;hora=10:00"', html)
+        # La hora que ya tiene no se ofrece; las demás de ese día sí
+        self.assertNotIn('fecha=2026-11-30&amp;hora=09:00', html)
+        self.assertIn('fecha=2026-11-30&amp;hora=10:00', html)
+        # Regresar lleva a Mis citas
+        self.assertIn(f'class="boton-regresar" href="{reverse("mis_citas")}"', html)
+
+    def test_la_propia_cita_no_tapa_horas_para_si_misma(self):
+        """Una cita encimada a las 9:30 tapa las 9:00 y las 10:00 para los demás,
+        pero no para ella misma."""
+        self.cita.fecha_hora = en_mexico('2026-11-30 09:30')
+        self.cita.save()
+        self.assertEqual(self.horas_libres(), [h('11:00'), h('12:00')])
+        html = self.client.get(self.url_cal(self.cita)).content.decode()
+        self.assertIn('fecha=2026-11-30&amp;hora=09:00', html)
+        self.assertIn('fecha=2026-11-30&amp;hora=10:00', html)
+        self.assertRedirects(self.cambiar(self.cita, '2026-11-30', '09:00'),
+                             reverse('mis_citas'), fetch_redirect_response=False)
+        self.cita.refresh_from_db()
+        self.assertEqual(self.cita.fecha_hora, en_mexico('2026-11-30 09:00'))
+
+    def test_confirmacion_con_antes_y_ahora(self):
+        respuesta = self.ver_cambio(self.cita)
+        self.assertTemplateUsed(respuesta, 'usuarios/confirmar_reprogramar.html')
+        self.assertTemplateUsed(respuesta, 'base.html')
+        html = respuesta.content.decode()
+        self.assertIn('<dt>Antes</dt><dd class="cita-dia">lunes 30 de noviembre, 9:00</dd>', html)
+        self.assertIn('<dt>Ahora</dt><dd class="cita-dia">lunes 7 de diciembre, 10:00', html)
+        self.assertIn(f'action="{self.url_conf(self.cita)}"', html)
+        self.assertIn('name="csrfmiddlewaretoken"', html)
+        self.assertIn('>Confirmar cambio</button>', html)
+        self.assertIn(f'href="{reverse("mis_citas")}">Cancelar</a>', html)
+        # Ver la confirmación no cambia nada
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_reprogramar_queda_solicitada(self):
+        respuesta = self.cambiar(self.cita)
+        self.assertRedirects(respuesta, reverse('mis_citas'), fetch_redirect_response=False)
+        self.cita.refresh_from_db()
+        self.assertEqual(self.cita.fecha_hora, en_mexico('2026-12-07 10:00'))
+        self.assertEqual(self.cita.estado, Cita.Estado.SOLICITADA)
+        self.assertEqual(self.cita.fecha_hora_anterior, en_mexico('2026-11-30 09:00'))
+        self.assertEqual(self.cita.reprogramada_por, Cita.ReprogramadaPor.PACIENTE)
+        self.assertEqual(Cita.objects.count(), 1)  # la misma cita, no una nueva
+        self.assertContains(self.client.get(reverse('mis_citas')),
+                            'Cambiaste tu cita al lunes 7 de diciembre a las 10:00. Queda '
+                            'solicitada hasta que el especialista la confirme.')
+
+    def test_libera_la_hora_vieja(self):
+        self.assertNotIn(h('09:00'), self.horas_libres())
+        self.cambiar(self.cita)
+        self.assertIn(h('09:00'), self.horas_libres())
+        self.assertNotIn(h('10:00'), self.horas_libres(date(2026, 12, 7)))
+        # Y otra persona ya puede pedir la hora vieja
+        self.client.force_login(self.beto)
+        self.assertRedirects(self.confirmar(), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+
+    def test_la_cita_de_otro_da_404(self):
+        de_beto = crear_cita(self.beto, self.luis, '2026-12-14 09:00')
+        for respuesta in (self.client.get(self.url_cal(de_beto)), self.ver_cambio(de_beto),
+                          self.cambiar(de_beto)):
+            self.assertEqual(respuesta.status_code, 404)
+        self.assertEqual(self.client.get(reverse('reprogramar_cita', args=[99999])).status_code,
+                         404)
+        self.sin_cambios(de_beto, '2026-12-14 09:00', Cita.Estado.SOLICITADA)
+
+    def test_no_reprograma_pasadas_rechazadas_canceladas_ni_completadas(self):
+        for cuando, estado in (('2026-11-23 09:00', Cita.Estado.CONFIRMADA),  # hoy, ya empezó
+                               ('2026-11-16 09:00', Cita.Estado.SOLICITADA),
+                               ('2026-12-14 09:00', Cita.Estado.RECHAZADA),
+                               ('2026-12-14 10:00', Cita.Estado.CANCELADA),
+                               ('2026-11-16 10:00', Cita.Estado.COMPLETADA)):
+            with self.subTest(estado=estado, cuando=cuando):
+                cita = crear_cita(self.ana, self.marta, cuando, estado)
+                for respuesta in (self.client.get(self.url_cal(cita)), self.ver_cambio(cita),
+                                  self.cambiar(cita)):
+                    self.assertRedirects(respuesta, reverse('mis_citas'),
+                                         fetch_redirect_response=False)
+                self.sin_cambios(cita, cuando, estado)
+        self.assertContains(self.client.get(reverse('mis_citas')), AVISO_NO_REPROGRAMABLE)
+
+    def test_nueva_hora_ocupada(self):
+        crear_cita(self.beto, self.luis, '2026-12-07 10:00')
+        for respuesta in (self.ver_cambio(self.cita), self.cambiar(self.cita)):
+            self.assertRedirects(respuesta, self.url_cal(self.cita),
+                                 fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_cal(self.cita)), AVISO_NO_DISPONIBLE)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_nueva_hora_fuera_de_rango_o_mal_escrita(self):
+        for fecha, hora in (('2027-01-04', '09:00'),   # después de los 28 días
+                            ('2026-11-23', '09:00'),   # hoy, ya pasó
+                            ('2026-11-16', '09:00'),   # día pasado
+                            ('2026-12-07', '15:00'),   # no atiende a esa hora
+                            ('2026-12-08', '09:00'),   # martes: no atiende
+                            ('2026-12-07', '09:30'),   # no es un bloque del calendario
+                            ('2026-12-7', '9:00'), ('', ''), ('2026-12-07', 'x')):
+            with self.subTest(fecha=fecha, hora=hora):
+                self.assertRedirects(self.cambiar(self.cita, fecha, hora),
+                                     self.url_cal(self.cita), fetch_redirect_response=False)
+                self.assertRedirects(self.ver_cambio(self.cita, fecha, hora),
+                                     self.url_cal(self.cita), fetch_redirect_response=False)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_la_misma_hora_no_es_un_cambio(self):
+        self.assertRedirects(self.cambiar(self.cita, '2026-11-30', '09:00'),
+                             self.url_cal(self.cita), fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_cal(self.cita)), AVISO_MISMA_HORA)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_no_queda_con_dos_citas_a_la_misma_hora(self):
+        crear_cita(self.ana, self.marta, '2026-12-07 10:00')
+        for respuesta in (self.ver_cambio(self.cita), self.cambiar(self.cita)):
+            self.assertRedirects(respuesta, self.url_cal(self.cita),
+                                 fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_cal(self.cita)),
+                            'Ya tienes otra cita a esa hora.')
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_limites_sin_contar_la_propia_cita(self):
+        """Ya tiene UNA cita con Luis (esta misma) y, con ella, 3 pendientes: al
+        reprogramarla siguen siendo 3, así que sí puede."""
+        otros = [crear_especialista(u, n, 'Mora') for u, n in (('sofia', 'Sofía'),
+                                                               ('diego', 'Diego'))]
+        self.cita.estado = Cita.Estado.SOLICITADA
+        self.cita.save()
+        crear_cita(self.ana, otros[0], '2026-12-14 09:00')
+        crear_cita(self.ana, otros[1], '2026-12-14 10:00')
+        self.assertRedirects(self.cambiar(self.cita), reverse('mis_citas'),
+                             fetch_redirect_response=False)
+        self.cita.refresh_from_db()
+        self.assertEqual(self.cita.fecha_hora, en_mexico('2026-12-07 10:00'))
+
+    def test_limite_de_pendientes_al_pasar_de_confirmada_a_solicitada(self):
+        """Si ya tiene 3 pendientes con otros, su cita confirmada no puede volver a
+        "solicitada" (serían 4)."""
+        for usuario, nombre, cuando in (('sofia', 'Sofía', '2026-12-14 09:00'),
+                                        ('diego', 'Diego', '2026-12-14 10:00'),
+                                        ('pepe', 'Pepe', '2026-12-14 11:00')):
+            crear_cita(self.ana, crear_especialista(usuario, nombre, 'Mora'), cuando)
+        self.assertRedirects(self.cambiar(self.cita), self.url_cal(self.cita),
+                             fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_cal(self.cita)),
+                            'Tienes 3 solicitudes pendientes')
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_limite_de_una_cita_con_el_especialista_sin_contar_la_propia(self):
+        crear_cita(self.ana, self.luis, '2026-12-14 09:00')  # OTRA cita futura con Luis
+        self.assertRedirects(self.cambiar(self.cita), self.url_cal(self.cita),
+                             fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_cal(self.cita)),
+                            'Ya tienes una cita con este especialista.')
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_solo_el_paciente_con_sesion(self):
+        self.client.logout()
+        entrar = f"{reverse('entrar')}?next="
+        url_cal = self.url_cal(self.cita)
+        self.assertRedirects(self.client.get(url_cal), entrar + url_cal,
+                             fetch_redirect_response=False)
+        # Con POST, después de entrar regresa al calendario de la cita
+        self.assertRedirects(self.cambiar(self.cita), entrar + url_cal,
+                             fetch_redirect_response=False)
+        # El especialista no usa estas pantallas (tiene las suyas)
+        self.client.force_login(self.luis.usuario)
+        for respuesta in (self.client.get(url_cal), self.ver_cambio(self.cita),
+                          self.cambiar(self.cita)):
+            self.assertEqual(respuesta.status_code, 403)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_sin_token_csrf_no_cambia_nada(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.ana)
+        respuesta = cliente.post(self.url_conf(self.cita), {'fecha': '2026-12-07',
+                                                            'hora': '10:00'})
+        self.assertEqual(respuesta.status_code, 403)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_reprogramada_por_el_especialista_se_ve_y_se_puede_volver_a_cambiar(self):
+        Cita.objects.filter(pk=self.cita.pk).update(
+            fecha_hora_anterior=en_mexico('2026-11-23 12:00'),
+            reprogramada_por=Cita.ReprogramadaPor.ESPECIALISTA)
+        html = self.client.get(reverse('mis_citas')).content.decode()
+        tarjeta = html.split(f'id="cita-{self.cita.pk}"')[1].split('</li>')[0]
+        self.assertIn('Reprogramada por el especialista (antes: lunes 23 de noviembre, 12:00)',
+                      tarjeta)
+        self.assertIn(f'href="{self.url_cal(self.cita)}">Reprogramar</a>', tarjeta)
+        self.assertIn(f'action="{reverse("cancelar_cita", args=[self.cita.pk])}"', tarjeta)
+
+    def test_reprogramada_por_el_paciente_no_dice_por_el_especialista(self):
+        self.cambiar(self.cita)
+        self.assertNotContains(self.client.get(reverse('mis_citas')), 'Reprogramada por')
+
+    def test_si_el_especialista_ya_no_es_publico(self):
+        PerfilEspecialista.objects.filter(pk=self.luis.pk).update(
+            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
+        self.assertNotContains(self.client.get(reverse('mis_citas')), self.url_cal(self.cita))
+        for respuesta in (self.client.get(self.url_cal(self.cita)), self.cambiar(self.cita)):
+            self.assertRedirects(respuesta, reverse('mis_citas'), fetch_redirect_response=False)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_se_revisa_dentro_de_la_transaccion(self):
+        """Aunque el resumen (GET) diga que sí, al guardar se revisa otra vez, ya con
+        las cuentas apartadas: si la hora se ocupó, no cambia nada."""
+        from django.db import connection
+        from .citas import HorarioNoDisponible, reprogramar, revisar_reprogramar
+        afuera = len(connection.atomic_blocks)
+        profundidad = []
+
+        def revisar(*args):
+            profundidad.append(len(connection.atomic_blocks))
+            return revisar_reprogramar(*args)
+
+        crear_cita(self.beto, self.luis, '2026-12-07 10:00')
+        with mock.patch('usuarios.citas.revisar_reprogramar', side_effect=revisar):
+            with self.assertRaises(HorarioNoDisponible):
+                reprogramar(self.cita, date(2026, 12, 7), h('10:00'),
+                            Cita.ReprogramadaPor.PACIENTE)
+        self.assertGreater(profundidad[0], afuera)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+    def test_la_base_tampoco_deja_dos_citas_a_la_misma_hora(self):
+        """Si la revisión se saltara, la restricción única de la tabla lo detiene."""
+        from .citas import HorarioNoDisponible, reprogramar
+        crear_cita(self.beto, self.luis, '2026-12-07 10:00')
+        with mock.patch('usuarios.citas.revisar_reprogramar',
+                        return_value=en_mexico('2026-12-07 10:00')):
+            with self.assertRaises(HorarioNoDisponible):
+                reprogramar(self.cita, date(2026, 12, 7), h('10:00'),
+                            Cita.ReprogramadaPor.PACIENTE)
+        self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+
+
+class ReprogramarEspecialistaTests(ReprogramarBase):
+    """El especialista reprograma desde su pestaña Citas: queda "confirmada"."""
+
+    ruta_calendario = 'reprogramar_cita_especialista'
+    ruta_confirmar = 'reprogramar_cita_especialista_confirmar'
+
+    def setUp(self):
+        super().setUp()
+        self.solicitada = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
+        self.confirmada = crear_cita(self.beto, self.luis, '2026-12-07 10:00',
+                                     Cita.Estado.CONFIRMADA)
+        self.de_marta = crear_cita(self.beto, self.marta, '2026-11-30 09:00')
+        self.client.force_login(self.luis.usuario)
+
+    def test_rutas(self):
+        self.assertEqual(self.url_cal(self.solicitada),
+                         f'/citas/{self.solicitada.pk}/reprogramar/')
+        self.assertEqual(self.url_conf(self.solicitada),
+                         f'/citas/{self.solicitada.pk}/reprogramar/confirmar/')
+
+    def test_boton_en_pendientes_y_confirmadas(self):
+        html = self.client.get(reverse('citas_especialista')).content.decode()
+        pendientes = seccion_de(html, 'Solicitudes pendientes')
+        confirmadas = seccion_de(html, 'Próximas confirmadas')
+        self.assertIn(f'href="{self.url_cal(self.solicitada)}"', pendientes)
+        self.assertIn(f'href="{self.url_cal(self.confirmada)}"', confirmadas)
+
+    def test_calendario_de_su_propio_horario(self):
+        respuesta = self.client.get(self.url_cal(self.solicitada))
+        self.assertTemplateUsed(respuesta, 'usuarios/reprogramar_especialista.html')
+        self.assertTemplateUsed(respuesta, 'base.html')
+        html = respuesta.content.decode()
+        self.assertIn('<h1>Reprogramar cita</h1>', html)
+        self.assertIn('Cita de <strong>Ana López</strong>', html)
+        self.assertIn('Ahora es el <strong>lunes 30 de noviembre</strong>', html)
+        conf = self.url_conf(self.solicitada)
+        self.assertIn(f'href="{conf}?fecha=2026-12-07&amp;hora=09:00"', html)
+        self.assertNotIn('fecha=2026-11-30&amp;hora=09:00', html)  # la hora que ya tiene
+        self.assertNotIn('fecha=2026-12-07&amp;hora=10:00', html)  # ocupada por Beto
+        self.assertNotIn('fecha=2026-12-21', html)                 # fuera de los 28 días
+        self.assertIn(f'class="boton-regresar" href="{reverse("citas_especialista")}"', html)
+        for dato in ('ana@correo-privado.example', '55 1111 2222', 'Beto'):
+            self.assertNotIn(dato, html)
+
+    def test_confirmacion_con_antes_y_ahora(self):
+        html = self.ver_cambio(self.solicitada, hora='09:00').content.decode()
+        self.assertIn('<dt>Paciente</dt><dd>Ana López</dd>', html)
+        self.assertIn('<dt>Antes</dt><dd class="cita-dia">lunes 30 de noviembre, 9:00</dd>', html)
+        self.assertIn('<dt>Ahora</dt><dd class="cita-dia">lunes 7 de diciembre, 9:00', html)
+        self.assertIn('>Confirmar cambio</button>', html)
+        self.assertIn('name="csrfmiddlewaretoken"', html)
+        self.assertIn(f'href="{reverse("citas_especialista")}">Cancelar</a>', html)
+
+    def test_reprogramar_queda_confirmada(self):
+        respuesta = self.cambiar(self.solicitada, hora='09:00')
+        self.assertRedirects(respuesta, reverse('citas_especialista'),
+                             fetch_redirect_response=False)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.fecha_hora, en_mexico('2026-12-07 09:00'))
+        self.assertEqual(self.solicitada.estado, Cita.Estado.CONFIRMADA)
+        self.assertEqual(self.solicitada.fecha_hora_anterior, en_mexico('2026-11-30 09:00'))
+        self.assertEqual(self.solicitada.reprogramada_por, Cita.ReprogramadaPor.ESPECIALISTA)
+        self.assertContains(self.client.get(reverse('citas_especialista')),
+                            'Cambiaste la cita de Ana López al lunes 7 de diciembre a las 9:00.')
+        # Libera la hora vieja
+        self.assertIn(h('09:00'), self.horas_libres())
+
+    def test_tambien_una_confirmada(self):
+        self.cambiar(self.confirmada, '2026-12-14', '11:00')
+        self.confirmada.refresh_from_db()
+        self.assertEqual(self.confirmada.fecha_hora, en_mexico('2026-12-14 11:00'))
+        self.assertEqual(self.confirmada.estado, Cita.Estado.CONFIRMADA)
+        self.assertIn(h('10:00'), self.horas_libres(date(2026, 12, 7)))
+
+    def test_el_paciente_lo_ve_en_mis_citas(self):
+        self.cambiar(self.solicitada, hora='09:00')
+        self.client.force_login(self.ana)
+        html = self.client.get(reverse('mis_citas')).content.decode()
+        tarjeta = html.split(f'id="cita-{self.solicitada.pk}"')[1].split('</li>')[0]
+        self.assertIn('Reprogramada por el especialista (antes: lunes 30 de noviembre, 9:00)',
+                      tarjeta)
+        self.assertIn('<span aria-hidden="true">✓</span> Confirmada', tarjeta)
+        self.assertIn('>Reprogramar</a>', tarjeta)
+        self.assertIn('Cancelar cita', tarjeta)
+
+    def test_reprogramada_por_el_paciente_se_ve_en_pendientes(self):
+        self.client.force_login(self.ana)
+        self.client.post(reverse('reprogramar_cita_confirmar', args=[self.solicitada.pk]),
+                         {'fecha': '2026-12-14', 'hora': '09:00'})
+        self.client.force_login(self.luis.usuario)
+        html = self.client.get(reverse('citas_especialista')).content.decode()
+        pendientes = seccion_de(html, 'Solicitudes pendientes')
+        self.assertIn('Reprogramada por el paciente (antes: lunes 30 de noviembre, 9:00)',
+                      pendientes)
+        self.assertIn('lunes 14 de diciembre, 9:00', pendientes)
+
+    def test_la_cita_de_otro_especialista_da_404(self):
+        for respuesta in (self.client.get(self.url_cal(self.de_marta)),
+                          self.ver_cambio(self.de_marta, hora='09:00'),
+                          self.cambiar(self.de_marta, hora='09:00')):
+            self.assertEqual(respuesta.status_code, 404)
+        self.sin_cambios(self.de_marta, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+
+    def test_no_reprograma_pasadas_rechazadas_canceladas_ni_completadas(self):
+        for cuando, estado in (('2026-11-23 09:00', Cita.Estado.CONFIRMADA),
+                               ('2026-12-14 09:00', Cita.Estado.RECHAZADA),
+                               ('2026-12-14 10:00', Cita.Estado.CANCELADA),
+                               ('2026-11-16 10:00', Cita.Estado.COMPLETADA)):
+            with self.subTest(estado=estado, cuando=cuando):
+                cita = crear_cita(self.ana, self.luis, cuando, estado)
+                for respuesta in (self.client.get(self.url_cal(cita)),
+                                  self.cambiar(cita, hora='09:00')):
+                    self.assertRedirects(respuesta, reverse('citas_especialista'),
+                                         fetch_redirect_response=False)
+                self.sin_cambios(cita, cuando, estado)
+
+    def test_nueva_hora_ocupada_o_fuera_de_rango(self):
+        for fecha, hora in (('2026-12-07', '10:00'),   # cita de Beto
+                            ('2027-01-04', '09:00'),   # después de los 28 días
+                            ('2026-11-23', '09:00'),   # ya pasó
+                            ('2026-12-07', '15:00')):  # no atiende
+            with self.subTest(fecha=fecha, hora=hora):
+                self.assertRedirects(self.cambiar(self.solicitada, fecha, hora),
+                                     self.url_cal(self.solicitada),
+                                     fetch_redirect_response=False)
+        self.sin_cambios(self.solicitada, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+
+    def test_el_paciente_no_queda_con_dos_citas_a_la_misma_hora(self):
+        crear_cita(self.ana, self.marta, '2026-12-07 09:00')
+        self.assertRedirects(self.cambiar(self.solicitada, hora='09:00'),
+                             self.url_cal(self.solicitada), fetch_redirect_response=False)
+        self.assertContains(self.client.get(self.url_cal(self.solicitada)),
+                            'El paciente ya tiene otra cita a esa hora.')
+        self.sin_cambios(self.solicitada, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+
+    def test_los_limites_del_paciente_no_aplican(self):
+        # Ana ya tiene otra cita con Luis y 3 solicitudes pendientes más
+        crear_cita(self.ana, self.luis, '2026-12-14 12:00')
+        for usuario, nombre, cuando in (('sofia', 'Sofía', '2026-12-14 09:00'),
+                                        ('diego', 'Diego', '2026-12-14 10:00'),
+                                        ('pepe', 'Pepe', '2026-12-14 11:00')):
+            crear_cita(self.ana, crear_especialista(usuario, nombre, 'Mora'), cuando)
+        self.assertRedirects(self.cambiar(self.solicitada, hora='09:00'),
+                             reverse('citas_especialista'), fetch_redirect_response=False)
+        self.solicitada.refresh_from_db()
+        self.assertEqual(self.solicitada.fecha_hora, en_mexico('2026-12-07 09:00'))
+
+    def test_solo_el_especialista_con_sesion(self):
+        url_cal = self.url_cal(self.solicitada)
+        # La paciente dueña de la cita usa SUS pantallas, no estas
+        self.client.force_login(self.ana)
+        for respuesta in (self.client.get(url_cal), self.cambiar(self.solicitada, hora='09:00')):
+            self.assertEqual(respuesta.status_code, 403)
+        self.client.logout()
+        entrar = f"{reverse('entrar')}?next={url_cal}"
+        self.assertRedirects(self.client.get(url_cal), entrar, fetch_redirect_response=False)
+        self.assertRedirects(self.cambiar(self.solicitada, hora='09:00'), entrar,
+                             fetch_redirect_response=False)
+        self.sin_cambios(self.solicitada, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+
+    def test_sin_token_csrf_no_cambia_nada(self):
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.luis.usuario)
+        respuesta = cliente.post(self.url_conf(self.solicitada),
+                                 {'fecha': '2026-12-07', 'hora': '09:00'})
+        self.assertEqual(respuesta.status_code, 403)
+        self.sin_cambios(self.solicitada, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
+
+    def test_la_ruta_no_choca_con_los_botones(self):
+        """/citas/<n>/reprogramar/ es la pantalla del calendario, no una "acción" de
+        responder_cita: con GET se ve la página (y no un error 405)."""
+        self.assertEqual(self.client.get(self.url_cal(self.solicitada)).status_code, 200)
+
+
+class CompletarCitaTests(CitasBase):
+    """"Por marcar como completadas": confirmadas cuya hora ya terminó.
+    "Ahora" es el lunes 23 de nov. a las 10:30."""
+
+    def setUp(self):
+        super().setUp()
+        self.marta = crear_especialista('marta', 'Marta', 'Ruiz')
+        self.pasada = crear_cita(self.ana, self.luis, '2026-11-16 09:00', Cita.Estado.CONFIRMADA)
+        self.de_hoy = crear_cita(self.beto, self.luis, '2026-11-23 09:00',
+                                 Cita.Estado.CONFIRMADA)  # 9:00 a 10:00: ya terminó
+        self.en_curso = crear_cita(self.ana, self.luis, '2026-11-23 10:00',
+                                   Cita.Estado.CONFIRMADA)  # 10:00 a 11:00: no ha terminado
+        self.url_citas = reverse('citas_especialista')
+        self.client.force_login(self.luis.usuario)
+
+    def completar(self, cita):
+        return self.client.post(reverse('responder_cita', args=[cita.pk, 'completar']))
+
+    def test_seccion_por_marcar(self):
+        html = self.client.get(self.url_citas).content.decode()
+        titulos = re.findall(r'<h2 class="subtitulo">([^<]+)</h2>', html)
+        self.assertEqual(titulos, ['Solicitudes pendientes', 'Próximas confirmadas',
+                                   'Por marcar como completadas'])
+        seccion = seccion_de(html, 'Por marcar como completadas')
+        # De la más vieja a la más reciente; la que está en curso todavía no
+        self.assertEqual(re.findall(r'id="cita-(\d+)"', seccion),
+                         [str(self.pasada.pk), str(self.de_hoy.pk)])
+        url = reverse('responder_cita', args=[self.pasada.pk, 'completar'])
+        self.assertIn(f'action="{url}"', seccion)
+        self.assertIn('Marcar como completada', seccion)
+        self.assertEqual(seccion.count('name="csrfmiddlewaretoken"'), 2)
+
+    def test_sin_citas_por_marcar(self):
+        Cita.objects.all().delete()
+        self.assertContains(self.client.get(self.url_citas),
+                            'No tienes citas por marcar como completadas.')
+
+    def test_marcar_como_completada(self):
+        respuesta = self.completar(self.pasada)
+        self.assertRedirects(respuesta, self.url_citas, fetch_redirect_response=False)
+        self.pasada.refresh_from_db()
+        self.assertEqual(self.pasada.estado, Cita.Estado.COMPLETADA)
+        html = self.client.get(self.url_citas).content.decode()
+        self.assertIn('Marcaste como completada la cita con Ana López del lunes 16 de '
+                      'noviembre a las 9:00.', html)
+        self.assertNotIn(f'id="cita-{self.pasada.pk}"', html)
+
+    def test_solo_confirmadas_que_ya_terminaron(self):
+        otras = [crear_cita(self.ana, self.luis, cuando, estado) for cuando, estado in (
+            ('2026-11-16 10:00', Cita.Estado.SOLICITADA),
+            ('2026-11-16 11:00', Cita.Estado.CANCELADA),
+            ('2026-11-16 12:00', Cita.Estado.RECHAZADA),
+            ('2026-11-09 09:00', Cita.Estado.COMPLETADA),
+            ('2026-11-30 09:00', Cita.Estado.CONFIRMADA))]  # futura
+        for cita in (self.en_curso, *otras):
+            with self.subTest(estado=cita.estado, fecha=cita.fecha_hora):
+                antes = cita.estado
+                self.completar(cita)
+                cita.refresh_from_db()
+                self.assertEqual(cita.estado, antes)
+        self.assertContains(self.client.get(self.url_citas),
+                            'Solo se marcan como completadas las citas confirmadas que ya '
+                            'terminaron.')
+
+    def test_solo_el_especialista_dueno(self):
+        de_marta = crear_cita(self.beto, self.marta, '2026-11-16 09:00', Cita.Estado.CONFIRMADA)
+        self.assertEqual(self.completar(de_marta).status_code, 404)
+        de_marta.refresh_from_db()
+        self.assertEqual(de_marta.estado, Cita.Estado.CONFIRMADA)
+        self.assertNotIn(f'id="cita-{de_marta.pk}"',
+                         self.client.get(self.url_citas).content.decode())
+        # La paciente no puede marcar su propia cita
+        self.client.force_login(self.ana)
+        self.assertEqual(self.completar(self.pasada).status_code, 403)
+        self.client.logout()
+        self.assertRedirects(self.completar(self.pasada),
+                             f"{reverse('entrar')}?next={self.url_citas}",
+                             fetch_redirect_response=False)
+        self.pasada.refresh_from_db()
+        self.assertEqual(self.pasada.estado, Cita.Estado.CONFIRMADA)
+
+    def test_solo_por_post_con_token(self):
+        url = reverse('responder_cita', args=[self.pasada.pk, 'completar'])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.force_login(self.luis.usuario)
+        self.assertEqual(cliente.post(url).status_code, 403)
+        self.pasada.refresh_from_db()
+        self.assertEqual(self.pasada.estado, Cita.Estado.CONFIRMADA)
+
+    def test_el_paciente_la_ve_en_anteriores(self):
+        self.completar(self.pasada)
+        self.client.force_login(self.ana)
+        html = self.client.get(reverse('mis_citas')).content.decode()
+        anteriores = seccion_de(html, 'Anteriores')
+        tarjeta = anteriores.split(f'id="cita-{self.pasada.pk}"')[1].split('</li>')[0]
+        self.assertIn('<span aria-hidden="true">✓</span> Completada', tarjeta)
+        self.assertNotIn('alificar', tarjeta)  # todavía no hay botón de calificar
+        self.assertNotIn('Reprogramar', tarjeta)
+
+    def test_las_completadas_no_tapan_horas(self):
+        crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.COMPLETADA)
+        self.assertIn(h('09:00'), self.horas_libres())
+        # Y la base deja guardar otra cita a esa hora
+        crear_cita(self.beto, self.luis, '2026-11-30 09:00')
+        self.assertEqual(Cita.objects.filter(fecha_hora=en_mexico('2026-11-30 09:00')).count(),
+                         2)

@@ -20,6 +20,7 @@ Cómo evitamos las citas dobles (dos protecciones):
 """
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from django.utils.formats import date_format
 
 from . import agenda
@@ -49,13 +50,16 @@ AVISO_SOLICITUDES_PENDIENTES = (
     'respondan o cancela alguna.')
 
 
-def revisar_limites(paciente, especialista):
+def revisar_limites(paciente, especialista, sin_contar=None):
     """Lanza LimiteDeCitas si el paciente ya no puede pedir otra cita a este especialista.
 
     Solo cuentan las citas FUTURAS: una cita que ya pasó no aparta ninguna hora.
     Las rechazadas y canceladas no cuentan.
+    sin_contar: número de una cita que no se cuenta (al reprogramar, la propia cita).
     """
     futuras = Cita.objects.filter(paciente=paciente, fecha_hora__gt=agenda.ahora_local())
+    if sin_contar is not None:
+        futuras = futuras.exclude(pk=sin_contar)
     con_especialista = futuras.filter(
         especialista=especialista, estado__in=Cita.ESTADOS_QUE_OCUPAN).count()
     if con_especialista >= MAX_CITAS_CON_ESPECIALISTA:
@@ -65,18 +69,22 @@ def revisar_limites(paciente, especialista):
         raise LimiteDeCitas(AVISO_SOLICITUDES_PENDIENTES)
 
 
-def paciente_tiene_cita(paciente, inicio):
+def paciente_tiene_cita(paciente, inicio, sin_contar=None):
     """True si el paciente tiene una cita que ocupa la hora y se encima con `inicio`.
 
     Como cada cita dura una hora, chocan si empiezan a menos de una hora de distancia
     (9:00 choca con 9:00 y con 9:30, pero no con 10:00).
+    sin_contar: número de una cita que no cuenta (al reprogramar, la propia cita).
     """
-    return Cita.objects.filter(
+    citas = Cita.objects.filter(
         paciente=paciente,
         estado__in=Cita.ESTADOS_QUE_OCUPAN,
         fecha_hora__gt=inicio - agenda.DURACION_CITA,
         fecha_hora__lt=inicio + agenda.DURACION_CITA,
-    ).exists()
+    )
+    if sin_contar is not None:
+        citas = citas.exclude(pk=sin_contar)
+    return citas.exists()
 
 
 def agendar(paciente, perfil, fecha, hora):
@@ -108,6 +116,99 @@ def agendar(paciente, perfil, fecha, hora):
 
 def texto_de_cita(cita):
     """'lunes 30 de noviembre a las 9:00' (hora de México), para los mensajes."""
-    local = cita.fecha_hora_local
+    return texto_de_fecha_hora(cita.fecha_hora)
+
+
+def texto_de_fecha_hora(fecha_hora):
+    """Cualquier fecha y hora -> 'lunes 30 de noviembre a las 9:00' (hora de México)."""
+    local = timezone.localtime(fecha_hora)
     dia = date_format(local, 'l j \\d\\e F').lower()
     return f'{dia} a las {formato_hora(local)}'
+
+
+# ===== Reprogramar una cita (RF-08, CU-10) =====
+#
+# Reprogramar NO crea otra cita: cambia fecha_hora de la MISMA cita.
+# - Paciente:     queda "solicitada" (el especialista debe confirmarla otra vez) y
+#                 aplican sus límites, sin contar la propia cita.
+# - Especialista: queda "confirmada" (él mismo eligió la hora). Los límites del
+#                 paciente no aplican, pero el paciente no puede quedar con dos
+#                 citas a la misma hora.
+# En los dos casos la hora nueva debe ser un horario libre real del calendario
+# (28 días, que no haya pasado y sin otra cita). La propia cita no tapa horas
+# para sí misma: si el horario cambió de 9:00 a 9:30, puede pasar de 9:00 a 9:30.
+
+class CitaNoReprogramable(Exception):
+    """La cita ya pasó o ya no está solicitada ni confirmada."""
+
+
+class MismoHorario(Exception):
+    """La hora nueva es la misma que ya tenía la cita."""
+
+
+def horarios_para_reprogramar(cita):
+    """Calendario para elegir la hora nueva: [(fecha, [horas]), ...].
+
+    Son las horas libres del especialista (su propia cita no tapa ninguna) sin la
+    hora que la cita ya tiene. Los días que se quedan sin horas no se incluyen.
+    """
+    actual = cita.fecha_hora_local
+    dia_actual, hora_actual = actual.date(), actual.time().replace(tzinfo=None)
+    calendario = []
+    for fecha, horas in agenda.horarios_libres(cita.especialista, sin_contar=cita.pk):
+        if fecha == dia_actual:
+            horas = [hora for hora in horas if hora != hora_actual]
+        if horas:
+            calendario.append((fecha, horas))
+    return calendario
+
+
+def revisar_reprogramar(cita, fecha, hora, por):
+    """Revisa todas las reglas sin guardar nada. Lanza la excepción que toque.
+
+    Se usa para mostrar la confirmación (GET) y otra vez dentro de la
+    transacción de reprogramar() (POST).
+    """
+    if not cita.puede_reprogramarse(agenda.ahora_local()):
+        raise CitaNoReprogramable
+    inicio = agenda.fecha_hora_mexico(fecha, hora)
+    if inicio == cita.fecha_hora:
+        raise MismoHorario
+    if not agenda.es_horario_libre(cita.especialista, fecha, hora, sin_contar=cita.pk):
+        raise HorarioNoDisponible
+    if paciente_tiene_cita(cita.paciente, inicio, sin_contar=cita.pk):
+        raise PacienteOcupado
+    if por == Cita.ReprogramadaPor.PACIENTE:
+        revisar_limites(cita.paciente, cita.especialista, sin_contar=cita.pk)
+    return inicio
+
+
+def reprogramar(cita, fecha, hora, por):
+    """Cambia la fecha y hora de la cita y la devuelve actualizada.
+
+    por: Cita.ReprogramadaPor.PACIENTE o .ESPECIALISTA.
+    Lanza CitaNoReprogramable, MismoHorario, HorarioNoDisponible, PacienteOcupado
+    o LimiteDeCitas si no se puede (y no guarda nada).
+    Usa las mismas dos protecciones que agendar(): cuentas apartadas dentro de
+    una transacción y las restricciones únicas de la tabla.
+    """
+    nuevo_estado = (Cita.Estado.SOLICITADA if por == Cita.ReprogramadaPor.PACIENTE
+                    else Cita.Estado.CONFIRMADA)
+    try:
+        with transaction.atomic():
+            list(Usuario.objects.select_for_update()
+                 .filter(pk__in=[cita.paciente_id, cita.especialista_id]).order_by('pk'))
+            # Leemos la cita otra vez, apartada: si el otro lado la canceló o la
+            # cambió hace un instante, aquí ya vemos el cambio.
+            actual = (Cita.objects.select_for_update()
+                      .select_related('paciente', 'especialista').get(pk=cita.pk))
+            inicio = revisar_reprogramar(actual, fecha, hora, por)
+            actual.fecha_hora_anterior = actual.fecha_hora
+            actual.fecha_hora = inicio
+            actual.estado = nuevo_estado
+            actual.reprogramada_por = por
+            actual.save(update_fields=[
+                'fecha_hora_anterior', 'fecha_hora', 'estado', 'reprogramada_por'])
+    except IntegrityError:
+        raise HorarioNoDisponible
+    return actual

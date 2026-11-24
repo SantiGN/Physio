@@ -5,13 +5,25 @@
   Agendar cita (RF-14): calendario de un especialista verificado. Pública, sin sesión.
   Solo fechas y horas libres: nunca datos de pacientes ni de otras citas.
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
+
+  Modo reprogramar (CU-10, reprogramar=True): la misma página, pero para cambiar
+  la hora de una cita del paciente. Título "Reprogramar cita", aviso con la fecha
+  actual y "Regresar" a Mis citas. Cada hora lleva a la pantalla "Antes / Ahora".
 {% endcomment %}
 
-{% block titulo %}Agendar cita · {{ perfil.usuario.get_full_name }}{% endblock %}
+{% block titulo %}{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %} · {{ perfil.usuario.get_full_name }}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
-  <h1>Agendar cita</h1>
+  <h1>{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %}</h1>
+
+  {% if reprogramar %}
+    <div class="aviso">
+      <p>Tu cita es el <strong>{{ cita.fecha_hora|date:"l j \d\e F"|lower }}</strong>
+        a las <strong>{{ cita.fecha_hora|time:"G:i" }}</strong>.</p>
+      <p>Elige la nueva hora. Quedará solicitada hasta que el especialista la confirme.</p>
+    </div>
+  {% endif %}
 
   {# --- Resumen del especialista (todavía no hay fotos: usamos las iniciales) --- #}
   <section class="agendar-resumen">
@@ -26,59 +38,15 @@
     </div>
   </section>
 
-  {% comment %}
-    Calendario: horas libres de los próximos 28 días.
-    Sin JavaScript se ve como una lista de días que se desplaza; js/calendario.js
-    la convierte en pestañas (una por día) que se deslizan de lado.
-    Cada hora es un enlace a Agendar cita (ruta solicitar_cita); sin sesión pasa
-    por Entrar con ?next= y, al entrar, regresa al mismo horario.
-  {% endcomment %}
-  <section class="perfil-tarjeta calendario" id="calendario" aria-labelledby="calendario-titulo">
-    <h2 class="perfil-titulo" id="calendario-titulo">Horarios disponibles</h2>
-    {% if not tiene_horario %}
-      <p class="perfil-vacio">Este especialista todavía no publica su horario.</p>
-    {% elif not calendario %}
-      <p class="perfil-vacio">No hay horas libres en los próximos 28 días.</p>
-    {% else %}
-      <p class="calendario-nota">Citas de una hora. Elige un día y una hora.</p>
+  {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' %}
 
-      {# Pestañas de días: escondidas hasta que js/calendario.js las activa #}
-      <div class="calendario-dias" data-calendario-dias hidden>
-        {% for fecha, horas in calendario %}
-          <button type="button" class="calendario-dia" id="dia-{{ forloop.counter }}"
-                  data-panel="panel-{{ forloop.counter }}">
-            <span>{{ fecha|date:"D"|lower }}</span>
-            <strong>{{ fecha|date:"j" }}</strong>
-            <span>{{ fecha|date:"M"|lower }}</span>
-          </button>
-        {% endfor %}
-      </div>
-
-      <div class="calendario-lista" data-calendario-lista>
-        {% for fecha, horas in calendario %}
-          <div class="calendario-panel" id="panel-{{ forloop.counter }}">
-            {# lower: "lunes 30 de noviembre"; el CSS pone mayúscula solo a la primera letra #}
-            <h3 class="calendario-fecha">{{ fecha|date:"l j \d\e F"|lower }}</h3>
-            <ul class="calendario-horas">
-              {% for hora, url in horas %}
-                <li>
-                  {% if user.is_authenticated %}
-                    <a class="boton-hora" href="{{ url }}">{{ hora|time:"G:i" }}</a>
-                  {% else %}
-                    <a class="boton-hora" href="{% url 'entrar' %}?next={{ url|urlencode }}">{{ hora|time:"G:i" }}</a>
-                  {% endif %}
-                </li>
-              {% endfor %}
-            </ul>
-          </div>
-        {% endfor %}
-      </div>
-    {% endif %}
-  </section>
-
-  {# Regresar: siempre al perfil de este especialista (la vista arma la dirección con reverse) #}
+  {# Regresar: al perfil, o a Mis citas al reprogramar (la vista arma la dirección con reverse) #}
   <div class="perfil-regresar">
-    {% include 'includes/regresar.html' with url=url_perfil %}
+    {% if reprogramar %}
+      {% include 'includes/regresar.html' with url=url_lista %}
+    {% else %}
+      {% include 'includes/regresar.html' with url=url_perfil %}
+    {% endif %}
   </div>
   {% endwith %}
 {% endblock %}

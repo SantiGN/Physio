@@ -1,6 +1,7 @@
 {% comment %}
   Estado de una cita con ícono y texto (no solo color): ● Solicitada, ✓ Confirmada,
-  ✗ Rechazada, Cancelada. El ícono es decorativo: el lector de pantalla lee el texto.
+  ✗ Rechazada, Cancelada, ✓ Completada. El ícono es decorativo: el lector de
+  pantalla lee el texto.
   Uso: {% include 'includes/estado_cita.html' with cita=cita %}
   Va en una sola línea para que el texto quede sin espacios de más.
-{% endcomment %}<span class="estado-cita estado-{{ cita.estado }}">{% if cita.estado == 'solicitada' %}<span aria-hidden="true">●</span> {% elif cita.estado == 'confirmada' %}<span aria-hidden="true">✓</span> {% elif cita.estado == 'rechazada' %}<span aria-hidden="true">✗</span> {% endif %}{{ cita.get_estado_display }}</span>
+{% endcomment %}<span class="estado-cita estado-{{ cita.estado }}">{% if cita.estado == 'solicitada' %}<span aria-hidden="true">●</span> {% elif cita.estado == 'confirmada' or cita.estado == 'completada' %}<span aria-hidden="true">✓</span> {% elif cita.estado == 'rechazada' %}<span aria-hidden="true">✗</span> {% endif %}{{ cita.get_estado_display }}</span>

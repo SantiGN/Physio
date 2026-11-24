@@ -895,6 +895,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 .cita p { margin: 0 0 4px; }
 .cita-nombre { font-weight: 600; }
 .cita-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* "Reprogramar" y "Marcar como completada" (botón solo, en su propio renglón) */
+.cita .cita-accion { margin: 8px 0 0; }
+/* "Reprogramada por el especialista (antes: ...)" */
+.cita .cita-nota { margin-top: 4px; font-size: 0.875rem; }
 
 /* Estado con ícono y texto (no solo color). Contraste mayor a 7:1 */
 .estado-cita {
@@ -918,6 +922,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 .cita-cancelar summary { list-style: none; width: fit-content; }
 .cita-cancelar summary::-webkit-details-marker { display: none; }
 .cita-cancelar[open] summary { margin-bottom: 8px; }
+/* Dentro de la fila de botones: sin margen extra, y al abrir la pregunta
+   ocupa todo el ancho para que el texto se lea bien */
+.cita-botones .cita-cancelar { margin-top: 0; }
+.cita-botones .cita-cancelar[open] { flex-basis: 100%; }
 .boton-confirmar { background: var(--oscuro); color: var(--blanco); }
 .boton-peligro { background: #7F1D1D; color: var(--blanco); }
 .cita .boton-chico:focus-visible,

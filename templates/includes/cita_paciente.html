@@ -1,7 +1,7 @@
 {% comment %}
   Una cita en "Mis citas". "Elegir otro horario" solo aparece en las rechazadas.
-  "Cancelar cita" solo aparece en solicitadas o confirmadas
-  que no han pasado (cita.se_puede_cancelar lo calcula la vista).
+  "Reprogramar" y "Cancelar cita" solo aparecen en solicitadas o confirmadas
+  que no han pasado (la vista calcula cita.url_reprogramar y cita.se_puede_cancelar).
   Pedir confirmación sin JavaScript: <details> abre la pregunta y el botón
   "Sí, cancelar" manda el POST (con token CSRF).
 {% endcomment %}
@@ -9,18 +9,29 @@
   <p class="cita-nombre">{{ cita.especialista.get_full_name }}</p>
   <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
   {% include 'includes/estado_cita.html' with cita=cita %}
+  {% if cita.reprogramada_por == 'especialista' and cita.fecha_hora_anterior %}
+    <p class="cita-nota">Reprogramada por el especialista (antes: {{ cita.fecha_hora_anterior|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora_anterior|time:"G:i" }})</p>
+  {% endif %}
   {# Solo en rechazadas; la vista arma la dirección con reverse() (nunca de la URL) #}
   {% if cita.url_otro_horario %}
     <p class="cita-enlace"><a href="{{ cita.url_otro_horario }}">Elegir otro horario</a></p>
   {% endif %}
-  {% if cita.se_puede_cancelar %}
-    <details class="cita-cancelar">
-      <summary class="boton-chico">Cancelar cita</summary>
-      <p>¿Seguro que quieres cancelar esta cita? El horario quedará libre para otra persona.</p>
-      <form method="post" action="{% url 'cancelar_cita' cita.pk %}">
-        {% csrf_token %}
-        <button type="submit" class="boton-chico boton-peligro">Sí, cancelar</button>
-      </form>
-    </details>
+  {# "Reprogramar" y "Cancelar cita" en fila; si no caben en el celular, bajan de renglón #}
+  {% if cita.url_reprogramar or cita.se_puede_cancelar %}
+    <div class="cita-botones">
+      {% if cita.url_reprogramar %}
+        <a class="boton-chico" href="{{ cita.url_reprogramar }}">Reprogramar</a>
+      {% endif %}
+      {% if cita.se_puede_cancelar %}
+        <details class="cita-cancelar">
+          <summary class="boton-chico">Cancelar cita</summary>
+          <p>¿Seguro que quieres cancelar esta cita? El horario quedará libre para otra persona.</p>
+          <form method="post" action="{% url 'cancelar_cita' cita.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="boton-chico boton-peligro">Sí, cancelar</button>
+          </form>
+        </details>
+      {% endif %}
+    </div>
   {% endif %}
 </li>
