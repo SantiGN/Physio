@@ -4239,6 +4239,16 @@ class SolicitarCitaTests(TestCase):
         self.client.force_login(self.paciente)
         self.assertEqual(self.pedir(fecha='2026-11-23', hora='11:00').status_code, 200)
 
+    def test_con_sesion_y_horario_valido_muestra_la_hora_elegida(self, _ahora):
+        """La misma dirección del error reportado: ?perfil=&fecha=2026-11-30&hora=11:00."""
+        self.client.force_login(self.paciente)
+        respuesta = self.client.get(
+            f'{self.url}?perfil={self.luis.pk}&fecha=2026-11-30&hora=11:00')
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'paginas/proximamente.html')
+        self.assertContains(
+            respuesta, 'Elegiste el lunes 30 de noviembre a las 11:00 con Luis Pérez.')
+
     def test_parametros_falsos_o_fuera_de_rango_se_rechazan(self, _ahora):
         self.client.force_login(self.paciente)
         casos = {
