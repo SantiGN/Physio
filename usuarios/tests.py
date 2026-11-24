@@ -4353,3 +4353,111 @@ class DatosEjemploHorariosTests(TestCase):
         self.assertTrue(HorarioAtencion.objects.filter(dia_semana=SABADO).exists())
         self.assertTrue(HorarioAtencion.objects.filter(dia_semana=LUNES)
                         .values('especialista').annotate(n=Count('pk')).filter(n=2).exists())
+
+
+@override_settings(DEBUG=True)
+class DatosDemoTests(TestCase):
+    """El comando datos_demo crea cuentas demo_ y --borrar solo toca esas."""
+
+    CONTRASENA = 'Contrasena-Solo-De-Prueba-1'
+
+    def correr(self, *argumentos):
+        from io import StringIO
+        from django.core.management import call_command
+        salida = StringIO()
+        with mock.patch('usuarios.management.commands.datos_demo.contrasena_demo',
+                        return_value=self.CONTRASENA):
+            call_command('datos_demo', *argumentos, stdout=salida)
+        return salida.getvalue()
+
+    def demo(self):
+        return Usuario.objects.filter(username__startswith='demo_')
+
+    def test_crea_6_especialistas_verificados_y_2_pacientes(self):
+        self.correr()
+        self.assertEqual(self.demo().filter(rol=Usuario.Rol.DOCTOR).count(), 6)
+        self.assertEqual(self.demo().filter(rol=Usuario.Rol.PACIENTE).count(), 2)
+        for cuenta in self.demo():
+            self.assertTrue(cuenta.email.endswith('@demo.invalid'))
+            self.assertTrue(cuenta.check_password(self.CONTRASENA))
+            self.assertFalse(cuenta.is_staff or cuenta.is_superuser)
+
+    def test_perfiles_completos_y_repartidos(self):
+        from usuarios.especialidades import ESPECIALIDADES
+        self.correr()
+        perfiles = PerfilEspecialista.objects.filter(usuario__username__startswith='demo_')
+        self.assertEqual(perfiles.count(), 6)
+        for perfil in perfiles:
+            with self.subTest(usuario=perfil.usuario.username):
+                self.assertEqual(perfil.estado_verificacion,
+                                 PerfilEspecialista.Verificacion.VERIFICADO)
+                self.assertIn(perfil.especialidad, ESPECIALIDADES)
+                for campo in ('ciudad', 'municipio', 'estado', 'direccion',
+                              'credenciales', 'trayectoria'):
+                    self.assertTrue(getattr(perfil, campo), campo)
+                self.assertTrue(perfil.precio_min and perfil.precio_max)
+                self.assertTrue(perfil.fecha_nacimiento)
+                perfil.clean()
+        self.assertGreaterEqual(len(set(perfiles.values_list('estado', flat=True))), 3)
+        self.assertGreaterEqual(len(set(perfiles.values_list('municipio', flat=True))), 4)
+
+    def test_cada_especialista_tiene_horario(self):
+        self.correr()
+        for cuenta in self.demo().filter(rol=Usuario.Rol.DOCTOR):
+            self.assertTrue(HorarioAtencion.objects.filter(especialista=cuenta).exists())
+
+    def test_correrlo_dos_veces_no_duplica(self):
+        self.correr()
+        horarios = HorarioAtencion.objects.count()
+        self.correr()
+        self.assertEqual(self.demo().count(), 8)
+        self.assertEqual(PerfilEspecialista.objects.count(), 6)
+        self.assertEqual(HorarioAtencion.objects.count(), horarios)
+
+    def test_si_una_cuenta_demo_era_staff_se_le_quita(self):
+        Usuario.objects.create_user('demo_aurora', 'viejo@demo.invalid', 'x',
+                                    is_staff=True, is_superuser=True)
+        self.correr()
+        cuenta = Usuario.objects.get(username='demo_aurora')
+        self.assertFalse(cuenta.is_staff or cuenta.is_superuser)
+
+    def test_borrar_elimina_demo_con_todo_lo_suyo_y_dice_cuantos(self):
+        self.correr()
+        mensaje = self.correr('--borrar')
+        self.assertIn('8', mensaje)
+        self.assertEqual(self.demo().count(), 0)
+        self.assertEqual(PerfilEspecialista.objects.count(), 0)
+        self.assertEqual(HorarioAtencion.objects.count(), 0)
+
+    def test_borrar_no_toca_a_los_usuarios_normales(self):
+        normal = Usuario.objects.create_user('maria', 'maria@example.com', 'Clave-Normal-1')
+        admin = Usuario.objects.create_superuser('jefe', 'jefe@example.com', 'Clave-Admin-1')
+        # Parecidos, pero no son demo: no deben borrarse
+        parecido = Usuario.objects.create_user('demo_real', 'real@example.com', 'x')
+        parecido_staff = Usuario.objects.create_user(
+            'demo_staff', 'staff@demo.invalid', 'x', is_staff=True)
+        otro = Usuario.objects.create_user('mi_demo_', 'otro@demo.invalid', 'x')
+        self.correr()
+        self.correr('--borrar')
+        for cuenta in (normal, admin, parecido, parecido_staff, otro):
+            self.assertTrue(Usuario.objects.filter(pk=cuenta.pk).exists(), cuenta.username)
+        self.assertEqual(self.demo().count(), 2)  # solo demo_real y demo_staff
+
+    def test_borrar_sin_datos_dice_cero(self):
+        self.assertIn('0', self.correr('--borrar'))
+
+    def test_sin_demo_password_no_crea_nada(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with mock.patch('usuarios.management.commands.datos_demo.contrasena_demo',
+                        return_value=''):
+            with self.assertRaises(CommandError):
+                call_command('datos_demo')
+        self.assertEqual(self.demo().count(), 0)
+
+    @override_settings(DEBUG=False)
+    def test_no_crea_cuentas_si_no_es_desarrollo(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            self.correr()
+        self.assertEqual(self.demo().count(), 0)
