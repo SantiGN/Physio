@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import sys
 from pathlib import Path
 from decouple import Csv, config
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -118,6 +119,17 @@ AUTH_PASSWORD_VALIDATORS = [
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
     },
 ]
+
+# Hasheador de contraseñas.
+# La app usa el de siempre (PBKDF2): es lento A PROPÓSITO (cerca de medio segundo por
+# contraseña) para que adivinar contraseñas robadas sea carísimo. Eso es lo correcto.
+# Pero las pruebas crean cientos de usuarios e inician sesión muchas veces, y esperar
+# medio segundo cada vez las volvía muy lentas. Por eso, SOLO cuando el comando es
+# "python manage.py test", se usa MD5 (rapidísimo, pero inseguro).
+# Nunca se activa en runserver, shell, migrate ni en producción.
+# La prueba usuarios/tests_ajustes.py vigila que esto siga así.
+if sys.argv[1:2] == ['test']:
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
 
 
 # Internationalization
