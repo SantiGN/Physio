@@ -63,6 +63,11 @@ class Usuario(AbstractUser):
     terminos_aceptados_en = models.DateTimeField(
         'términos aceptados en', null=True, blank=True
     )
+    # Consentimiento expreso para datos sensibles (de salud), casilla separada del registro.
+    # Lo pide el artículo 8 de la Ley Federal de Protección de Datos Personales.
+    datos_sensibles_aceptados_en = models.DateTimeField(
+        'datos sensibles aceptados en', null=True, blank=True
+    )
 
     class Meta:
         verbose_name = 'usuario'

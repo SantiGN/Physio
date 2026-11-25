@@ -496,6 +496,7 @@ class Command(BaseCommand):
                 'telefono': telefono,
                 'mostrar_telefono': bool(telefono) if mostrar_telefono is None else mostrar_telefono,
                 'terminos_aceptados_en': timezone.now(),
+                'datos_sensibles_aceptados_en': timezone.now(),
                 'password': self.contrasena_cifrada,
             },
         )
