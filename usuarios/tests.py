@@ -1415,6 +1415,14 @@ class PaginacionBusquedaTests(TestCase):
         respuesta = self.client.get(self.url, {'q': 'deportiva', 'pagina': '2'})
         self.assertEqual(len(respuesta.context['pagina'].object_list), 2)
 
+    def test_mostrando_n_de_total_arriba_y_abajo(self):
+        respuesta = self.client.get(self.url, {'q': 'deportiva'})
+        # 12 resultados con filtro: página 1 muestra 1–10 de 12, arriba y abajo
+        self.assertContains(respuesta, 'Mostrando 1&ndash;10 de 12', count=2)
+        respuesta = self.client.get(self.url, {'q': 'deportiva', 'pagina': '2'})
+        self.assertContains(respuesta, 'Mostrando 11&ndash;12 de 12', count=2)
+        self.assertContains(respuesta, 'Página 2 de 2', count=2)
+
     def test_enlaces_conservan_filtros(self):
         filtros = {'q': 'fisio deportiva', 'ciudad': 'Guadalajara'}
         # & se escribe &amp; dentro del HTML
@@ -2844,6 +2852,19 @@ class MenuDelPacienteTests(TestCase):
                 html = self.client.get(reverse('inicio')).content.decode()
                 self.assertIsNone(self.menu(html))
                 self.assertIn(f'class="barra-usuario" href="{reverse("mi_cuenta")}"', html)
+
+    def test_la_barra_muestra_nombre_y_tipo_de_cuenta(self):
+        casos = [(self.paciente, 'Paciente')]
+        for rol, etiqueta in ((Usuario.Rol.SOPORTE, 'Soporte'), (Usuario.Rol.ADMIN, 'Administrador'),
+                              (Usuario.Rol.DOCTOR, 'Especialista')):
+            casos.append((Usuario.objects.create_user(
+                f'e_{rol}', f'{rol}@example.com', CONTRASENA, rol=rol, first_name='Beto'), etiqueta))
+        for usuario, etiqueta in casos:
+            with self.subTest(etiqueta=etiqueta):
+                self.client.force_login(usuario)
+                html = self.client.get(reverse('mi_cuenta')).content.decode()
+                self.assertIn(f'<span class="barra-etiqueta">{etiqueta}</span>', html)
+                self.assertIn(usuario.first_name, html.split('barra-usuario')[1][:120])
 
 
 class ProximamenteDelEspecialistaTests(TestCase):

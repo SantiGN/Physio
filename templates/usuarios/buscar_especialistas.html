@@ -9,6 +9,8 @@
 
 {% block titulo %}{% if es_inicio %}Inicio{% else %}Buscar especialistas{% endif %}{% endblock %}
 
+{% block clase_body %}pagina-ancha{% endblock %}
+
 {% block contenido %}
   {% comment %}
     Diseños: docs/disenos/Inicio.png y "Resultados de búsqueda.png".
@@ -136,9 +138,7 @@
     {% if pagina.object_list %}<h2 class="busqueda-titulo" id="titulo-resultados">{{ titulo }}</h2>{% endif %}
 
     {% if pagina.object_list %}
-      <p class="busqueda-total">
-        {{ pagina.paginator.count }} especialista{{ pagina.paginator.count|pluralize }}
-      </p>
+      {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de resultados (arriba)' %}
 
       <ul class="lista-especialistas">
         {% for perfil in pagina.object_list %}
@@ -174,20 +174,7 @@
         {% endfor %}
       </ul>
 
-      {% if pagina.has_other_pages %}
-        {# Cada enlace conserva los filtros (filtros_url) y cambia solo la página #}
-        <nav class="paginacion" aria-label="Páginas de resultados">
-          {% if pagina.has_previous %}
-            <a class="boton boton-secundario" rel="prev"
-               href="?{% if filtros_url %}{{ filtros_url }}&amp;{% endif %}pagina={{ pagina.previous_page_number }}">Anterior</a>
-          {% endif %}
-          <span class="paginacion-actual">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-          {% if pagina.has_next %}
-            <a class="boton boton-secundario" rel="next"
-               href="?{% if filtros_url %}{{ filtros_url }}&amp;{% endif %}pagina={{ pagina.next_page_number }}">Siguiente</a>
-          {% endif %}
-        </nav>
-      {% endif %}
+      {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de resultados' %}
     {% else %}
       {# Pantalla con estilo de error (como Página de error): ícono de lupa en lugar del código #}
       <div class="error sin-resultados" role="status">
@@ -204,10 +191,8 @@
     {% endif %}
   </section>
 
-  {# En el inicio no hay a dónde regresar: va el pie con Términos, Privacidad y Ayuda #}
-  {% if es_inicio %}
-    {% include 'includes/pie.html' %}
-  {% else %}
+  {# En el inicio no hay a dónde regresar (el pie de la página ya trae Términos, Privacidad y Ayuda) #}
+  {% if not es_inicio %}
     <div class="perfil-regresar">
       {% include 'includes/regresar.html' with destino='inicio' %}
     </div>

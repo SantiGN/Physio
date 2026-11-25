@@ -1,0 +1,23 @@
+{% comment %}
+  "Mostrando 1–10 de 53" y, si hay más de una página, Anterior / Página X de Y / Siguiente.
+  Va arriba y abajo de los resultados. Cada enlace conserva los filtros (filtros_url).
+  Recibe: pagina (la página de resultados) y etiqueta (nombre del bloque para lectores de pantalla).
+{% endcomment %}
+<div class="resultados-resumen">
+  <p class="busqueda-total">
+    Mostrando {{ pagina.start_index }}&ndash;{{ pagina.end_index }} de {{ pagina.paginator.count }}
+  </p>
+  {% if pagina.has_other_pages %}
+    <nav class="paginacion" aria-label="{{ etiqueta }}">
+      {% if pagina.has_previous %}
+        <a class="boton boton-secundario" rel="prev"
+           href="?{% if filtros_url %}{{ filtros_url }}&amp;{% endif %}pagina={{ pagina.previous_page_number }}">Anterior</a>
+      {% endif %}
+      <span class="paginacion-actual">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+      {% if pagina.has_next %}
+        <a class="boton boton-secundario" rel="next"
+           href="?{% if filtros_url %}{{ filtros_url }}&amp;{% endif %}pagina={{ pagina.next_page_number }}">Siguiente</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+</div>

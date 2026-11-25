@@ -7,7 +7,7 @@
     contenido       -> lo principal de la pantalla
     enlaces_cuenta  -> enlaces como "¿Ya tienes cuenta? Inicia sesión"
     regresar        -> {% include 'includes/regresar.html' with destino='nombre_de_ruta' %}
-    ayuda           -> por defecto el enlace "Ayuda"; se deja vacío para quitarlo
+    ayuda           -> vacío (el enlace Ayuda ya está en el pie oscuro de base.html)
 {% endcomment %}
 
 {% block clase_body %}acceso{% endblock %}
@@ -23,6 +23,6 @@
   <footer class="pie-acceso">
     {% block enlaces_cuenta %}{% endblock %}
     {% block regresar %}{% endblock %}
-    {% block ayuda %}<p><a href="{% url 'ayuda' %}">Ayuda</a></p>{% endblock %}
+    {% block ayuda %}{% endblock %}{# Ayuda ya va en el pie oscuro de toda la app #}
   </footer>
 {% endblock %}
