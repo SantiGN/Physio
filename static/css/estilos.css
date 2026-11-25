@@ -722,19 +722,31 @@ a.barra-usuario:hover { text-decoration: underline; }
 .filtros summary { display: flex; align-items: center; min-height: var(--alto-tocable); color: var(--azul-claro); font-weight: 500; cursor: pointer; }
 .filtros-campos { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 
-/* Pie con Términos, Privacidad y Ayuda (banda oscura, como en el diseño) */
+/* Pie con Términos, Privacidad y Ayuda (banda oscura de borde a borde, como en el diseño).
+   Está fuera del contenedor, así que ocupa todo el ancho. El cuerpo es una columna que
+   ocupa toda la altura: el pie queda pegado al fondo aunque la página sea corta. */
+body { display: flex; flex-direction: column; }
+body > .contenedor { flex: 1 0 auto; }
 .pie-enlaces {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 16px;
-  margin: 32px -16px -48px;
+  width: 100%;
+  margin: -16px 0 0;       /* en el teléfono queda igual que antes (32 px bajo el contenido) */
   padding: 16px;
   background: var(--oscuro);
   font-size: 0.875rem;
 }
 .pie-enlaces a { display: inline-flex; align-items: center; min-height: var(--alto-tocable); color: var(--blanco); }
-.con-barra-cita .pie-enlaces { margin-bottom: 0; }
+/* Con pie, el contenedor deja menos espacio abajo (el pie ya trae su margen) */
+.contenedor:has(+ .pie-enlaces) { padding-bottom: 32px; }
+/* La barra fija de "Solicitar cita" no debe tapar el pie */
+.con-barra-cita { padding-bottom: 160px; }
+.con-barra-cita .contenedor:has(+ .pie-enlaces) { padding-bottom: 32px; }
+@media (min-width: 600px) {
+  .pie-enlaces { justify-content: center; gap: 4px 48px; margin-top: 0; padding: 20px 24px; }
+}
 .busqueda-titulo { margin: 0 0 4px; font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
 .busqueda-total { color: var(--azul-claro); font-size: 0.875rem; }
 
@@ -1018,8 +1030,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .barra-cita-nota { margin: 0 0 8px; color: var(--azul-claro); font-size: 0.875rem; }
 .barra-cita .boton { margin-top: 8px; }
 .boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-/* Que la barra no tape el final de la página */
-.con-barra-cita .contenedor { padding-bottom: 200px; }
 
 /* ===== Mi agenda (horario del especialista) ===== */
 .agenda-fila { display: flex; gap: 8px; }
