@@ -191,10 +191,8 @@
     {% endif %}
   </section>
 
-  {# En el inicio no hay a dónde regresar: va el pie con Términos, Privacidad y Ayuda #}
-  {% if es_inicio %}
-    {% include 'includes/pie.html' %}
-  {% else %}
+  {# En el inicio no hay a dónde regresar (el pie de la página ya trae Términos, Privacidad y Ayuda) #}
+  {% if not es_inicio %}
     <div class="perfil-regresar">
       {% include 'includes/regresar.html' with destino='inicio' %}
     </div>

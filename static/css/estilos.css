@@ -21,8 +21,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 body {
+  display: flex;            /* columna: el pie queda siempre al final de la página */
+  flex-direction: column;
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--fondo);
   color: var(--crema);
   font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -35,6 +38,7 @@ body {
   max-width: var(--ancho-pagina);
   margin: 0 auto;
   padding: 24px 16px 48px;
+  flex: 1 0 auto;           /* ocupa el espacio libre y empuja el pie hacia abajo */
 }
 
 h1 { font-size: 1.5rem; font-weight: 600; line-height: 1.3; margin: 0 0 16px; }
@@ -458,8 +462,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 
 .pagina-error .contenedor {
   display: flex;
-  flex-direction: column;
-  min-height: calc(100vh - 88px); /* acciones abajo, mensaje al centro */
+  flex-direction: column; /* acciones abajo, mensaje al centro (la altura la da el body) */
 }
 .error {
   flex: 1;
@@ -529,6 +532,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .foto-edicion { display: flex; align-items: flex-start; gap: 16px; }
 .foto-edicion-acciones { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .foto-edicion-acciones form { margin: 0; }
+.foto-edicion-acciones .boton { width: 100%; }
+.foto-formulario { position: relative; display: flex; flex-direction: column; gap: 8px; }
+/* El campo de archivo nativo queda fuera de la vista pero se alcanza con Tab; su botón es la etiqueta */
+.foto-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.foto-input:focus-visible + .boton { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+label.boton { cursor: pointer; }
+.foto-estado { margin: 0; font-size: 0.875rem; color: var(--azul-claro); }
 /* La foto ocupa el mismo cuadro que las iniciales */
 img.foto-perfil { display: block; object-fit: cover; }
 .aviso-vista-previa { border-left: 4px solid var(--oscuro); }
@@ -735,19 +745,21 @@ a.barra-usuario:hover { text-decoration: underline; }
 .filtros { margin-top: 8px; }
 .filtros-campos { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 
-/* Pie con Términos, Privacidad y Ayuda (banda oscura, como en el diseño) */
+/* Pie con Términos, Privacidad y Ayuda: banda oscura de borde a borde, al final de la página.
+   El texto se alinea con el contenido (mismo ancho máximo que .contenedor). */
 .pie-enlaces {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 16px;
-  margin: 32px -16px -48px;
-  padding: 16px;
+  width: 100%;
+  margin: 0;
+  padding: 16px max(16px, calc((100% - var(--ancho-pagina)) / 2 + 16px));
   background: var(--oscuro);
   font-size: 0.875rem;
 }
 .pie-enlaces a { display: inline-flex; align-items: center; min-height: var(--alto-tocable); color: var(--blanco); }
-.con-barra-cita .pie-enlaces { margin-bottom: 0; }
 .busqueda-titulo { margin: 0 0 4px; font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
 .busqueda-total { color: var(--azul-claro); font-size: 0.875rem; }
 
@@ -876,6 +888,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 
 /* Carrusel de días: una fila que se desliza de lado con el dedo */
 .calendario-dias {
+  position: relative; /* encierra los textos .solo-lector (absolutos); si no, ensanchan toda la página */
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
@@ -1009,7 +1022,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .calendario-corto-titulo::first-letter { text-transform: uppercase; }
 .calendario-franja-caja { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .calendario-paneles { flex: 1; min-width: 0; }
-.calendario-corto-dia { overflow-x: auto; padding: 4px 2px; }
+.calendario-corto-dia { position: relative; overflow-x: auto; padding: 4px 2px; }
 .calendario-franja { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .calendario-franja li { flex: 0 0 104px; }
 .calendario-mas { margin: 0 0 8px; text-align: center; }
@@ -1035,8 +1048,8 @@ a.barra-usuario:hover { text-decoration: underline; }
 .barra-cita-nota { margin: 0 0 8px; color: var(--azul-claro); font-size: 0.875rem; }
 .barra-cita .boton { margin-top: 8px; }
 .boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-/* Que la barra no tape el final de la página */
-.con-barra-cita .contenedor { padding-bottom: 200px; }
+/* Que la barra fija no tape el pie: el pie lleva espacio extra abajo (la barra mide unos 150 px) */
+.con-barra-cita .pie-enlaces { padding-bottom: calc(16px + 170px + env(safe-area-inset-bottom, 0px)); }
 
 /* ===== Mi agenda (horario del especialista) ===== */
 .agenda-fila { display: flex; gap: 8px; }

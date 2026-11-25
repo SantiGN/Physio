@@ -89,6 +89,8 @@
     {% block contenido %}{% endblock %}
     {% block pie %}{% endblock %}
   </main>
+  {# Pie de todas las pantallas: va después del contenido, de borde a borde #}
+  {% block pie_global %}{% include 'includes/pie.html' %}{% endblock %}
   {% include 'includes/sesion_script.html' %}
     {% block scripts %}{% endblock %}
 </body>

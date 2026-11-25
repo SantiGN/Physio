@@ -45,20 +45,30 @@
 
   {# 3. Foto de perfil (si no hay, se muestran las iniciales) #}
   <h2 class="subtitulo" id="foto">Foto de perfil</h2>
-  <div class="foto-edicion">
-    {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
+  <div class="foto-edicion" data-foto-edicion>
+    {# El cuadro: js/foto-perfil.js pone aquí la vista previa antes de guardar #}
+    <div class="foto-cuadro" data-foto-cuadro>
+      {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
+    </div>
     <div class="foto-edicion-acciones">
       {# multipart/form-data es necesario para poder enviar archivos #}
       <form method="post" action="{% url 'subir_foto' %}" enctype="multipart/form-data"
-            class="formulario formulario-compacto" novalidate>
+            class="foto-formulario" data-foto-form data-tiene-foto="{% if perfil.foto %}si{% else %}no{% endif %}" novalidate>
         {% csrf_token %}
-        {% include 'includes/campo.html' with campo=foto_form.foto %}
-        <button type="submit" class="boton boton-principal">Guardar foto</button>
+        {# El campo nativo queda fuera de vista; "Cambiar foto" es su etiqueta y se usa con Tab, Enter o Espacio #}
+        <input type="file" name="{{ foto_form.foto.html_name }}" id="{{ foto_form.foto.id_for_label }}"
+               class="foto-input" accept="image/jpeg,image/png" data-foto-input
+               aria-describedby="{{ foto_form.foto.auto_id }}_helptext">
+        <label class="boton boton-secundario" for="{{ foto_form.foto.id_for_label }}">Cambiar foto</label>
+        <button type="submit" class="boton boton-principal" data-foto-guardar>Guardar foto</button>
+        <small class="ayuda" id="{{ foto_form.foto.auto_id }}_helptext">{{ foto_form.foto.help_text }}</small>
+        <p class="foto-estado" data-foto-estado role="status"></p>
+        {% for error in foto_form.foto.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
       </form>
       {% if perfil.foto %}
         <form method="post" action="{% url 'quitar_foto' %}">
           {% csrf_token %}
-          <button type="submit" class="boton boton-secundario">Quitar foto</button>
+          <button type="submit" class="boton boton-contorno-claro" data-foto-quitar>Quitar foto</button>
         </form>
       {% endif %}
     </div>
@@ -119,4 +129,5 @@
 
 {% block scripts %}
   <script src="{% static 'js/especialidad.js' %}"></script>
+  <script src="{% static 'js/foto-perfil.js' %}"></script>
 {% endblock %}
