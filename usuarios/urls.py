@@ -1,6 +1,5 @@
 from django.contrib.auth.views import (
     LogoutView,
-    PasswordResetDoneView,
     PasswordResetConfirmView,
     PasswordResetCompleteView,
 )
@@ -9,6 +8,7 @@ from django.views.generic import TemplateView
 
 from . import legal as textos_legales
 from . import views
+from . import views_ayuda
 from .forms import NuevaContrasenaForm
 
 
@@ -49,9 +49,9 @@ urlpatterns = [
     path('sesion/estado/', views.sesion_estado, name='sesion_estado'),
     path('sesion/renovar/', views.sesion_renovar, name='sesion_renovar'),
     path('recuperar-contrasena/', views.RecuperarContrasenaView.as_view(), name='recuperar_contrasena'),
-    path('recuperar-contrasena/enviado/', PasswordResetDoneView.as_view(
-        template_name='usuarios/recuperar_enviado.html',
-    ), name='recuperar_enviado'),
+    # "Revisa tu correo": conserva ?desde= para que Regresar no pierda el origen
+    path('recuperar-contrasena/enviado/', views.RecuperarEnviadoView.as_view(),
+         name='recuperar_enviado'),
     path('recuperar-contrasena/<uidb64>/<token>/', PasswordResetConfirmView.as_view(
         template_name='usuarios/recuperar_nueva.html',
         form_class=NuevaContrasenaForm,
@@ -60,7 +60,26 @@ urlpatterns = [
     path('recuperar-contrasena/listo/', PasswordResetCompleteView.as_view(
         template_name='usuarios/recuperar_listo.html',
     ), name='recuperar_listo'),
-    path('ayuda/', proximamente('Ayuda', 'inicio'), name='ayuda'),
+    # Ayuda (pública, sin sesión): menú, Olvidé mi usuario e incidencias (views_ayuda.py)
+    path('ayuda/', views_ayuda.MenuAyudaView.as_view(), name='ayuda'),
+    path('ayuda/olvide-usuario/', views_ayuda.OlvideUsuarioView.as_view(), name='olvide_usuario'),
+    path('ayuda/olvide-usuario/enviado/', TemplateView.as_view(
+        template_name='ayuda/olvide_usuario_enviado.html'), name='olvide_usuario_enviado'),
+    path('ayuda/enviada/', views_ayuda.incidencia_enviada, name='incidencia_enviada'),
+    # <categoria> es una lista cerrada (views_ayuda.CATEGORIAS); otra palabra da 404
+    path('ayuda/reportar/<slug:categoria>/', views_ayuda.ReportarIncidenciaView.as_view(),
+         name='reportar_incidencia'),
+    # Imágenes de una incidencia: solo Soporte y el administrador; los demás, 404
+    path('ayuda/imagenes/<int:pk>/', views_ayuda.imagen_incidencia, name='imagen_incidencia'),
+
+    # Panel de Soporte: solo rol soporte; otro rol, 403. Cambios solo por POST.
+    path('soporte/', views_ayuda.PanelSoporteView.as_view(), name='panel_soporte'),
+    path('soporte/<int:pk>/', views_ayuda.DetalleIncidenciaView.as_view(),
+         name='detalle_incidencia'),
+    path('soporte/<int:pk>/estado/', views_ayuda.CambiarEstadoIncidenciaView.as_view(),
+         name='cambiar_estado_incidencia'),
+    path('soporte/<int:pk>/escalar/', views_ayuda.EscalarIncidenciaView.as_view(),
+         name='escalar_incidencia'),
 
     
     # Mi cuenta (RF-03)

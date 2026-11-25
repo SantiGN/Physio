@@ -8,7 +8,7 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import (
-    LoginView, PasswordChangeView, PasswordResetView, redirect_to_login,
+    LoginView, PasswordChangeView, PasswordResetDoneView, PasswordResetView, redirect_to_login,
 )
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
@@ -133,18 +133,27 @@ class EntrarView(LoginView):
         """A dónde va al entrar cuando NO hay ?next= válido.
 
         Si hay ?next= (por ejemplo, venía del chat), Django lo usa primero y no
-        llega aquí. Sin next: el especialista va a "Mi perfil y verificación"
-        y los demás al inicio (el buscador).
+        llega aquí. Sin next: el especialista va a "Mi perfil y verificación",
+        Soporte a su panel de incidencias y los demás al inicio (el buscador).
         """
         if es_especialista(self.request.user):
             return reverse('mi_perfil')
+        if self.request.user.rol == Usuario.Rol.SOPORTE:
+            return reverse('panel_soporte')
         return super().get_default_redirect_url()
+
+
+# Pantallas desde las que se llega a "Restablecer tu contraseña" (?desde=...).
+# Lista cerrada: otro valor, o ninguno, regresa a Entrar. Nunca es una URL del usuario.
+ORIGENES_RECUPERAR = ('entrar', 'ayuda')
 
 
 class RecuperarContrasenaView(PasswordResetView):
     """Recuperar contraseña con límite: máximo RECUPERAR_MAX_POR_HORA solicitudes por IP.
 
     Cuenta cada envío del formulario (exista o no el correo), así no revela nada.
+    "Regresar" vuelve a la pantalla de origen (?desde=ayuda o ?desde=entrar).
+    El formulario se envía a la misma dirección, así ?desde= sigue ahí si hay errores.
     """
 
     template_name = 'usuarios/recuperar.html'
@@ -152,6 +161,17 @@ class RecuperarContrasenaView(PasswordResetView):
     email_template_name = 'usuarios/recuperar_correo.txt'
     subject_template_name = 'usuarios/recuperar_asunto.txt'
     success_url = reverse_lazy('recuperar_enviado')
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        contexto['desde'] = origen_recuperar(self.request)
+        return contexto
+
+    def get_success_url(self):
+        """"Revisa tu correo" con el mismo ?desde= (solo si es uno de la lista)."""
+        url = super().get_success_url()
+        desde = self.request.GET.get('desde')
+        return f'{url}?{urlencode({"desde": desde})}' if desde in ORIGENES_RECUPERAR else url
 
     def post(self, request, *args, **kwargs):
         clave = f'recuperar:{get_client_ip_address(request)}'
@@ -165,6 +185,26 @@ class RecuperarContrasenaView(PasswordResetView):
             respuesta.status_code = 429
             return respuesta
         return super().post(request, *args, **kwargs)
+
+
+def origen_recuperar(request):
+    """'ayuda' o 'entrar' según ?desde=. Cualquier otro valor, o ninguno: 'entrar'."""
+    desde = request.GET.get('desde')
+    return desde if desde in ORIGENES_RECUPERAR else 'entrar'
+
+
+class RecuperarEnviadoView(PasswordResetDoneView):
+    """"Revisa tu correo". Regresar vuelve a "Restablecer tu contraseña" con el
+    mismo origen, para que desde ahí Regresar siga llevando a Ayuda o a Entrar.
+    La dirección la arma el servidor con reverse() y un valor de la lista cerrada."""
+
+    template_name = 'usuarios/recuperar_enviado.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        url = reverse('recuperar_contrasena')
+        contexto['url_regresar'] = f'{url}?{urlencode({"desde": origen_recuperar(self.request)})}'
+        return contexto
 
 
 def error_csrf(request, reason=''):

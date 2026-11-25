@@ -16,7 +16,7 @@
     {% csrf_token %}
     {% include 'includes/campo.html' with campo=form.username %}
     {% include 'includes/campo_contrasena.html' with campo=form.password %}
-    <a class="enlace-olvido" href="{% url 'recuperar_contrasena' %}">¿Olvidaste tu contraseña?</a>
+    <a class="enlace-olvido" href="{% url 'recuperar_contrasena' %}?desde=entrar">¿Olvidaste tu contraseña?</a>
     <input type="hidden" name="next" value="{{ next }}">
     <button type="submit" class="boton boton-principal">Entrar</button>
   </form>

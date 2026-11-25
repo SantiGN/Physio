@@ -1,0 +1,5 @@
+{% load static %}{% comment %}
+  Hoja de estilos de Ayuda y Soporte. Se carga desde el contenido de cada página
+  porque base.html todavía no tiene un bloque para estilos extra en el <head>.
+  Cuando exista {% block estilos %} en base.html, mover este <link> ahí.
+{% endcomment %}<link rel="stylesheet" href="{% static 'css/ayuda.css' %}">

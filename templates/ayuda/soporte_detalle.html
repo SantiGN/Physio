@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Detalle de una incidencia para Soporte: datos, imágenes (por la vista protegida
+  imagen_incidencia), historial de notas y los dos formularios:
+  "Cambiar estado" (en atención / resuelta, con nota) y "Escalar al administrador".
+  Si ya está escalada o resuelta, Soporte solo la consulta.
+  Todo lo que escribió la persona sale escapado (nunca |safe).
+{% endcomment %}
+
+{% block titulo %}Incidencia {{ incidencia.folio }}{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1>Incidencia {{ incidencia.folio }}</h1>
+
+  <dl class="soporte-datos">
+    <div><dt>Estado</dt><dd>{% include 'ayuda/estado.html' with incidencia=incidencia %}</dd></div>
+    <div><dt>Tipo</dt><dd>{{ incidencia.get_tipo_display }}</dd></div>
+    <div><dt>Fecha</dt><dd>{{ incidencia.fecha_creacion|date:"j \d\e F \d\e Y, G:i" }}</dd></div>
+    <div><dt>Correo para responder</dt><dd>{{ incidencia.correo_contacto }}</dd></div>
+    <div><dt>Con sesión</dt><dd>{% if incidencia.reportante %}Sí ({{ incidencia.reportante.username }}){% else %}No{% endif %}</dd></div>
+    <div><dt>Atiende</dt><dd>{{ incidencia.atendida_por.username|default:"Sin atender" }}</dd></div>
+    {% if incidencia.fecha_cierre %}
+      <div><dt>Cerrada</dt><dd>{{ incidencia.fecha_cierre|date:"j \d\e F \d\e Y, G:i" }}</dd></div>
+    {% endif %}
+  </dl>
+
+  <h2 class="subtitulo">Descripción</h2>
+  <p class="soporte-texto">{{ incidencia.descripcion|linebreaksbr }}</p>
+
+  {% if imagenes %}
+    <h2 class="subtitulo">Imágenes</h2>
+    <ul class="soporte-imagenes">
+      {% for imagen in imagenes %}
+        {% url 'imagen_incidencia' imagen.pk as url_imagen %}
+        <li><a href="{{ url_imagen }}" target="_blank" rel="noopener">
+          <img src="{{ url_imagen }}" alt="Imagen {{ forloop.counter }} de la incidencia" loading="lazy">
+        </a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  <h2 class="subtitulo">Notas</h2>
+  {% if incidencia.nota %}
+    <p class="soporte-texto">{{ incidencia.nota|linebreaksbr }}</p>
+  {% else %}
+    <p class="nota">Todavía no hay notas.</p>
+  {% endif %}
+
+  {% if incidencia.la_puede_atender_soporte %}
+    <h2 class="subtitulo">Cambiar estado</h2>
+    <form method="post" action="{% url 'cambiar_estado_incidencia' incidencia.pk %}" class="formulario" novalidate>
+      {% csrf_token %}
+      {% include 'includes/campo.html' with campo=estado_form.estado %}
+      {% include 'includes/campo.html' with campo=estado_form.nota %}
+      <button type="submit" class="boton boton-principal">Guardar estado</button>
+    </form>
+
+    <h2 class="subtitulo">Escalar al administrador</h2>
+    <form method="post" action="{% url 'escalar_incidencia' incidencia.pk %}" class="formulario" novalidate>
+      {% csrf_token %}
+      {% include 'includes/campo.html' with campo=escalar_form.nota %}
+      <button type="submit" class="boton boton-secundario">Escalar al administrador</button>
+    </form>
+  {% elif incidencia.estado == 'escalada' %}
+    <div class="aviso"><p>Esta incidencia está escalada: la atiende el administrador.</p></div>
+  {% else %}
+    <div class="aviso"><p>Esta incidencia está resuelta.</p></div>
+  {% endif %}
+{% endblock %}
+
+{% block pie %}
+  <p class="soporte-regresar">{% include 'includes/regresar.html' with destino='panel_soporte' %}</p>
+{% endblock %}

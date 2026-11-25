@@ -65,6 +65,16 @@ def ruta_foto(instancia, nombre_original):
     return f'fotos/{uuid.uuid4().hex}.{extension}'
 
 
+def ruta_incidencia(instancia, nombre_original):
+    """Nombre aleatorio dentro de incidencias/ (imágenes de un reporte de Ayuda).
+
+    Igual que ruta_documento: carpeta PRIVADA y nombre aleatorio. Solo las ven
+    Soporte y el administrador con la vista imagen_incidencia.
+    """
+    extension = 'png' if nombre_original.lower().endswith('.png') else 'jpg'
+    return f'incidencias/{uuid.uuid4().hex}.{extension}'
+
+
 def limpiar_imagen(archivo, max_lado=None):
     """Revisa que el archivo sea una foto JPG o PNG real y la vuelve a guardar.
 
