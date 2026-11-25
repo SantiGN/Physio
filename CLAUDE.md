@@ -35,3 +35,4 @@ Obligatoria para todo el código futuro.
 venv\Scripts\activate
 python manage.py runserver
 python manage.py makemigrations && python manage.py migrate
+python manage.py test --noinput   (siempre con --noinput; en pruebas las contraseñas usan MD5 rápido, ver config/settings.py)
