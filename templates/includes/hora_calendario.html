@@ -1,0 +1,10 @@
+{% comment %}
+  Una hora del calendario, en uno de sus estados.
+  - Libre: enlace a "Confirmar cita" (ruta solicitar_cita). Sin sesión pasa por Entrar con
+    ?next= y regresa al mismo horario. js/calendario.js le agrega el estado "Elegido".
+  - Reservado: no es un enlace (está deshabilitado) y dice "Reservado". No dice quién la tiene.
+  - En la vista previa del perfil (es_vista_previa): la hora libre se ve pero no es enlace.
+  El "No atiende" no es una hora: es un día completo (ver agendar_cita.html).
+  Uso: {% include 'includes/hora_calendario.html' with h=hora %}
+  Las horas van como 9:00 (sin cero al inicio, |time:"G:i").
+{% endcomment %}{% if h.estado == 'libre' and es_vista_previa %}<span class="boton-hora boton-hora-inerte" aria-disabled="true">{{ h.hora|time:"G:i" }}</span>{% elif h.estado == 'libre' %}{% if user.is_authenticated %}<a class="boton-hora" href="{{ h.url }}" data-etiqueta="{{ h.etiqueta }}">{{ h.hora|time:"G:i" }}</a>{% else %}<a class="boton-hora" href="{% url 'entrar' %}?next={{ h.url|urlencode }}" data-etiqueta="{{ h.etiqueta }}">{{ h.hora|time:"G:i" }}</a>{% endif %}{% else %}<span class="hora-reservada" aria-disabled="true"><span>{{ h.hora|time:"G:i" }}</span><span>Reservado</span></span>{% endif %}

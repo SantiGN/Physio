@@ -9,9 +9,14 @@
 {% endcomment %}
 
 {% block titulo %}Reprogramar cita{% endblock %}
+{% block clase_body %}{% if tiene_horario %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
-  <h1>Reprogramar cita</h1>
+  <div class="pantalla-titulo">
+    {# Flecha arriba a la izquierda: de vuelta a Citas #}
+    <div class="atras">{% include 'includes/regresar.html' with url=url_lista compacto=True %}</div>
+    <h1>Reprogramar cita</h1>
+  </div>
 
   <div class="aviso">
     <p>Cita de <strong>{{ cita.paciente.get_full_name }}</strong>.</p>
@@ -20,13 +25,9 @@
     <p>Elige la nueva hora. La cita quedará confirmada.</p>
   </div>
 
-  {% include 'includes/calendario.html' with texto_sin_horario='Todavía no publicas tu horario de atención.' %}
-
-  <div class="perfil-regresar">
-    {% include 'includes/regresar.html' with url=url_lista %}
-  </div>
+  {% include 'includes/calendario.html' with texto_sin_horario='Todavía no publicas tu horario de atención.' texto_boton='Reprogramar cita' %}
 {% endblock %}
 
 {% block scripts %}
-  {% if calendario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
+  {% if tiene_horario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
 {% endblock %}

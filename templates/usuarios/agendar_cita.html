@@ -2,8 +2,11 @@
 {% load static %}
 
 {% comment %}
-  Agendar cita (RF-14): calendario de un especialista verificado. Pública, sin sesión.
-  Solo fechas y horas libres: nunca datos de pacientes ni de otras citas.
+  Agendar cita = "Calendario completo" (docs/disenos/Calendario completo (Ver más horarios).png).
+  Pública, sin sesión. Muestra los próximos 28 días con TODOS los horarios y sus cuatro
+  estados: Libre, Elegido, Reservado y No atiende (includes/calendario.html). Del
+  especialista solo se muestran datos públicos y de las horas ocupadas solo la palabra
+  "Reservado": nunca de quién es.
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
 
   Modo reprogramar (CU-10, reprogramar=True): la misma página, pero para cambiar
@@ -12,10 +15,21 @@
 {% endcomment %}
 
 {% block titulo %}{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %} · {{ perfil.usuario.get_full_name }}{% endblock %}
+{% block clase_body %}{% if tiene_horario %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
-  <h1>{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %}</h1>
+  <div class="pantalla-titulo">
+    {# Flecha arriba a la izquierda: al perfil del especialista, o a Mis citas al reprogramar #}
+    <div class="atras">
+      {% if reprogramar %}
+        {% include 'includes/regresar.html' with url=url_lista compacto=True %}
+      {% else %}
+        {% include 'includes/regresar.html' with url=url_perfil compacto=True %}
+      {% endif %}
+    </div>
+    <h1>{% if reprogramar %}Reprogramar cita{% else %}Calendario disponible{% endif %}</h1>
+  </div>
 
   {% if reprogramar %}
     <div class="aviso">
@@ -26,7 +40,7 @@
   {% endif %}
 
   {# --- Resumen del especialista (su foto o, si no tiene, las iniciales) --- #}
-  <section class="agendar-resumen">
+  <section class="agendar-resumen" aria-label="Especialista">
     {% include 'includes/avatar.html' with perfil=perfil clase='iniciales-chicas' %}
     <div class="agendar-resumen-datos">
       <p class="agendar-resumen-nombre">{{ usuario.get_full_name }}</p>
@@ -36,19 +50,14 @@
     </div>
   </section>
 
-  {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' %}
-
-  {# Regresar: al perfil, o a Mis citas al reprogramar (la vista arma la dirección con reverse) #}
-  <div class="perfil-regresar">
-    {% if reprogramar %}
-      {% include 'includes/regresar.html' with url=url_lista %}
-    {% else %}
-      {% include 'includes/regresar.html' with url=url_perfil %}
-    {% endif %}
-  </div>
+  {% if reprogramar %}
+    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' texto_boton='Reprogramar cita' %}
+  {% else %}
+    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' %}
+  {% endif %}
   {% endwith %}
 {% endblock %}
 
 {% block scripts %}
-  {% if calendario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
+  {% if tiene_horario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
 {% endblock %}

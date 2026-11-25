@@ -90,12 +90,23 @@ def se_encima(fecha, hora, ocupadas):
                for dia, otra in ocupadas if dia == fecha)
 
 
-def horarios_libres(especialista, ahora=None, sin_contar=None):
-    """Días de los próximos 28 (empezando hoy) que tienen horas libres.
+LIBRE = 'libre'
+RESERVADO = 'reservado'
 
-    Devuelve una lista de (fecha, [horas]) en orden. Los días sin horas libres
-    no se incluyen. Solo regresa fechas y horas: ningún dato de pacientes.
-    sin_contar: número de una cita que no tapa horas (ver horas_ocupadas).
+
+def calendario_completo(especialista, ahora=None, sin_contar=None):
+    """Los próximos 28 días (empezando hoy) con TODOS sus horarios y su estado.
+
+    Devuelve una lista de (fecha, atiende, [(hora, estado), ...]), un renglón por día:
+    - atiende: False si ese día de la semana el especialista no tiene horario
+      (el calendario lo muestra como "No atiende").
+    - estado: LIBRE o RESERVADO (otra cita solicitada o confirmada ocupa esa hora).
+      Del estado "Elegido" se encarga el navegador, no el servidor.
+    Hoy no se incluyen las horas que ya empezaron.
+    Si el especialista no tiene ningún horario, regresa una lista vacía.
+    Solo regresa fechas, horas y la palabra libre/reservado: ningún dato de pacientes.
+    sin_contar: número de una cita que no tapa horas (ver horas_ocupadas). Al
+    reprogramar, la propia cita no debe aparecer como "Reservado".
     """
     ahora = ahora or ahora_local()
     hoy = ahora.date()
@@ -115,15 +126,28 @@ def horarios_libres(especialista, ahora=None, sin_contar=None):
         fecha = hoy + timedelta(days=numero)
         horas = []
         for hora in sorted(por_dia_semana.get(fecha.weekday(), [])):
-            if se_encima(fecha, hora, ocupadas):
-                continue
             # Hoy solo cuentan las horas que todavía no empiezan
             if fecha == hoy and hora <= ahora.time():
                 continue
-            horas.append(hora)
-        if horas:
-            calendario.append((fecha, horas))
+            estado = RESERVADO if se_encima(fecha, hora, ocupadas) else LIBRE
+            horas.append((hora, estado))
+        calendario.append((fecha, fecha.weekday() in por_dia_semana, horas))
     return calendario
+
+
+def horarios_libres(especialista, ahora=None, sin_contar=None):
+    """Días de los próximos 28 (empezando hoy) que tienen horas libres.
+
+    Devuelve una lista de (fecha, [horas]) en orden. Los días sin horas libres
+    no se incluyen. Solo regresa fechas y horas: ningún dato de pacientes.
+    sin_contar: número de una cita que no tapa horas (ver horas_ocupadas).
+    """
+    libres = []
+    for fecha, _atiende, horas in calendario_completo(especialista, ahora, sin_contar):
+        horas_libres = [hora for hora, estado in horas if estado == LIBRE]
+        if horas_libres:
+            libres.append((fecha, horas_libres))
+    return libres
 
 
 def leer_fecha(texto):
