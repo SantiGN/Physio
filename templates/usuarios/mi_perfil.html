@@ -3,6 +3,8 @@
 
 {% block titulo %}Mi perfil y verificación{% endblock %}
 
+{% block clase_body %}pagina-ancha{% endblock %}
+
 {% block contenido %}
   <h1>Mi perfil y verificación</h1>
 
@@ -43,6 +45,9 @@
     <p class="nota">Ver mi perfil público: estará disponible cuando se verifique tu cuenta.</p>
   {% endif %}
 
+  {# Desde 900 px: foto y datos profesionales a la izquierda; precios y ubicación a la derecha #}
+  <div class="mi-perfil-rejilla">
+  <div class="mi-perfil-foto">
   {# 3. Foto de perfil (si no hay, se muestran las iniciales) #}
   <h2 class="subtitulo" id="foto">Foto de perfil</h2>
   <div class="foto-edicion" data-foto-edicion>
@@ -73,17 +78,22 @@
       {% endif %}
     </div>
   </div>
+  </div>
 
   {# 4. Datos profesionales: el mismo PerfilEspecialistaForm que antes estaba en Mi cuenta #}
+  {# El <form> no tiene caja propia (display: contents): sus dos grupos y el botón son celdas de la rejilla #}
   <form method="post" class="formulario formulario-compacto" novalidate>
     {% csrf_token %}
+    <div class="grupo-formulario mi-perfil-datos">
     <h2 class="subtitulo">Datos profesionales</h2>
     {% include 'includes/campo.html' with campo=perfil_form.especialidad %}
     {% include 'includes/campo.html' with campo=perfil_form.especialidad_otra %}
     {% include 'includes/campo.html' with campo=perfil_form.fecha_nacimiento %}
     {% include 'includes/campo.html' with campo=perfil_form.credenciales %}
     {% include 'includes/campo.html' with campo=perfil_form.trayectoria %}
+    </div>
 
+    <div class="grupo-formulario mi-perfil-lado">
     <h2 class="subtitulo">Precios</h2>
     {# Mínimo y máximo lado a lado: ocupan una fila en lugar de dos #}
     <div class="fila-campos">
@@ -96,9 +106,11 @@
     {% include 'includes/campo.html' with campo=perfil_form.ciudad %}
     {% include 'includes/campo.html' with campo=perfil_form.municipio %}
     {% include 'includes/campo.html' with campo=perfil_form.direccion %}
+    </div>
 
-    <button type="submit" class="boton boton-principal">Guardar cambios</button>
+    <button type="submit" class="boton boton-principal mi-perfil-guardar">Guardar cambios</button>
   </form>
+  </div>{# /mi-perfil-rejilla #}
 
   {# 5. Documentos (RF-04). La vista decide qué se muestra: #}
   {#    verificado -> sin formulario; en revisión -> aviso; si no -> formulario. #}
@@ -114,7 +126,7 @@
       Solo las ve el equipo de administración.</p>
     {# multipart/form-data es necesario para poder enviar archivos #}
     <form method="post" action="{% url 'enviar_documentos' %}" enctype="multipart/form-data"
-          class="formulario" novalidate>
+          class="formulario formulario-angosto" novalidate>
       {% csrf_token %}
       {% for error in documentos_form.non_field_errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
       {% include 'includes/campo.html' with campo=documentos_form.numero_cedula %}

@@ -12,6 +12,7 @@
   --alto-tocable: 44px; /* mínimo para dedos en móvil */
   --radio: 12px;
   --ancho-max: 480px;
+  --ancho-barra: 1040px; /* la barra de arriba siempre usa este ancho (el de la búsqueda) */
   --ancho-pagina: 480px; /* ancho del contenido y de la barra; las pantallas anchas lo amplían */
 }
 
@@ -61,7 +62,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  max-width: var(--ancho-pagina);
+  max-width: var(--ancho-barra);
   margin: 0 auto;
   padding: 6px 12px;
 }
@@ -142,10 +143,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
-  max-width: var(--ancho-pagina);
-  margin: 0 auto;
-  padding: 0 12px 8px;
+  /* Fondo crema de borde a borde; el contenido usa el mismo ancho que .barra-interior */
+  padding: 0 max(12px, calc((100% - var(--ancho-barra)) / 2 + 12px)) 8px;
+  background: var(--crema);
+  border-bottom: 1px solid var(--azul-medio);
 }
+/* Con pestañas debajo, la línea va al final de las pestañas, no entre las dos filas */
+.barra:has(+ .barra-rol) { border-bottom: 0; }
 .barra-rol-enlace {
   display: inline-flex;
   align-items: center;
@@ -497,7 +501,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   .contenedor { padding-top: 48px; }
   /* La barra usa el mismo margen lateral que el contenido, para que queden alineados */
   .barra-interior { padding-left: 16px; padding-right: 16px; }
-  .barra-rol { padding-left: 16px; padding-right: 16px; }
+  .barra-rol { padding-left: max(16px, calc((100% - var(--ancho-barra)) / 2 + 16px)); padding-right: max(16px, calc((100% - var(--ancho-barra)) / 2 + 16px)); }
 }
 
 /* ===== Registro de especialista (formulario largo) ===== */
@@ -1230,3 +1234,69 @@ a.barra-usuario:hover { text-decoration: underline; }
   body.pagina-ancha .tarjeta-botones { margin-top: auto; }
   .resultados-resumen { flex-direction: row; align-items: center; justify-content: space-between; }
 }
+
+/* ===== Escritorio (900 px o más): barra, perfil público, Mi perfil y Mi cuenta ===== */
+@media (min-width: 900px) {
+  html { scroll-padding-top: 72px; } /* los enlaces a una sección no quedan bajo la barra fija */
+
+  /* Barra fija arriba. Al bajar (js/barra.js pone barra-compacta en el body) se reduce a
+     una línea de 48 px. El margen de abajo compensa lo que se encoge, así el contenido no salta. */
+  .barra {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    transition: margin-bottom 0.2s ease, box-shadow 0.2s ease;
+  }
+  .barra-interior { transition: padding 0.2s ease; }
+  body.barra-compacta .barra { margin-bottom: 8px; box-shadow: 0 2px 6px rgba(10, 29, 54, 0.25); }
+  body.barra-compacta .barra:has(+ .barra-rol) { margin-bottom: 7px; border-bottom: 1px solid var(--azul-medio); }
+  body.barra-compacta .barra-interior { padding-top: 2px; padding-bottom: 2px; }
+
+  /* Pestañas: repartidas por toda la barra, en una línea cuando caben */
+  .barra-rol {
+    position: sticky;
+    top: 48px;
+    z-index: 29;
+    flex-wrap: wrap;
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .barra-rol-enlace { flex: 1 1 auto; justify-content: center; }
+  /* Al bajar se esconden (sin dejar de ocupar su lugar) y reaparecen al subir. Con Tab vuelven a verse. */
+  body.barra-menu-oculto .barra-rol:not(:focus-within) {
+    transform: translateY(-100%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Perfil público: datos a la izquierda, calendario fijo a la derecha */
+  .perfil-columnas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    gap: 32px;
+    align-items: start;
+  }
+  .perfil-principal, .perfil-lateral { min-width: 0; }
+  .perfil-lateral { position: sticky; top: 72px; }
+  .perfil-lateral .titulo-seccion { margin-top: 0; }
+
+  /* Mi cuenta: datos personales | seguridad */
+  .dos-columnas { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+  .columna { min-width: 0; }
+  .columna > .subtitulo:first-child, .columna > form > .subtitulo:first-child { margin-top: 24px; }
+
+  /* Mi perfil: foto y datos profesionales | precios y ubicación. El form no tiene caja propia. */
+  .mi-perfil-rejilla { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; row-gap: 12px; align-items: start; }
+  .mi-perfil-rejilla > form { display: contents; }
+  .mi-perfil-foto { grid-column: 1; grid-row: 1; }
+  .mi-perfil-datos { grid-column: 1; grid-row: 2; }
+  .mi-perfil-lado { grid-column: 2; grid-row: 1 / span 2; }
+  .mi-perfil-guardar { grid-column: 1 / -1; grid-row: 3; justify-self: end; width: min(100%, 320px); }
+  .mi-perfil-rejilla .subtitulo { margin-top: 24px; }
+  .formulario-angosto { max-width: 480px; }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: reduce) {
+  .barra, .barra-interior, .barra-rol { transition: none; }
+}
+
+/* Tira de pestañas y grupos del formulario (también en el teléfono: igual que antes) */
+.grupo-formulario { display: flex; flex-direction: column; gap: 12px; }

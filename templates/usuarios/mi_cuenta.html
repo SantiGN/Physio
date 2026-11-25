@@ -3,6 +3,8 @@
 
 {% block titulo %}Mi cuenta{% endblock %}
 
+{% block clase_body %}pagina-ancha{% endblock %}
+
 {% block contenido %}
   <h1>Mi cuenta</h1>
 
@@ -16,6 +18,9 @@
     </div>
   {% endif %}
 
+  {# Desde 900 px: datos personales a la izquierda y seguridad a la derecha #}
+  <div class="dos-columnas">
+  <div class="columna">
   <form method="post" class="formulario" novalidate>
     {% csrf_token %}
     <h2 class="subtitulo">Datos personales</h2>
@@ -40,7 +45,9 @@
 
     <button type="submit" class="boton boton-principal">Guardar cambios</button>
   </form>
+  </div>
 
+  <div class="columna">
   <h2 class="subtitulo">Seguridad</h2>
   <div class="acciones">
     <a class="boton boton-secundario" href="{% url 'cambiar_contrasena' %}">Cambiar contraseña</a>
@@ -50,5 +57,7 @@
       <button type="submit" class="boton boton-principal">Cerrar sesión</button>
     </form>
     <a class="boton boton-blanco" href="{% url 'eliminar_cuenta' %}">Eliminar mi cuenta</a>
+  </div>
+  </div>
   </div>
 {% endblock %}

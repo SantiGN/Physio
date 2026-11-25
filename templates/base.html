@@ -54,6 +54,8 @@
         </nav>
       </div>
 
+    </header>
+    {# Las pestañas van fuera del <header> para que, al bajar, la barra de arriba se quede fija y ellas se oculten (barra.js) #}
       {% if user.is_authenticated and user.rol == 'doctor' %}
         {# aria-current="page" marca (y resalta) la opción de la página actual #}
         <nav class="barra-rol" aria-label="Menú del especialista">
@@ -76,7 +78,6 @@
           <a class="barra-rol-enlace" href="{% url 'mi_cuenta' %}"{% if actual == 'mi_cuenta' or actual == 'cambiar_contrasena' or actual == 'eliminar_cuenta' %} aria-current="page"{% endif %}>Mi cuenta</a>
         </nav>
       {% endif %}
-    </header>
     {% endwith %}
   {% endblock %}
 
@@ -91,6 +92,7 @@
   </main>
   {# Pie de todas las pantallas: va después del contenido, de borde a borde #}
   {% block pie_global %}{% include 'includes/pie.html' %}{% endblock %}
+  <script src="{% static 'js/barra.js' %}" defer></script>
   {% include 'includes/sesion_script.html' %}
     {% block scripts %}{% endblock %}
 </body>
