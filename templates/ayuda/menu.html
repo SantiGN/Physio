@@ -13,7 +13,7 @@
   <h1 class="ayuda-titulo">¿Con qué necesitas ayuda?</h1>
 
   <ul class="ayuda-menu">
-    <li><a class="ayuda-opcion" href="{% url 'recuperar_contrasena' %}">
+    <li><a class="ayuda-opcion" href="{% url 'recuperar_contrasena' %}?desde=ayuda">
       <span>Olvidé mi contraseña</span>{% include 'ayuda/flecha.html' %}</a></li>
     <li><a class="ayuda-opcion" href="{% url 'olvide_usuario' %}">
       <span>Olvidé mi usuario</span>{% include 'ayuda/flecha.html' %}</a></li>

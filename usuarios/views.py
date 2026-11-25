@@ -143,10 +143,17 @@ class EntrarView(LoginView):
         return super().get_default_redirect_url()
 
 
+# Pantallas desde las que se llega a "Restablecer tu contraseña" (?desde=...).
+# Lista cerrada: otro valor, o ninguno, regresa a Entrar. Nunca es una URL del usuario.
+ORIGENES_RECUPERAR = ('entrar', 'ayuda')
+
+
 class RecuperarContrasenaView(PasswordResetView):
     """Recuperar contraseña con límite: máximo RECUPERAR_MAX_POR_HORA solicitudes por IP.
 
     Cuenta cada envío del formulario (exista o no el correo), así no revela nada.
+    "Regresar" vuelve a la pantalla de origen (?desde=ayuda o ?desde=entrar).
+    El formulario se envía a la misma dirección, así ?desde= sigue ahí si hay errores.
     """
 
     template_name = 'usuarios/recuperar.html'
@@ -154,6 +161,12 @@ class RecuperarContrasenaView(PasswordResetView):
     email_template_name = 'usuarios/recuperar_correo.txt'
     subject_template_name = 'usuarios/recuperar_asunto.txt'
     success_url = reverse_lazy('recuperar_enviado')
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        desde = self.request.GET.get('desde')
+        contexto['desde'] = desde if desde in ORIGENES_RECUPERAR else 'entrar'
+        return contexto
 
     def post(self, request, *args, **kwargs):
         clave = f'recuperar:{get_client_ip_address(request)}'

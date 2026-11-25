@@ -89,7 +89,7 @@ class MenuAyudaTests(AyudaBase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, '¿Con qué necesitas ayuda?')
         opciones = {
-            'Olvidé mi contraseña': reverse('recuperar_contrasena'),
+            'Olvidé mi contraseña': reverse('recuperar_contrasena') + '?desde=ayuda',
             'Olvidé mi usuario': reverse('olvide_usuario'),
             'No puedo iniciar sesión': reverse('reportar_incidencia', args=['no-puedo-entrar']),
             'Reportar un fallo': reverse('reportar_incidencia', args=['fallo']),
@@ -108,6 +108,69 @@ class MenuAyudaTests(AyudaBase):
         self.assertContains(respuesta, f'class="boton-regresar" href="{reverse("inicio")}"')
         self.assertContains(respuesta, 'js/sesion.js')  # extiende base.html
         self.assertContains(respuesta, 'css/ayuda.css')
+
+
+# ===== Botón "Regresar" de las pantallas a las que se llega desde Ayuda =====
+
+class RegresarDesdeAyudaTests(AyudaBase):
+    """"Regresar" vuelve a la pantalla de origen. En "Restablecer tu contraseña"
+    el origen viene en ?desde= y solo se aceptan 'ayuda' y 'entrar'."""
+
+    url_recuperar = reverse('recuperar_contrasena')
+
+    def regresar(self, respuesta):
+        """A dónde lleva el botón Regresar de la página."""
+        encontrado = re.search(r'class="boton-regresar" href="([^"]*)"', respuesta.content.decode())
+        self.assertIsNotNone(encontrado, 'La página no tiene botón Regresar')
+        return encontrado.group(1)
+
+    def test_recuperar_desde_ayuda_regresa_a_ayuda(self):
+        respuesta = self.client.get(self.url_recuperar, {'desde': 'ayuda'})
+        self.assertEqual(self.regresar(respuesta), reverse('ayuda'))
+
+    def test_recuperar_desde_entrar_regresa_a_entrar(self):
+        respuesta = self.client.get(self.url_recuperar, {'desde': 'entrar'})
+        self.assertEqual(self.regresar(respuesta), reverse('entrar'))
+
+    def test_recuperar_sin_desde_o_con_otro_valor_regresa_a_entrar(self):
+        for valor in (None, '', 'inicio', 'AYUDA', 'https://malo.example.com', '//malo.example.com',
+                      '/ayuda/', 'javascript:alert(1)', '"><script>'):
+            with self.subTest(desde=valor):
+                datos = {} if valor is None else {'desde': valor}
+                respuesta = self.client.get(self.url_recuperar, datos)
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual(self.regresar(respuesta), reverse('entrar'))
+                self.assertNotContains(respuesta, 'malo.example.com')
+                self.assertNotContains(respuesta, '<script>')
+
+    def test_recuperar_con_errores_conserva_el_origen(self):
+        # El formulario se envía a la misma dirección (con ?desde=ayuda)
+        respuesta = self.client.post(f'{self.url_recuperar}?desde=ayuda', {'email': 'no-es-correo'})
+        self.assertEqual(self.regresar(respuesta), reverse('ayuda'))
+        self.assertNotRegex(respuesta.content.decode(), r'<form[^>]*action=')
+
+    def test_los_enlaces_mandan_su_origen(self):
+        self.assertContains(self.client.get(reverse('ayuda')),
+                            f'href="{self.url_recuperar}?desde=ayuda"')
+        self.assertContains(self.client.get(reverse('entrar')),
+                            f'href="{self.url_recuperar}?desde=entrar"')
+
+    def test_olvide_usuario_y_formulario_de_incidencia_regresan_a_ayuda(self):
+        paginas = [reverse('olvide_usuario'), reverse('olvide_usuario_enviado')]
+        paginas += [reverse('reportar_incidencia', args=[c])
+                    for c in ('olvide-usuario', 'no-puedo-entrar', 'fallo', 'otro')]
+        for url in paginas:
+            with self.subTest(url=url):
+                self.assertEqual(self.regresar(self.client.get(url)), reverse('ayuda'))
+        # También con errores (POST que vuelve a mostrar el formulario)
+        con_errores = [
+            self.client.post(reverse('olvide_usuario'), {'email': ''}),
+            self.client.post(reverse('reportar_incidencia', args=['fallo']), {'descripcion': ''}),
+        ]
+        for respuesta in con_errores:
+            with self.subTest(url=respuesta.request['PATH_INFO']):
+                self.assertEqual(respuesta.status_code, 400)
+                self.assertEqual(self.regresar(respuesta), reverse('ayuda'))
 
 
 # ===== Formulario de incidencia =====
