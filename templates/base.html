@@ -31,6 +31,9 @@
 
         <nav class="barra-menu" aria-label="Cuenta">
           {% if user.is_authenticated and user.rol == 'doctor' or user.is_authenticated and user.rol == 'paciente' %}
+            {# Nombre y tipo de cuenta (solo texto; Mi cuenta está en las pestañas de abajo) #}
+            <span class="barra-usuario">{{ user.first_name|default:user.username }}</span>
+            <span class="barra-etiqueta">{{ user.get_rol_display }}</span>
             <form method="post" action="{% url 'salir' %}">
               {% csrf_token %}
               <button type="submit" class="barra-enlace">Salir</button>
@@ -39,6 +42,7 @@
             <a class="barra-usuario" href="{% url 'mi_cuenta' %}" title="Ir a Mi cuenta">
               {{ user.first_name|default:user.username }}
             </a>
+            <span class="barra-etiqueta">{{ user.get_rol_display }}</span>
             <form method="post" action="{% url 'salir' %}">
               {% csrf_token %}
               <button type="submit" class="barra-enlace">Salir</button>

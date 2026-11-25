@@ -12,6 +12,7 @@
   --alto-tocable: 44px; /* mínimo para dedos en móvil */
   --radio: 12px;
   --ancho-max: 480px;
+  --ancho-pagina: 480px; /* ancho del contenido y de la barra; las pantallas anchas lo amplían */
 }
 
 [hidden] { display: none !important; }
@@ -31,7 +32,7 @@ body {
 
 .contenedor {
   width: 100%;
-  max-width: var(--ancho-max);
+  max-width: var(--ancho-pagina);
   margin: 0 auto;
   padding: 24px 16px 48px;
 }
@@ -56,7 +57,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  max-width: 960px;
+  max-width: var(--ancho-pagina);
   margin: 0 auto;
   padding: 6px 12px;
 }
@@ -89,6 +90,18 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   font-weight: 500;
   padding: 0 4px;
 }
+
+/* Tipo de cuenta junto al nombre: etiqueta pequeña con borde (en el teléfono, si no cabe, se quita) */
+.barra-etiqueta {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--oscuro);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+@media (max-width: 479px) { .barra-etiqueta { display: none; } }
 
 /* Enlaces y botón de la barra: misma apariencia, mínimo 44 px */
 .barra-enlace {
@@ -125,7 +138,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
-  max-width: 960px;
+  max-width: var(--ancho-pagina);
   margin: 0 auto;
   padding: 0 12px 8px;
 }
@@ -479,6 +492,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 /* ===== Pantallas más anchas ===== */
 @media (min-width: 600px) {
   .contenedor { padding-top: 48px; }
+  /* La barra usa el mismo margen lateral que el contenido, para que queden alineados */
+  .barra-interior { padding-left: 16px; padding-right: 16px; }
+  .barra-rol { padding-left: 16px; padding-right: 16px; }
 }
 
 /* ===== Registro de especialista (formulario largo) ===== */
@@ -791,6 +807,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .paginacion .boton { width: auto; }
 .paginacion-actual { font-weight: 500; }
+/* "Mostrando 1–10 de 53" con la paginación al lado (en el teléfono, una debajo de otra) */
+.resultados-resumen { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.resultados-resumen .busqueda-total { margin: 0; }
+.resultados-resumen:last-child { margin: 0 0 16px; }
 
 .aviso a { color: var(--oscuro); font-weight: 600; }
 .enlace-quitar-filtros { display: inline-flex; align-items: center; min-height: var(--alto-tocable); }
@@ -1188,3 +1208,12 @@ a.barra-usuario:hover { text-decoration: underline; }
 .sin-resultados { padding: 24px 8px; }
 .sin-resultados .error-icono { width: 72px; height: 72px; color: var(--blanco); }
 .error-mensaje { margin: 16px 0 0; font-size: 1.375rem; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Búsqueda en pantallas anchas: contenido más ancho (y la barra lo sigue) y tarjetas en 2 columnas */
+@media (min-width: 900px) {
+  body.pagina-ancha { --ancho-pagina: 1040px; }
+  body.pagina-ancha .lista-especialistas { display: grid; grid-template-columns: 1fr 1fr; }
+  body.pagina-ancha .tarjeta-especialista { height: 100%; }
+  body.pagina-ancha .tarjeta-botones { margin-top: auto; }
+  .resultados-resumen { flex-direction: row; align-items: center; justify-content: space-between; }
+}
