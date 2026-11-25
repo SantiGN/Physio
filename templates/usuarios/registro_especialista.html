@@ -44,11 +44,23 @@
       <div class="casilla">
         {{ form.terminos }}
         <label for="{{ form.terminos.id_for_label }}">
-          Acepto los <a href="{% url 'terminos' %}?desde=registro_especialista" target="_blank">Términos y condiciones</a>
-          y he leído la <a href="{% url 'privacidad' %}?desde=registro_especialista" target="_blank">Política de privacidad</a>
+          Acepto los <a href="{% url 'terminos' %}?desde={% url 'registro_especialista' %}" target="_blank" rel="noopener">Términos y condiciones</a>
+          y he leído la <a href="{% url 'privacidad' %}?desde={% url 'registro_especialista' %}" target="_blank" rel="noopener">Política de privacidad</a>
         </label>
       </div>
       {% for error in form.terminos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+    </div>
+
+    {# Segunda casilla obligatoria, separada: consentimiento para datos sensibles (de salud) #}
+    <div class="campo">
+      <div class="casilla">
+        {{ form.datos_sensibles }}
+        <label for="{{ form.datos_sensibles.id_for_label }}">
+          Acepto el tratamiento de mis datos personales sensibles (de salud) conforme al
+          <a href="{% url 'privacidad' %}?desde={% url 'registro_especialista' %}" target="_blank" rel="noopener">Aviso de privacidad</a>
+        </label>
+      </div>
+      {% for error in form.datos_sensibles.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
     </div>
 
     <p class="nota">Podrás crear tu cuenta, pero no recibirás citas hasta enviar tu documentación para verificarla.</p>

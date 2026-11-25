@@ -95,9 +95,19 @@ class RegistroBaseForm(forms.ModelForm):
             'required': 'Debes aceptar los Términos y condiciones y la Política de privacidad.'
         },
     )
+    # Casilla SEPARADA de la de términos: consentimiento expreso para datos sensibles
+    # (artículo 8 de la Ley de datos personales). Se guarda la fecha en que se aceptó.
+    datos_sensibles = forms.BooleanField(
+        required=True,
+        error_messages={
+            'required': 'Debes aceptar el tratamiento de tus datos personales sensibles '
+                        'para crear tu cuenta.'
+        },
+    )
 
     # Orden en que se muestran los campos
-    field_order = ['email', 'first_name', 'last_name', 'username', 'password', 'terminos']
+    field_order = ['email', 'first_name', 'last_name', 'username', 'password', 'terminos',
+                   'datos_sensibles']
 
     class Meta:
         model = Usuario
@@ -159,7 +169,9 @@ class RegistroBaseForm(forms.ModelForm):
         usuario = super().save(commit=False)
         usuario.set_password(self.cleaned_data['password'])  # se guarda cifrada
         usuario.rol = self.rol
-        usuario.terminos_aceptados_en = timezone.now()
+        ahora = timezone.now()
+        usuario.terminos_aceptados_en = ahora
+        usuario.datos_sensibles_aceptados_en = ahora
         if commit:
             usuario.save()
         return usuario
@@ -183,7 +195,7 @@ class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
     # Ubicación de lo general a lo particular: Estado -> Ciudad -> Municipio
     field_order = [
         'email', 'first_name', 'last_name', 'especialidad', 'estado', 'ciudad', 'municipio',
-        'direccion', 'username', 'password', 'telefono', 'terminos',
+        'direccion', 'username', 'password', 'telefono', 'terminos', 'datos_sensibles',
     ]
 
     class Meta(RegistroBaseForm.Meta):

@@ -1,5 +1,5 @@
 from datetime import timedelta
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from axes.helpers import get_client_ip_address
 from django.conf import settings
@@ -95,13 +95,54 @@ class EspecialistaRequeridoMixin(LoginRequiredMixin):
         return super().dispatch(request, *args, **kwargs)
 
 
-# Pantallas desde las que se puede llegar a Términos/Privacidad.
-# Es una lista cerrada para que nadie pueda mandar al usuario a otra ruta.
-ORIGENES_LEGALES = ('registro_paciente', 'registro_especialista')
+def inicio_segun_rol(usuario):
+    """Pantalla de inicio de cada persona (la misma a la que llega al entrar).
+
+    Sin sesión: Entrar. Especialista: "Mi perfil y verificación".
+    Soporte: su panel de incidencias. Los demás: el inicio (el buscador).
+    """
+    if not usuario.is_authenticated:
+        return reverse('entrar')
+    if es_especialista(usuario):
+        return reverse('mi_perfil')
+    if usuario.rol == Usuario.Rol.SOPORTE:
+        return reverse('panel_soporte')
+    return reverse('inicio')
+
+
+def ruta_local_segura(request, direccion):
+    """Devuelve '/ruta/?consulta' si `direccion` es de NUESTRO sitio; si no, ''.
+
+    Acepta una ruta ('/mi-agenda/') o una dirección completa de este mismo
+    sitio (así llega el encabezado Referer: 'http://nuestro-sitio/mi-agenda/').
+    Siempre devuelve solo la ruta, sin el dominio: aunque alguien la manipule,
+    el botón nunca puede llevar a otro sitio.
+    url_has_allowed_host_and_scheme rechaza otros dominios, '//otro.com',
+    'javascript:' y trucos con barras invertidas.
+    """
+    direccion = (direccion or '').strip()
+    if not direccion or not url_has_allowed_host_and_scheme(
+            direccion, allowed_hosts={request.get_host()},
+            require_https=request.is_secure()):
+        return ''
+    partes = urlsplit(direccion)
+    if not partes.path.startswith('/') or partes.path.startswith('//'):
+        return ''
+    return partes.path + (f'?{partes.query}' if partes.query else '')
 
 
 class LegalView(TemplateView):
-    """Términos y Privacidad. "Regresar" vuelve a la pantalla de origen (?desde=...)."""
+    """Términos y Privacidad.
+
+    "Regresar" vuelve a la página desde donde se abrió (Entrar, Crear cuenta,
+    Mi agenda, el buscador...). El origen sale de:
+    1. ?desde=<ruta interna> (lo ponen las pestañas y los enlaces del registro), o
+    2. el encabezado Referer (la página anterior, lo manda el navegador).
+    Los dos se validan con ruta_local_segura(): solo rutas de nuestro sitio.
+    Si no hay origen válido, o el origen es la otra página legal, Regresar
+    lleva al inicio según el rol (sin sesión, a Entrar).
+    Las pestañas pasan el origen en ?desde= para no perderlo al cambiar de pestaña.
+    """
 
     template_name = 'paginas/legal.html'
     pestana = ''
@@ -109,17 +150,25 @@ class LegalView(TemplateView):
     clausulas = ()
     ultima_actualizacion = ''
 
+    def origen(self):
+        paginas_legales = {reverse('terminos'), reverse('privacidad')}
+        for candidato in (self.request.GET.get('desde'), self.request.META.get('HTTP_REFERER')):
+            ruta = ruta_local_segura(self.request, candidato)
+            if ruta and urlsplit(ruta).path not in paginas_legales:
+                return ruta
+        return ''
+
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
-        desde = self.request.GET.get('desde')
-        if desde not in ORIGENES_LEGALES:
-            desde = 'registro_paciente'
+        desde = self.origen()
         contexto.update(
             pestana=self.pestana,
             titulo=self.titulo,
             clausulas=self.clausulas,
             ultima_actualizacion=self.ultima_actualizacion,
-            desde=desde,
+            # Lo que se agrega a las pestañas: '?desde=%2Fmi-agenda%2F' o nada
+            consulta_desde='?' + urlencode({'desde': desde}) if desde else '',
+            regresar_url=desde or inicio_segun_rol(self.request.user),
         )
         return contexto
 
@@ -136,11 +185,7 @@ class EntrarView(LoginView):
         llega aquí. Sin next: el especialista va a "Mi perfil y verificación",
         Soporte a su panel de incidencias y los demás al inicio (el buscador).
         """
-        if es_especialista(self.request.user):
-            return reverse('mi_perfil')
-        if self.request.user.rol == Usuario.Rol.SOPORTE:
-            return reverse('panel_soporte')
-        return super().get_default_redirect_url()
+        return inicio_segun_rol(self.request.user)
 
 
 # Pantallas desde las que se llega a "Restablecer tu contraseña" (?desde=...).

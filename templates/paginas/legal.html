@@ -3,11 +3,12 @@
 {% block titulo %}{{ titulo }}{% endblock %}
 
 {% block contenido %}
-  {# Pestañas: cada una es un enlace a su propia dirección #}
+  {# Pestañas: cada una es un enlace a su propia dirección. Llevan el origen (?desde=) #}
+  {# para que "Regresar" siga volviendo a la página desde donde se abrió. #}
   <nav class="pestanas" aria-label="Documentos legales">
-    <a class="pestana" href="{% url 'terminos' %}?desde={{ desde }}"
+    <a class="pestana" href="{% url 'terminos' %}{{ consulta_desde }}"
        {% if pestana == 'terminos' %}aria-current="page"{% endif %}>Términos y condiciones</a>
-    <a class="pestana" href="{% url 'privacidad' %}?desde={{ desde }}"
+    <a class="pestana" href="{% url 'privacidad' %}{{ consulta_desde }}"
        {% if pestana == 'privacidad' %}aria-current="page"{% endif %}>Política de privacidad</a>
   </nav>
 
@@ -17,13 +18,13 @@
   {# Caja blanca con desplazamiento interno; tabindex permite moverla con el teclado #}
   <section class="caja-legal" tabindex="0" aria-label="Texto de {{ titulo }}">
     {% for clausula in clausulas %}
-      <h2>{{ forloop.counter }}. {{ clausula }}</h2>
-      <p>[Texto legal por redactar]</p>
+      <h2>{{ forloop.counter }}. {{ clausula.titulo }}</h2>
+      {% for parrafo in clausula.parrafos %}<p>{{ parrafo }}</p>{% endfor %}
     {% endfor %}
   </section>
 {% endblock %}
 
-{% block regresar %}{% include 'includes/regresar.html' with destino=desde %}{% endblock %}
+{% block regresar %}{% include 'includes/regresar.html' with url=regresar_url %}{% endblock %}
 
 {% block ayuda %}{% endblock %}
 

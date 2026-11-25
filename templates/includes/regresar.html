@@ -2,8 +2,9 @@
   Botón "← Regresar". Siempre lleva a una pantalla concreta (no al historial).
   Uso: {% include 'includes/regresar.html' with destino='inicio' %}
   "destino" es el nombre de una ruta de urls.py.
-  Opcional: "url" es una dirección ya armada en la vista con reverse()
-  (nunca una que escribió el usuario). Si viene, se usa en lugar de "destino".
+  Opcional: "url" es una dirección ya armada en la vista con reverse(), o una
+  ruta de nuestro sitio validada en la vista (ver views.ruta_local_segura);
+  nunca una dirección sin revisar. Si viene, se usa en lugar de "destino".
   Opcional: "compacto" muestra solo la flecha (cuadro crema arriba a la izquierda,
   como en Perfil del especialista y Calendario). El texto "Regresar" queda para
   los lectores de pantalla.

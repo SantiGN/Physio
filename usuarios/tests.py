@@ -46,6 +46,7 @@ def datos_registro(**cambios):
         'username': 'ana_lopez',
         'password': CONTRASENA,
         'terminos': 'on',
+        'datos_sensibles': 'on',
     }
     datos.update(cambios)
     return datos
@@ -218,7 +219,7 @@ class RegistroEspecialistaTests(TestCase):
         self.assertEqual(list(form.fields), [
             'email', 'first_name', 'last_name', 'especialidad', 'especialidad_otra',
             'estado', 'ciudad', 'municipio', 'direccion', 'username', 'password', 'telefono',
-            'terminos',
+            'terminos', 'datos_sensibles',
         ])
 
     def test_pantalla_tiene_textos_y_enlaces(self):
@@ -236,27 +237,27 @@ class RegistroEspecialistaTests(TestCase):
 
 
 class RegresarDeTerminosTests(TestCase):
-    def test_regresa_a_la_pantalla_de_origen(self):
+    """Lo básico de Regresar en Términos y Privacidad. El resto está en tests_legales.py."""
+
+    def test_regresa_a_la_pantalla_de_registro(self):
         for origen in ['registro_paciente', 'registro_especialista']:
             for ruta in ['terminos', 'privacidad']:
                 with self.subTest(origen=origen, ruta=ruta):
-                    respuesta = self.client.get(reverse(ruta), {'desde': origen})
+                    respuesta = self.client.get(reverse(ruta), {'desde': reverse(origen)})
                     self.assertContains(
                         respuesta, f'class="boton-regresar" href="{reverse(origen)}"')
-                    # Las pestañas conservan el origen
-                    self.assertContains(respuesta, f'?desde={origen}"', count=2)
 
-    def test_origen_desconocido_vuelve_al_registro_de_paciente(self):
+    def test_origen_de_otro_sitio_vuelve_a_entrar(self):
         respuesta = self.client.get(reverse('terminos'), {'desde': 'https://malo.example'})
         self.assertContains(
-            respuesta, f'class="boton-regresar" href="{reverse("registro_paciente")}"')
+            respuesta, f'class="boton-regresar" href="{reverse("entrar")}"')
 
     def test_pantallas_de_registro_enlazan_con_su_origen(self):
         for origen in ['registro_paciente', 'registro_especialista']:
             with self.subTest(origen=origen):
                 respuesta = self.client.get(reverse(origen))
-                self.assertContains(respuesta, f'{reverse("terminos")}?desde={origen}')
-                self.assertContains(respuesta, f'{reverse("privacidad")}?desde={origen}')
+                self.assertContains(respuesta, f'{reverse("terminos")}?desde={reverse(origen)}')
+                self.assertContains(respuesta, f'{reverse("privacidad")}?desde={reverse(origen)}')
 
 
 class EntrarTests(TestCase):
@@ -293,8 +294,9 @@ class PantallasDeAccesoTests(TestCase):
         'registro': ('inicio', True),
         'registro_paciente': ('registro', True),
         'registro_especialista': ('registro', True),
-        'terminos': ('registro_paciente', False),
-        'privacidad': ('registro_paciente', False),
+        # Sin origen y sin sesión, Regresar de las páginas legales lleva a Entrar
+        'terminos': ('entrar', False),
+        'privacidad': ('entrar', False),
     }
 
     def test_sin_barra_superior_y_con_regresar_correcto(self):

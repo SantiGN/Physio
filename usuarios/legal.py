@@ -1,36 +1,399 @@
-"""Contenido provisional de las páginas legales (Términos y Privacidad).
+"""Textos de las páginas legales: Términos y condiciones y Política de privacidad.
 
-Cuando el texto legal esté redactado y revisado, se reemplaza aquí.
+Cómo está armado:
+- Cada página es una lista de 12 cláusulas. Cada Clausula tiene su título y sus
+  párrafos (una tupla de textos). La plantilla paginas/legal.html las numera.
+- Los datos que todavía no sabemos van entre corchetes, por ejemplo
+  [Domicilio]. Se ven en la página a propósito: hay que llenarlos antes de publicar.
+- Los textos describen lo que la app hace HOY. Las funciones que todavía no
+  existen (chat, reseñas, códigos de descuento, reportar a un usuario) se
+  mencionan como "todavía no disponible".
+- Antes de publicar, un abogado debe revisar todo. El detalle de en qué
+  artículo se basa cada sección y las preguntas pendientes están en
+  docs/legal/REVISION_LEGAL.md.
+
+Los números (días del calendario, límites de citas, minutos de la sesión) se
+leen del código, pero si cambias una regla de la app revisa que el texto siga
+siendo correcto y actualiza la fecha de ULTIMA_ACTUALIZACION.
 """
+from dataclasses import dataclass
 
-ULTIMA_ACTUALIZACION = '[Fecha por definir]'
+from django.conf import settings
+
+from .agenda import DIAS_CALENDARIO
+from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
+
+ULTIMA_ACTUALIZACION = '25 de noviembre de 2026'
+
+# Datos que todavía no sabemos. Se muestran tal cual en la página.
+RESPONSABLE = '[Nombre o razón social del responsable]'
+DOMICILIO = '[Domicilio]'
+CORREO_PRIVACIDAD = '[Correo de privacidad]'
+CIUDAD_JURISDICCION = '[Ciudad de jurisdicción]'
+
+# Reglas reales de la app que aparecen en los textos. Se leen de donde viven
+# (agenda.py, citas.py y settings.py): si cambian allá, el texto cambia solo.
+MINUTOS_SESION = settings.SESION_INACTIVIDAD_MINUTOS
+
+
+@dataclass(frozen=True)
+class Clausula:
+    titulo: str
+    parrafos: tuple
+
+
+# ===== Términos y condiciones =====
 
 CLAUSULAS_TERMINOS = [
-    'Aceptación de los términos',
-    'Descripción del servicio',
-    'Registro y cuentas',
-    'Verificación de especialistas',
-    'Solicitud y gestión de citas',
-    'Chat y moderación',
-    'Reseñas y comentarios',
-    'Datos personales y privacidad',
-    'Conducta de los usuarios',
-    'Limitación de responsabilidad',
-    'Modificaciones',
-    'Contacto',
+    Clausula('Aceptación de los términos', (
+        f'Estos Términos y condiciones regulan el uso de Physio, la aplicación web operada por '
+        f'{RESPONSABLE}, con domicilio en {DOMICILIO} (en adelante, "Physio"). Al crear una '
+        'cuenta marcas la casilla en la que aceptas estos términos y Physio guarda la fecha y '
+        'hora en que lo hiciste. Si no estás de acuerdo con ellos, no crees una cuenta.',
+        'Buscar especialistas y ver sus perfiles no requiere cuenta. Quien usa Physio sin '
+        'cuenta también debe respetar las reglas de conducta de estos términos.',
+        'Para crear una cuenta debes tener capacidad legal para obligarte conforme a la '
+        'legislación mexicana y proporcionar datos verdaderos.',
+    )),
+    Clausula('Descripción del servicio', (
+        'Physio es una plataforma que conecta a pacientes con especialistas en fisioterapia. '
+        'Permite buscar especialistas verificados, consultar su perfil y su horario, y '
+        'solicitar, reprogramar y cancelar citas.',
+        'Physio no presta atención médica ni servicios de fisioterapia, no diagnostica, no '
+        'receta y no es parte de la relación entre el paciente y el especialista. Cada '
+        'especialista es el único responsable de la atención, el diagnóstico y el tratamiento '
+        'que brinda. La información de la plataforma no sustituye la valoración de un '
+        'profesional de la salud.',
+        'Physio no cobra a pacientes ni a especialistas por usar la plataforma y no procesa '
+        'pagos. Los precios que aparecen en los perfiles los escribe cada especialista, son '
+        'informativos, y el pago de la consulta se acuerda directamente entre el paciente y el '
+        'especialista.',
+        'Physio no es un servicio de emergencias. Si tú u otra persona están en una situación '
+        'de emergencia médica, llama al 911 o acude al servicio de urgencias más cercano. No '
+        'uses la plataforma para pedir ayuda urgente.',
+    )),
+    Clausula('Registro y cuentas', (
+        'Hay dos tipos de cuenta: paciente y especialista. Para registrarte das tu correo '
+        'electrónico, nombre, apellidos, un nombre de usuario y una contraseña; el especialista '
+        'agrega además su especialidad, la ubicación y dirección de su consultorio y un '
+        'teléfono. Eres responsable de que tus datos sean verdaderos y de mantenerlos al día '
+        'desde Mi cuenta.',
+        'Tu usuario y tu contraseña son personales. No los compartas. Si crees que alguien más '
+        'entró a tu cuenta, cambia tu contraseña y avísanos desde Ayuda.',
+        f'Por seguridad, la sesión se cierra sola después de {MINUTOS_SESION} minutos sin '
+        'actividad; antes de cerrarse, la aplicación te avisa para que puedas seguir conectado. '
+        'Después de varios intentos fallidos de inicio de sesión, el acceso se bloquea '
+        'temporalmente.',
+        'Puedes eliminar tu cuenta cuando quieras desde Mi cuenta, escribiendo tu contraseña '
+        'para confirmar. La eliminación es inmediata y no se puede deshacer: se borran tu '
+        'cuenta, tu perfil, tu foto, tus documentos de verificación, tu horario y tus citas. '
+        'Lo que se conserva después de eliminar la cuenta se explica en la Política de '
+        'privacidad.',
+        'Physio puede suspender o desactivar una cuenta que incumpla estos términos, conforme '
+        'a la cláusula de Conducta de los usuarios.',
+    )),
+    Clausula('Verificación de especialistas', (
+        'Un especialista puede crear su cuenta sin verificar, pero su perfil no aparece en la '
+        'búsqueda ni recibe citas hasta que el Administrador de Physio lo verifica.',
+        'Para pedir la verificación, el especialista envía desde Mi perfil su número de cédula '
+        'profesional y una foto de su título y otra de su cédula. Solo puede tener una '
+        'solicitud pendiente a la vez. El Administrador revisa los documentos y aprueba o '
+        'rechaza la solicitud; si la rechaza, el especialista ve el motivo y puede enviar una '
+        'nueva.',
+        'La verificación es una revisión de los documentos que el especialista entrega. No es '
+        'una certificación de su calidad profesional ni una garantía sobre los resultados de su '
+        'atención. El especialista declara que sus documentos son auténticos, que su cédula '
+        'está vigente y que solo ofrece servicios para los que está legalmente autorizado.',
+        'Physio puede regresar un perfil a "pendiente" o rechazarlo si detecta información '
+        'falsa o desactualizada. Mientras no esté verificado, el perfil sale de la búsqueda.',
+    )),
+    Clausula('Solicitud y gestión de citas', (
+        'Para solicitar, reprogramar o cancelar una cita necesitas iniciar sesión. Después de '
+        'iniciar sesión regresas a la misma página.',
+        f'Solo se pueden elegir horas libres del horario del especialista dentro de los '
+        f'próximos {DIAS_CALENDARIO} días. Cada cita dura una hora. Al confirmarla, la cita '
+        'queda "solicitada" y el especialista la confirma o la rechaza.',
+        f'Límites por paciente: puedes tener como máximo {MAX_CITAS_CON_ESPECIALISTA} cita '
+        f'futura (solicitada o confirmada) con un mismo especialista y como máximo '
+        f'{MAX_SOLICITUDES_PENDIENTES} solicitudes pendientes en total. Tampoco puedes tener dos '
+        'citas a la misma hora. Estos límites evitan que una sola persona aparte muchos '
+        'horarios.',
+        'Reprogramar: el paciente y el especialista pueden cambiar la fecha y hora de una cita '
+        'solicitada o confirmada antes de que empiece. Si la reprograma el paciente, la cita '
+        'vuelve a quedar "solicitada" y el especialista debe confirmarla otra vez; si la '
+        'reprograma el especialista, queda "confirmada".',
+        'Cancelar: el paciente y el especialista pueden cancelar una cita solicitada o '
+        'confirmada antes de que empiece. Physio no cobra penalizaciones por cancelar; '
+        'cualquier política de cancelación propia del especialista se acuerda directamente '
+        'con él.',
+        'Completar: cuando una cita confirmada ya terminó, el especialista puede marcarla como '
+        '"completada".',
+        'Paciente y especialista se comprometen a asistir a las citas confirmadas o a '
+        'cancelarlas con anticipación.',
+        'Códigos de descuento: esta función todavía no está disponible en Physio. Cuando se '
+        'habilite, cada código indicará sus condiciones y su vigencia, el descuento se aplicará '
+        'sobre el precio que el paciente paga directamente al especialista, y estos términos se '
+        'actualizarán antes de que entre en funcionamiento.',
+    )),
+    Clausula('Chat y moderación', (
+        'Chat: esta función todavía no está disponible en Physio. Cuando se habilite, escribir '
+        'mensajes requerirá iniciar sesión, los mensajes podrán contener datos de salud y el '
+        'Administrador podrá consultarlos solo para moderar (por ejemplo, para atender un '
+        'reporte). El personal de Soporte no tendrá acceso a los chats. Estos términos y la '
+        'Política de privacidad se actualizarán antes de que entre en funcionamiento.',
+        'Reportes: cualquier persona, con o sin cuenta, puede reportar un problema desde Ayuda. '
+        'Cada reporte recibe un folio. El personal de Soporte lo revisa, lo atiende y, si hace '
+        'falta, lo escala al Administrador. La opción de reportar directamente a un usuario '
+        'todavía no está disponible; mientras tanto, usa el formulario de Ayuda.',
+        'Moderación: si un contenido o una conducta incumple estos términos, Physio puede '
+        'retirar el contenido, rechazar o regresar a pendiente la verificación de un '
+        'especialista, y suspender o desactivar la cuenta.',
+    )),
+    Clausula('Reseñas y comentarios', (
+        'Esta función todavía no está disponible en Physio. Cuando se habilite: ver las reseñas '
+        'no requerirá sesión; escribir o comentar una reseña sí. Las reseñas deberán basarse en '
+        'una experiencia real, no deberán incluir datos personales ni de salud de otras '
+        'personas, insultos, contenido discriminatorio ni publicidad, y Physio podrá retirar '
+        'las que incumplan estas reglas. Estos términos se actualizarán antes de que entre en '
+        'funcionamiento.',
+    )),
+    Clausula('Datos personales y privacidad', (
+        'Physio trata tus datos personales conforme a la Ley Federal de Protección de Datos '
+        'Personales en Posesión de los Particulares y a su Política de privacidad (Aviso de '
+        'privacidad integral), que forma parte de estos términos.',
+        'Algunos datos que se generan al usar Physio pueden revelar tu estado de salud, como '
+        'las citas que solicitas con un fisioterapeuta. Por eso, además de aceptar estos '
+        'términos, al registrarte das tu consentimiento expreso para el tratamiento de tus '
+        'datos personales sensibles en una casilla separada. Physio guarda la fecha y hora de '
+        'ese consentimiento.',
+    )),
+    Clausula('Conducta de los usuarios', (
+        'Al usar Physio te comprometes a no: dar datos falsos o hacerte pasar por otra persona; '
+        'usar la cuenta de alguien más; acosar, amenazar o discriminar a otras personas; '
+        'publicar datos personales o de salud de terceros; solicitar citas que no piensas '
+        'atender o apartar horarios de forma abusiva; intentar saltarte los límites, los '
+        'controles de seguridad o los permisos de la plataforma; extraer información de forma '
+        'automatizada; ni subir archivos dañinos o imágenes que no te pertenezcan.',
+        'El especialista se compromete además a ejercer solo dentro de lo que su cédula '
+        'profesional le permite y a mantener actualizados su horario, su ubicación y sus '
+        'precios.',
+        'Si incumples estas reglas, Physio puede retirar tu contenido, cancelar tus citas '
+        'pendientes y suspender o desactivar tu cuenta, sin perjuicio de las acciones legales '
+        'que correspondan.',
+    )),
+    Clausula('Limitación de responsabilidad', (
+        'Physio no es responsable del diagnóstico, tratamiento, resultados ni de cualquier daño '
+        'que se derive de la atención que brinda un especialista, ni de los acuerdos de precio, '
+        'pago o cancelación entre paciente y especialista, ni de que alguno de ellos no asista '
+        'a una cita.',
+        'Physio procura que la plataforma funcione de forma continua, pero puede tener '
+        'interrupciones por mantenimiento o por fallas técnicas. Si detectas una falla, '
+        'repórtala desde Ayuda.',
+        'Nada de lo dispuesto en estos términos limita los derechos que te otorga la Ley '
+        'Federal de Protección al Consumidor ni excluye la responsabilidad que legalmente '
+        'corresponda a Physio por sus propios actos u omisiones.',
+    )),
+    Clausula('Modificaciones', (
+        'Physio puede actualizar estos términos para reflejar cambios en la plataforma o en la '
+        'ley. La versión vigente siempre está en esta página, con su fecha de última '
+        'actualización.',
+        'Antes de que un cambio importante entre en vigor, Physio lo avisará a las personas '
+        'usuarias registradas por correo electrónico o mediante un aviso en la aplicación. Si '
+        'no estás de acuerdo con el cambio, puedes eliminar tu cuenta en cualquier momento '
+        'desde Mi cuenta.',
+    )),
+    Clausula('Contacto', (
+        f'Responsable: {RESPONSABLE}. Domicilio: {DOMICILIO}. Correo electrónico: '
+        f'{CORREO_PRIVACIDAD}. También puedes escribirnos desde la sección Ayuda de la '
+        'aplicación.',
+        'Ley aplicable y jurisdicción: estos términos se rigen por las leyes federales de los '
+        'Estados Unidos Mexicanos. Para cualquier controversia, las partes se someten a los '
+        f'tribunales competentes de {CIUDAD_JURISDICCION}, sin perjuicio de tu derecho a '
+        'presentar una queja ante la Procuraduría Federal del Consumidor (PROFECO) y, en '
+        'materia de datos personales, ante la Secretaría Anticorrupción y Buen Gobierno.',
+    )),
 ]
 
+
+# ===== Política de privacidad (Aviso de privacidad integral) =====
+
 CLAUSULAS_PRIVACIDAD = [
-    'Responsable de tus datos',
-    'Datos que recabamos',
-    'Datos sensibles de salud',
-    'Para qué usamos tus datos',
-    'Documentos de especialistas',
-    'Con quién compartimos tus datos',
-    'Tus derechos ARCO',
-    'Cómo retirar tu consentimiento',
-    'Cuánto tiempo guardamos tus datos',
-    'Medidas de seguridad',
-    'Cambios a este aviso',
-    'Contacto',
+    Clausula('Responsable de tus datos', (
+        f'{RESPONSABLE}, con domicilio en {DOMICILIO}, es el responsable del tratamiento de tus '
+        'datos personales en Physio, conforme a la Ley Federal de Protección de Datos '
+        'Personales en Posesión de los Particulares (la "Ley").',
+        f'Para cualquier asunto sobre tus datos personales, incluidos tus derechos ARCO y la '
+        f'revocación de tu consentimiento, escribe a {CORREO_PRIVACIDAD}, donde te atiende la '
+        'persona o el área de datos personales de Physio.',
+        'Cada especialista es responsable, por su cuenta, de los datos que trate fuera de '
+        'Physio para atenderte, por ejemplo en su consultorio o en su expediente clínico.',
+    )),
+    Clausula('Datos que recabamos', (
+        'De todas las personas usuarias: correo electrónico, nombre y apellidos, nombre de '
+        'usuario, contraseña (se guarda cifrada; nadie en Physio puede leerla) y la fecha y '
+        'hora en que aceptaste los Términos y condiciones y el tratamiento de tus datos '
+        'sensibles.',
+        'De los especialistas, además: teléfono, especialidad, estado, ciudad, municipio y '
+        'dirección del consultorio; y, si decide agregarlos, precios por sesión, fecha de '
+        'nacimiento, credenciales, trayectoria y foto de perfil. Para verificarlo: número de '
+        'cédula profesional y fotos de su título y de su cédula. También se guarda su horario '
+        'de atención, el estado de su verificación y, si se rechaza, el motivo.',
+        'De las citas: paciente, especialista, fecha y hora, estado (solicitada, confirmada, '
+        'rechazada, cancelada o completada) y, si se reprogramó, la hora anterior y quién la '
+        'cambió.',
+        'De los reportes enviados desde Ayuda: correo de contacto, descripción del problema, '
+        'hasta tres imágenes, el folio, tu cuenta si enviaste el reporte con sesión iniciada, '
+        'y las notas que agregan Soporte y el Administrador al atenderlo.',
+        'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
+        'sesión, contadores temporales por dirección IP para limitar intentos, y las cookies '
+        'necesarias para mantener tu sesión y proteger los formularios. Physio no usa cookies '
+        'de publicidad ni de analítica.',
+        'Physio no te pide diagnósticos, estudios médicos ni tu expediente clínico.',
+    )),
+    Clausula('Datos sensibles de salud', (
+        'La Ley considera sensibles los datos que pueden revelar tu estado de salud. En Physio '
+        'pueden ser sensibles: las citas que solicitas con un fisioterapeuta y su historial, y '
+        'lo que escribas sobre tu salud en un reporte de Ayuda. Cuando existan el chat y las '
+        'reseñas, también podrán serlo los mensajes y las reseñas que escribas.',
+        'Para tratar estos datos necesitamos tu consentimiento expreso y por escrito. Lo das '
+        'al registrarte, marcando la casilla "Acepto el tratamiento de mis datos personales '
+        'sensibles (de salud) conforme al Aviso de privacidad", que es distinta de la de los '
+        'Términos y condiciones. Physio guarda la fecha y hora en que la marcaste, vinculada a '
+        'tu cuenta protegida con contraseña.',
+        'Te recomendamos compartir solo la información de salud necesaria y, sobre todo, '
+        'tratar tu diagnóstico y tu tratamiento directamente con tu especialista.',
+    )),
+    Clausula('Para qué usamos tus datos', (
+        'Finalidades necesarias para el servicio: crear y administrar tu cuenta; identificarte '
+        'al iniciar sesión; mostrar el perfil público de los especialistas verificados; '
+        'verificar a los especialistas; permitirte solicitar, reprogramar, cancelar y dar '
+        'seguimiento a tus citas, y dar a conocer al especialista que elijas tu nombre y los '
+        'datos de la cita; enviarte por correo tu usuario o el enlace para recuperar tu '
+        'contraseña cuando lo pidas; atender tus reportes de Ayuda; proteger la plataforma '
+        'contra accesos indebidos y abusos; moderar el contenido, y cumplir obligaciones '
+        'legales y requerimientos de autoridad.',
+        'Finalidad que requiere tu consentimiento expreso: tratar tus datos personales '
+        'sensibles (de salud) para las finalidades anteriores. Sin ese consentimiento no '
+        'podemos gestionar tus citas, por lo que es obligatorio para crear una cuenta.',
+        'Physio no usa tus datos para publicidad, mercadotecnia, perfilamiento ni los vende. Si '
+        'en el futuro quisiera usarlos para una finalidad distinta, te pedirá antes un nuevo '
+        'consentimiento.',
+    )),
+    Clausula('Documentos de especialistas', (
+        'El número de cédula y las fotos del título y de la cédula que envía un especialista se '
+        'usan solo para verificarlo.',
+        'Las fotos se revisan al subirlas (solo se aceptan imágenes JPG o PNG reales de hasta '
+        '5 MB), se vuelven a guardar sin metadatos, como la ubicación GPS de la foto, con un '
+        'nombre aleatorio y en una carpeta privada que no es accesible desde internet. Solo '
+        'las pueden ver el propio especialista y el Administrador de Physio, a través de una '
+        'pantalla que revisa permisos. El personal de Soporte no tiene acceso a ellas.',
+        'Las solicitudes de verificación y sus fotos se conservan mientras exista la cuenta '
+        'del especialista y se borran, junto con los archivos, al eliminar la cuenta.',
+    )),
+    Clausula('Con quién compartimos tus datos', (
+        'Dentro de Physio, cada quien ve solo lo necesario: el especialista ve el nombre de los '
+        'pacientes que le solicitan cita y los datos de esas citas; el personal de Soporte ve '
+        'los reportes de Ayuda (con su correo de contacto y sus imágenes), pero no los chats ni '
+        'los documentos de verificación; el Administrador puede consultar la información de la '
+        'plataforma para verificar especialistas, atender reportes escalados y moderar. Si en '
+        'el futuro existe personal de Marketing, solo tendrá acceso a los códigos de descuento.',
+        'Cualquier persona, con o sin cuenta, puede ver el perfil público de un especialista '
+        'verificado: nombre, foto, especialidad, ubicación y dirección del consultorio, '
+        'precios, edad (si registró su fecha de nacimiento), credenciales, trayectoria, horario '
+        'disponible y, solo si él lo activa, su teléfono. El correo electrónico nunca se '
+        'muestra. Los pacientes no tienen perfil público.',
+        'Transferencias: Physio no vende ni renta tus datos. Al solicitar una cita, tu nombre y '
+        'los datos de la cita se comunican al especialista que elegiste, porque es necesario '
+        'para el servicio que pediste. También podemos comunicar datos a autoridades cuando una '
+        'ley o una orden fundada y motivada lo exija. Fuera de estos casos, no transferimos tus '
+        'datos sin tu consentimiento.',
+        'Servicios de terceros: las páginas cargan la tipografía desde Google Fonts, por lo que '
+        'tu navegador comparte con Google tu dirección IP y datos del navegador. El enlace '
+        '"Ver en Maps" del perfil de un especialista abre Google Maps solo si lo pulsas. Los '
+        'proveedores de alojamiento y de envío de correo que Physio contrate tratarán los '
+        'datos solo por cuenta de Physio y conforme a este aviso.',
+        'Cómo limitar el uso o la divulgación de tus datos: el especialista decide si muestra '
+        'su teléfono y si agrega foto, fecha de nacimiento, credenciales o trayectoria; puedes '
+        f'cambiar tus datos en Mi cuenta, y puedes escribir a {CORREO_PRIVACIDAD} para pedir '
+        'que limitemos un uso determinado.',
+    )),
+    Clausula('Tus derechos ARCO', (
+        'Tienes derecho a Acceder a tus datos, Rectificarlos si son inexactos o están '
+        'incompletos, Cancelarlos y Oponerte a su tratamiento por causa legítima.',
+        'Muchos los puedes ejercer tú mismo: ves y corriges tus datos en Mi cuenta (y, si eres '
+        'especialista, en Mi perfil), y puedes eliminar tu cuenta desde Mi cuenta.',
+        f'Para cualquier otra solicitud escribe a {CORREO_PRIVACIDAD} con: tu nombre y un '
+        'medio para responderte; un documento que acredite tu identidad o, en su caso, la de '
+        'tu representante; la descripción clara de los datos y del derecho que quieres '
+        'ejercer; y cualquier dato que nos ayude a localizarlos. Si pides una rectificación, '
+        'indica el cambio y adjunta lo que lo respalde.',
+        'Te responderemos en un plazo máximo de 20 días hábiles desde que recibamos tu '
+        'solicitud. Si procede, la haremos efectiva dentro de los 15 días hábiles siguientes a '
+        'nuestra respuesta. Ambos plazos se pueden ampliar una sola vez por un periodo igual '
+        'cuando el caso lo justifique. El trámite es gratuito; solo se podrían cobrar los '
+        'costos de reproducción o envío.',
+        'Podemos negar la solicitud, total o parcialmente, solo en los casos que prevé la Ley, '
+        'y siempre te explicaremos el motivo. Si no estás conforme con la respuesta o no la '
+        'recibes, puedes iniciar un procedimiento de protección de derechos ante la Secretaría '
+        'Anticorrupción y Buen Gobierno dentro de los 15 días hábiles siguientes a la '
+        'respuesta o al vencimiento del plazo para darla.',
+    )),
+    Clausula('Cómo retirar tu consentimiento', (
+        'Puedes revocar en cualquier momento tu consentimiento para el tratamiento de tus '
+        'datos, incluidos los sensibles. La revocación no tiene efectos retroactivos.',
+        f'Para revocarlo, escribe a {CORREO_PRIVACIDAD} con los mismos datos que para una '
+        'solicitud ARCO, o elimina tu cuenta desde Mi cuenta. Atenderemos tu solicitud en los '
+        'mismos plazos que una solicitud ARCO.',
+        'Como el tratamiento de tus datos sensibles es necesario para gestionar tus citas, si '
+        'revocas ese consentimiento no podremos seguir prestándote el servicio de citas.',
+    )),
+    Clausula('Cuánto tiempo guardamos tus datos', (
+        'Guardamos tus datos mientras tengas una cuenta en Physio.',
+        'Al eliminar tu cuenta se borran de inmediato tu cuenta, tu perfil y tu foto, tus '
+        'documentos de verificación y sus archivos, tu horario y tus citas. Las citas se '
+        'borran también para la otra parte: si un especialista elimina su cuenta, sus pacientes '
+        'dejan de ver esas citas.',
+        'Se conservan después de eliminar la cuenta, sin vínculo con ella: los reportes que '
+        'hayas enviado desde Ayuda (con su correo de contacto, descripción e imágenes), los '
+        'registros técnicos de inicio de sesión y el historial de cambios del panel de '
+        'administración. Los contadores temporales por dirección IP se borran solos en una '
+        'hora.',
+        'Los datos que se conservan solo se usan para atender reportes, para la seguridad de '
+        'la plataforma y para cumplir obligaciones legales, y se suprimirán cuando dejen de ser '
+        'necesarios para esas finalidades.',
+    )),
+    Clausula('Medidas de seguridad', (
+        'Physio aplica medidas administrativas, técnicas y físicas para proteger tus datos, '
+        'entre ellas:',
+        'Contraseñas guardadas cifradas con un algoritmo diseñado para ser lento de adivinar; '
+        'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
+        'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda; cierre '
+        f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
+        'los formularios contra envíos desde otros sitios.',
+        'Cada pantalla que muestra o cambia una cita, un documento, un perfil o un reporte '
+        'revisa que te pertenezca o que tengas permiso para verlo. Los documentos de '
+        'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
+        'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
+        'tiene permiso. Las imágenes de los reportes solo las ven Soporte y el Administrador.',
+        'El panel de administración está en una dirección privada y solo entra el personal '
+        'autorizado. Las personas que tratan datos en Physio deben guardar confidencialidad, '
+        'incluso después de terminar su relación con Physio.',
+        'Si ocurre una vulneración de seguridad que afecte de forma significativa tus derechos, '
+        'te lo informaremos de inmediato para que puedas tomar medidas.',
+    )),
+    Clausula('Cambios a este aviso', (
+        'Podemos actualizar este aviso por cambios en la Ley, en la plataforma o en la forma en '
+        'que tratamos tus datos. La versión vigente siempre está en esta página, con su fecha '
+        'de última actualización.',
+        'Te avisaremos de los cambios por correo electrónico o mediante un aviso en la '
+        'aplicación antes de que entren en vigor. Si un cambio implica una finalidad nueva que '
+        'requiera tu consentimiento, te lo pediremos de nuevo.',
+    )),
+    Clausula('Contacto', (
+        f'Responsable: {RESPONSABLE}. Domicilio: {DOMICILIO}. Correo de privacidad: '
+        f'{CORREO_PRIVACIDAD}.',
+        'Si consideras que tu derecho a la protección de datos personales fue vulnerado, '
+        'puedes acudir a la Secretaría Anticorrupción y Buen Gobierno, autoridad encargada de '
+        'aplicar la Ley.',
+    )),
 ]
