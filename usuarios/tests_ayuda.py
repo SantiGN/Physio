@@ -149,6 +149,43 @@ class RegresarDesdeAyudaTests(AyudaBase):
         self.assertEqual(self.regresar(respuesta), reverse('ayuda'))
         self.assertNotRegex(respuesta.content.decode(), r'<form[^>]*action=')
 
+    def test_revisa_tu_correo_conserva_el_origen(self):
+        enviado = reverse('recuperar_enviado')
+        for desde in ('ayuda', 'entrar'):
+            with self.subTest(desde=desde):
+                cache.clear()
+                respuesta = self.client.post(f'{self.url_recuperar}?desde={desde}',
+                                             {'email': 'alguien@example.com'})
+                self.assertRedirects(respuesta, f'{enviado}?desde={desde}')
+                # "Revisa tu correo" -> Restablecer (con el origen) -> pantalla de origen
+                regreso = self.regresar(self.client.get(respuesta.url))
+                self.assertEqual(regreso, f'{self.url_recuperar}?desde={desde}')
+                self.assertEqual(self.regresar(self.client.get(regreso)), reverse(desde))
+
+    def test_el_limite_de_recuperar_sigue_funcionando_con_origen(self):
+        url = f'{self.url_recuperar}?desde=ayuda'
+        for _ in range(5):
+            self.client.post(url, {'email': 'alguien@example.com'})
+        respuesta = self.client.post(url, {'email': 'alguien@example.com'})
+        self.assertContains(respuesta, 'demasiadas solicitudes', status_code=429)
+        self.assertEqual(self.regresar(respuesta), reverse('ayuda'))
+
+    def test_revisa_tu_correo_sin_origen_valido_regresa_hacia_entrar(self):
+        enviado = reverse('recuperar_enviado')
+        for valor in (None, 'inicio', 'https://malo.example.com'):
+            with self.subTest(desde=valor):
+                cache.clear()
+                url = self.url_recuperar if valor is None else f'{self.url_recuperar}?desde={valor}'
+                respuesta = self.client.post(url, {'email': 'alguien@example.com'})
+                self.assertRedirects(respuesta, enviado)  # el valor inválido no se copia
+        for valor in (None, 'inicio', '//malo.example.com', '"><script>'):
+            with self.subTest(pagina='enviado', desde=valor):
+                datos = {} if valor is None else {'desde': valor}
+                respuesta = self.client.get(enviado, datos)
+                self.assertEqual(self.regresar(respuesta), f'{self.url_recuperar}?desde=entrar')
+                self.assertNotContains(respuesta, 'malo.example.com')
+                self.assertNotContains(respuesta, '<script>')
+
     def test_los_enlaces_mandan_su_origen(self):
         self.assertContains(self.client.get(reverse('ayuda')),
                             f'href="{self.url_recuperar}?desde=ayuda"')

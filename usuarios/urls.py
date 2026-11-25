@@ -1,6 +1,5 @@
 from django.contrib.auth.views import (
     LogoutView,
-    PasswordResetDoneView,
     PasswordResetConfirmView,
     PasswordResetCompleteView,
 )
@@ -50,9 +49,9 @@ urlpatterns = [
     path('sesion/estado/', views.sesion_estado, name='sesion_estado'),
     path('sesion/renovar/', views.sesion_renovar, name='sesion_renovar'),
     path('recuperar-contrasena/', views.RecuperarContrasenaView.as_view(), name='recuperar_contrasena'),
-    path('recuperar-contrasena/enviado/', PasswordResetDoneView.as_view(
-        template_name='usuarios/recuperar_enviado.html',
-    ), name='recuperar_enviado'),
+    # "Revisa tu correo": conserva ?desde= para que Regresar no pierda el origen
+    path('recuperar-contrasena/enviado/', views.RecuperarEnviadoView.as_view(),
+         name='recuperar_enviado'),
     path('recuperar-contrasena/<uidb64>/<token>/', PasswordResetConfirmView.as_view(
         template_name='usuarios/recuperar_nueva.html',
         form_class=NuevaContrasenaForm,

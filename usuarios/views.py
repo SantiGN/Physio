@@ -8,7 +8,7 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import (
-    LoginView, PasswordChangeView, PasswordResetView, redirect_to_login,
+    LoginView, PasswordChangeView, PasswordResetDoneView, PasswordResetView, redirect_to_login,
 )
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
@@ -164,9 +164,14 @@ class RecuperarContrasenaView(PasswordResetView):
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
-        desde = self.request.GET.get('desde')
-        contexto['desde'] = desde if desde in ORIGENES_RECUPERAR else 'entrar'
+        contexto['desde'] = origen_recuperar(self.request)
         return contexto
+
+    def get_success_url(self):
+        """"Revisa tu correo" con el mismo ?desde= (solo si es uno de la lista)."""
+        url = super().get_success_url()
+        desde = self.request.GET.get('desde')
+        return f'{url}?{urlencode({"desde": desde})}' if desde in ORIGENES_RECUPERAR else url
 
     def post(self, request, *args, **kwargs):
         clave = f'recuperar:{get_client_ip_address(request)}'
@@ -180,6 +185,26 @@ class RecuperarContrasenaView(PasswordResetView):
             respuesta.status_code = 429
             return respuesta
         return super().post(request, *args, **kwargs)
+
+
+def origen_recuperar(request):
+    """'ayuda' o 'entrar' según ?desde=. Cualquier otro valor, o ninguno: 'entrar'."""
+    desde = request.GET.get('desde')
+    return desde if desde in ORIGENES_RECUPERAR else 'entrar'
+
+
+class RecuperarEnviadoView(PasswordResetDoneView):
+    """"Revisa tu correo". Regresar vuelve a "Restablecer tu contraseña" con el
+    mismo origen, para que desde ahí Regresar siga llevando a Ayuda o a Entrar.
+    La dirección la arma el servidor con reverse() y un valor de la lista cerrada."""
+
+    template_name = 'usuarios/recuperar_enviado.html'
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        url = reverse('recuperar_contrasena')
+        contexto['url_regresar'] = f'{url}?{urlencode({"desde": origen_recuperar(self.request)})}'
+        return contexto
 
 
 def error_csrf(request, reason=''):
