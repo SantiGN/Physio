@@ -22,6 +22,9 @@
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   background: var(--fondo);
   color: var(--crema);
   font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -30,6 +33,7 @@ body {
 }
 
 .contenedor {
+  flex: 1 0 auto;
   width: 100%;
   max-width: var(--ancho-max);
   margin: 0 auto;
@@ -725,13 +729,21 @@ a.barra-usuario:hover { text-decoration: underline; }
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 16px;
-  margin: 32px -16px -48px;
+  width: 100%;
+  margin: 0;
   padding: 16px;
   background: var(--oscuro);
   font-size: 0.875rem;
 }
 .pie-enlaces a { display: inline-flex; align-items: center; min-height: var(--alto-tocable); color: var(--blanco); }
-.con-barra-cita .pie-enlaces { margin-bottom: 0; }
+.pie-enlaces { flex-shrink: 0; }
+/* Pantallas anchas: la banda ocupa todo el ancho y los enlaces van centrados */
+@media (min-width: 600px) {
+  .pie-enlaces { justify-content: center; gap: 8px 48px; padding: 20px 24px; }
+}
+/* Con barra de cita fija abajo: que no tape el pie */
+.con-barra-cita .pie-enlaces { padding-bottom: 200px; }
+.con-barra-cita:has(.pie-enlaces) .contenedor { padding-bottom: 48px; }
 .busqueda-titulo { margin: 0 0 4px; font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
 .busqueda-total { color: var(--azul-claro); font-size: 0.875rem; }
 

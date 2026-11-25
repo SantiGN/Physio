@@ -85,6 +85,8 @@
     {% block contenido %}{% endblock %}
     {% block pie %}{% endblock %}
   </main>
+  {# Pie de borde a borde, fuera del contenedor angosto #}
+  {% block pie_ancho %}{% endblock %}
   {% include 'includes/sesion_script.html' %}
     {% block scripts %}{% endblock %}
 </body>

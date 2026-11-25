@@ -204,15 +204,16 @@
     {% endif %}
   </section>
 
-  {# En el inicio no hay a dónde regresar: va el pie con Términos, Privacidad y Ayuda #}
-  {% if es_inicio %}
-    {% include 'includes/pie.html' %}
-  {% else %}
+  {# En el inicio no hay a dónde regresar (el pie va abajo, en pie_ancho) #}
+  {% if not es_inicio %}
     <div class="perfil-regresar">
       {% include 'includes/regresar.html' with destino='inicio' %}
     </div>
   {% endif %}
 {% endblock %}
+
+{# En el inicio: pie con Términos, Privacidad y Ayuda, de borde a borde #}
+{% block pie_ancho %}{% if es_inicio %}{% include 'includes/pie.html' %}{% endif %}{% endblock %}
 
 {% block scripts %}
   {% comment %}json_script escribe los lugares como datos seguros (escapa < > &), no como código{% endcomment %}
