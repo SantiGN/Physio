@@ -1,0 +1,135 @@
+/* ===== Ayuda y panel de Soporte =====
+   Archivo propio para no tocar estilos.css (se carga desde templates/ayuda/estilos.html).
+   Usa los colores de :root definidos en estilos.css. */
+
+/* --- Títulos --- */
+.acceso h1.ayuda-titulo { font-weight: 600; font-size: 1.75rem; }
+.acceso h1.ayuda-titulo-chico { font-size: 1.5rem; margin-bottom: 8px; }
+.ayuda-categoria { margin: 0 0 20px; text-align: center; color: var(--crema); }
+.ayuda-texto { margin: 16px 0; }
+.ayuda-texto a { color: var(--blanco); font-weight: 600; }
+
+/* --- Menú "¿Con qué necesitas ayuda?" --- */
+.ayuda-menu { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ayuda-opcion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 16px 12px 20px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  font-size: 1.0625rem;
+  text-decoration: none;
+}
+.ayuda-opcion:hover span { text-decoration: underline; }
+.ayuda-opcion:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+.ayuda-flecha { flex-shrink: 0; }
+
+/* --- Formulario "Cuéntanos qué pasó" --- */
+.campo textarea[name="descripcion"] { min-height: 150px; }
+.ayuda-contador { margin: 0; align-self: flex-end; font-size: 0.875rem; color: var(--azul-claro); }
+
+/* El <input type="file"> se oculta a la vista (no a los lectores de pantalla ni
+   al teclado); la caja punteada es su etiqueta y se resalta al enfocarlo. */
+.ayuda-adjuntar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 16px;
+  color: var(--blanco);
+  border: 2px dashed var(--azul-medio);
+  border-radius: var(--radio);
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+.ayuda-adjuntar:hover { border-color: var(--azul-claro); }
+.ayuda-adjuntar + input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.campo:focus-within .ayuda-adjuntar { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+.ayuda-advertencia { margin: 0; }
+
+/* --- Confirmación con folio --- */
+.ayuda-folio {
+  padding: 20px 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 2px solid var(--azul-medio);
+  border-radius: var(--radio);
+  text-align: center;
+}
+.ayuda-folio p { margin: 0; }
+.ayuda-folio-numero { margin-top: 4px !important; font-size: 1.5rem; font-weight: 600; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+
+/* --- Estado de una incidencia: texto + borde distinto (no solo color) --- */
+.estado-incidencia {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.estado-incidencia-abierta { background: var(--azul-claro); color: var(--oscuro); border: 2px solid var(--oscuro); }
+.estado-incidencia-en_atencion { background: var(--crema); color: var(--oscuro); border: 2px dashed var(--oscuro); }
+.estado-incidencia-escalada { background: #FEE2E2; color: #7F1D1D; border: 3px double #7F1D1D; }
+.estado-incidencia-resuelta { background: #DCFCE7; color: #14532D; border: 1px solid #14532D; }
+
+/* --- Panel de Soporte --- */
+.soporte-filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.soporte-filtro {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--alto-tocable);
+  padding: 0 14px;
+  color: var(--blanco);
+  border: 1px solid var(--azul-medio);
+  border-radius: 999px;
+  text-decoration: none;
+}
+.soporte-filtro[aria-current="page"] { background: var(--crema); color: var(--oscuro); font-weight: 600; }
+.soporte-filtro:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+
+.soporte-lista { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; padding: 0; list-style: none; }
+.soporte-tarjeta {
+  padding: 14px 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+}
+.soporte-tarjeta p { margin: 0; }
+.soporte-tarjeta p + p { margin-top: 4px; }
+.soporte-tarjeta-cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.soporte-folio { display: inline-flex; align-items: center; min-height: var(--alto-tocable); color: var(--oscuro); font-weight: 600; }
+.soporte-dato { font-size: 0.875rem; }
+
+.soporte-datos { margin: 0 0 16px; padding: 14px 16px; background: var(--crema); color: var(--oscuro); border-radius: var(--radio); }
+.soporte-datos div + div { margin-top: 8px; }
+.soporte-datos dt { font-size: 0.875rem; font-weight: 600; }
+.soporte-datos dd { margin: 0; overflow-wrap: anywhere; }
+.soporte-texto {
+  padding: 12px 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border-radius: var(--radio);
+  overflow-wrap: anywhere;
+}
+.soporte-imagenes { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.soporte-imagenes img { display: block; width: 104px; height: 104px; object-fit: cover; border: 1px solid var(--azul-medio); border-radius: 8px; }
+.soporte-imagenes a:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+.soporte-regresar { margin: 24px 0 0; }
+.formulario + .subtitulo { margin-top: 24px; }

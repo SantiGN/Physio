@@ -1,0 +1,4 @@
+{% comment %}
+  Estado de una incidencia: texto + borde distinto por estado (no solo color).
+  Uso: {% include 'ayuda/estado.html' with incidencia=incidencia %}
+{% endcomment %}<span class="estado-incidencia estado-incidencia-{{ incidencia.estado }}">{{ incidencia.get_estado_display }}</span>

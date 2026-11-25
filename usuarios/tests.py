@@ -2195,7 +2195,7 @@ class ScriptSesionEnBaseTests(TestCase):
             'cambiar contraseña': reverse('cambiar_contrasena'),
             'eliminar cuenta': reverse('eliminar_cuenta'),
             'Próximamente (chat)': reverse('chat'),
-            'Próximamente (ayuda)': reverse('ayuda'),
+            'ayuda': reverse('ayuda'),
             'términos': reverse('terminos'),
             '403': '/prueba/403/',
             '404': '/no-existe-esta-pagina/',

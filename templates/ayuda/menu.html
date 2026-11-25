@@ -1,0 +1,29 @@
+{% extends 'base_acceso.html' %}
+
+{% comment %}
+  Ayuda: "¿Con qué necesitas ayuda?" (diseños "Ayuda mi cuenta" e "Ayuda incidencias").
+  Pública: no pide sesión. Las opciones son enlaces fijos.
+  "Reportar usuario" no va aquí: necesita sesión y será otra función.
+{% endcomment %}
+
+{% block titulo %}Ayuda{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1 class="ayuda-titulo">¿Con qué necesitas ayuda?</h1>
+
+  <ul class="ayuda-menu">
+    <li><a class="ayuda-opcion" href="{% url 'recuperar_contrasena' %}">
+      <span>Olvidé mi contraseña</span>{% include 'ayuda/flecha.html' %}</a></li>
+    <li><a class="ayuda-opcion" href="{% url 'olvide_usuario' %}">
+      <span>Olvidé mi usuario</span>{% include 'ayuda/flecha.html' %}</a></li>
+    <li><a class="ayuda-opcion" href="{% url 'reportar_incidencia' 'no-puedo-entrar' %}">
+      <span>No puedo iniciar sesión</span>{% include 'ayuda/flecha.html' %}</a></li>
+    <li><a class="ayuda-opcion" href="{% url 'reportar_incidencia' 'fallo' %}">
+      <span>Reportar un fallo</span>{% include 'ayuda/flecha.html' %}</a></li>
+    <li><a class="ayuda-opcion" href="{% url 'reportar_incidencia' 'otro' %}">
+      <span>Otro</span>{% include 'ayuda/flecha.html' %}</a></li>
+  </ul>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='inicio' %}{% endblock %}

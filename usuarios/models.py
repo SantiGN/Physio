@@ -10,7 +10,9 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from .almacen import almacen_documentos, borrar_archivo, ruta_documento, ruta_foto
+from .almacen import (
+    almacen_documentos, borrar_archivo, ruta_documento, ruta_foto, ruta_incidencia,
+)
 
 # Cada cita dura una hora. agenda.py también la usa (agenda.DURACION_CITA).
 DURACION_CITA = timedelta(hours=1)
@@ -552,3 +554,158 @@ def borrar_documentos_del_disco(sender, instance, **kwargs):
     """
     titulo, cedula = instance.ruta_titulo, instance.ruta_cedula
     transaction.on_commit(lambda: (borrar_archivo(titulo), borrar_archivo(cedula)))
+
+
+# ===== Ayuda: incidencias (reportes a Soporte) =====
+
+class Incidencia(models.Model):
+    """Un reporte que alguien manda desde Ayuda (con o sin sesión).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idIncidencia   -> id (lo crea Django)     folio           -> folio
+      reportanteID   -> reportante              correoContacto  -> correo_contacto
+      usuarioReportadoID -> usuario_reportado   atendidaPorID   -> atendida_por
+      tipo           -> tipo                    descripcion     -> descripcion
+      estado         -> estado                  fechaCreacion   -> fecha_creacion
+      fechaCierre    -> fecha_cierre
+    Agregados en esta rama (anotarlos en la Fase 3): nota (historial de notas de
+    Soporte y del administrador) y el modelo ImagenIncidencia (hasta 3 imágenes).
+
+    Flujo del estado:
+      abierta -> en atención -> resuelta        (lo hace Soporte)
+      abierta / en atención -> escalada          (botón "Escalar al administrador")
+      escalada -> la atiende el administrador en el panel interno.
+    Para cambiar el estado usa cambiar_estado(): revisa las reglas, anota quién
+    la atiende y llena fecha_cierre al resolverla.
+    """
+
+    class Tipo(models.TextChoices):
+        FALLO = 'fallo', 'Fallo de la aplicación'
+        CUENTA = 'cuenta', 'Cuenta'
+        REPORTE_USUARIO = 'reporte_usuario', 'Reporte de usuario'
+        OTRO = 'otro', 'Otro'
+
+    class Estado(models.TextChoices):
+        ABIERTA = 'abierta', 'Abierta'
+        EN_ATENCION = 'en_atencion', 'En atención'
+        ESCALADA = 'escalada', 'Escalada'
+        RESUELTA = 'resuelta', 'Resuelta'
+
+    # Estados en los que Soporte todavía puede hacer algo con ella
+    ESTADOS_PARA_SOPORTE = (Estado.ABIERTA, Estado.EN_ATENCION)
+    MAX_DESCRIPCION = 500
+
+    # El folio se arma con el número de la incidencia al guardarla (ver save()).
+    # null=True: mientras se guarda por primera vez está vacío, y en un índice
+    # único la base permite varios NULL (dos envíos al mismo tiempo no chocan).
+    folio = models.CharField('folio', max_length=20, unique=True, null=True, editable=False)
+    # Quién la mandó. Vacío si fue sin sesión. Si se borra su cuenta, el reporte se queda.
+    reportante = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='incidencias_reportadas', verbose_name='reportante')
+    correo_contacto = models.EmailField('correo de contacto')
+    # Se usará después, con la función de reportar a un usuario.
+    usuario_reportado = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='incidencias_en_contra', verbose_name='usuario reportado')
+    # Vacío hasta que Soporte (o el administrador) la toma.
+    atendida_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='incidencias_atendidas', verbose_name='atendida por')
+    tipo = models.CharField('tipo', max_length=20, choices=Tipo.choices)
+    descripcion = models.TextField('descripción', max_length=MAX_DESCRIPCION)
+    estado = models.CharField(
+        'estado', max_length=12, choices=Estado.choices, default=Estado.ABIERTA)
+    nota = models.TextField('notas de Soporte', blank=True, editable=False)
+    fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
+    fecha_cierre = models.DateTimeField('fecha de cierre', null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = 'incidencia'
+        verbose_name_plural = 'incidencias'
+        ordering = ['-fecha_creacion']
+        indexes = [models.Index(fields=['estado'], name='incidencia_estado_idx')]
+
+    def __str__(self):
+        return self.folio or 'Incidencia nueva'
+
+    def save(self, *args, **kwargs):
+        """Al guardarla por primera vez le pone su folio: INC-2026-000123.
+
+        El número es el id que le da la base de datos, así nunca se repite.
+        """
+        nueva = self.pk is None
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if nueva and not self.folio:
+                anio = timezone.localtime(self.fecha_creacion).year
+                self.folio = f'INC-{anio}-{self.pk:06d}'
+                Incidencia.objects.filter(pk=self.pk).update(folio=self.folio)
+
+    @property
+    def la_puede_atender_soporte(self):
+        return self.estado in self.ESTADOS_PARA_SOPORTE
+
+    @staticmethod
+    def linea_de_nota(usuario, estado, texto):
+        """'[25/11/2026 10:30] soporte1 (En atención): Ya revisé el error.'"""
+        fecha = timezone.localtime().strftime('%d/%m/%Y %H:%M')
+        etiqueta = Incidencia.Estado(estado).label
+        linea = f'[{fecha}] {usuario.username} ({etiqueta})'
+        return f'{linea}: {texto}' if texto else linea
+
+    def cambiar_estado(self, nuevo, usuario, texto='', solo_si_soporte=True):
+        """Cambia el estado, anota quién la atiende y agrega la nota al historial.
+
+        solo_si_soporte=True (lo que usa el panel de Soporte): solo funciona si la
+        incidencia está abierta o en atención. Una escalada o resuelta ya no la
+        cambia Soporte. Devuelve False (sin cambiar nada) si no se puede.
+        select_for_update "aparta" la fila: si dos personas la cambian al mismo
+        tiempo, la segunda espera y ve el estado nuevo.
+        """
+        with transaction.atomic():
+            actual = Incidencia.objects.select_for_update().get(pk=self.pk)
+            if solo_si_soporte and not actual.la_puede_atender_soporte:
+                return False
+            if nuevo != self.Estado.RESUELTA:
+                actual.fecha_cierre = None
+            elif actual.estado != self.Estado.RESUELTA:
+                actual.fecha_cierre = timezone.now()  # se cierra ahora (si ya estaba, no cambia)
+            actual.estado = nuevo
+            actual.atendida_por = usuario
+            linea = self.linea_de_nota(usuario, nuevo, texto.strip())
+            actual.nota = f'{actual.nota}\n{linea}' if actual.nota else linea
+            actual.save(update_fields=['estado', 'atendida_por', 'fecha_cierre', 'nota'])
+        for campo in ('estado', 'atendida_por', 'fecha_cierre', 'nota'):
+            setattr(self, campo, getattr(actual, campo))
+        return True
+
+
+class ImagenIncidencia(models.Model):
+    """Una imagen de una incidencia (máximo 3 por incidencia, lo revisa el formulario).
+
+    Se guarda en la carpeta PRIVADA con nombre aleatorio (usuarios/almacen.py) y
+    solo la ven Soporte y el administrador con la vista imagen_incidencia.
+    """
+
+    MAX_POR_INCIDENCIA = 3
+
+    incidencia = models.ForeignKey(
+        Incidencia, on_delete=models.CASCADE, related_name='imagenes')
+    archivo = models.FileField(
+        'imagen', storage=almacen_documentos, upload_to=ruta_incidencia, max_length=255)
+
+    class Meta:
+        verbose_name = 'imagen de incidencia'
+        verbose_name_plural = 'imágenes de incidencias'
+        ordering = ['pk']
+
+    def __str__(self):
+        return f'Imagen {self.pk} de {self.incidencia}'
+
+
+@receiver(post_delete, sender=ImagenIncidencia)
+def borrar_imagen_incidencia_del_disco(sender, instance, **kwargs):
+    """Al borrar la imagen (o su incidencia) también se borra el archivo del disco."""
+    archivo = instance.archivo
+    transaction.on_commit(lambda: borrar_archivo(archivo))

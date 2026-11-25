@@ -9,10 +9,13 @@ from django.http import Http404
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
-from django.utils.html import format_html
+from django.template.defaultfilters import linebreaksbr
+from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
 
-from .models import Cita, HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario
+from .models import (
+    Cita, HorarioAtencion, Incidencia, PerfilEspecialista, SolicitudVerificacion, Usuario,
+)
 
 @admin.register(Usuario)
 class UsuarioAdmin(UserAdmin):
@@ -421,3 +424,107 @@ admin.site.unregister(AccessAttempt)
 @admin.register(AccessAttempt)
 class AccessAttemptAdmin(AxesAccessAttemptAdmin):
     date_hierarchy = None
+
+
+# --- Incidencias de Ayuda: el administrador atiende las que Soporte escaló ---
+
+class EstadoIncidenciaFilter(admin.SimpleListFilter):
+    """Filtro por estado que, si no se elige nada, muestra solo las ESCALADAS
+    (las que Soporte mandó al administrador). "Todas" muestra todas."""
+
+    title = 'estado'
+    parameter_name = 'estado'
+    TODAS = 'todas'
+
+    def lookups(self, request, model_admin):
+        return [(Incidencia.Estado.ESCALADA, 'Escaladas'),
+                (Incidencia.Estado.ABIERTA, 'Abiertas'),
+                (Incidencia.Estado.EN_ATENCION, 'En atención'),
+                (Incidencia.Estado.RESUELTA, 'Resueltas'),
+                (self.TODAS, 'Todas')]
+
+    def elegido(self):
+        valor = self.value()
+        if valor == self.TODAS or valor in Incidencia.Estado.values:
+            return valor
+        return Incidencia.Estado.ESCALADA
+
+    def queryset(self, request, queryset):
+        elegido = self.elegido()
+        return queryset if elegido == self.TODAS else queryset.filter(estado=elegido)
+
+    def choices(self, changelist):
+        for valor, texto in self.lookup_choices:
+            yield {
+                'selected': self.elegido() == valor,
+                'query_string': changelist.get_query_string({self.parameter_name: valor}),
+                'display': texto,
+            }
+
+
+class IncidenciaAdminForm(forms.ModelForm):
+    """El administrador solo cambia el estado y puede agregar una nota.
+
+    La nota se AGREGA al historial (no se puede borrar lo que escribió Soporte).
+    """
+
+    agregar_nota = forms.CharField(
+        label='Agregar nota', required=False, max_length=500,
+        widget=forms.Textarea(attrs={'rows': 3}),
+        help_text='Se agrega al historial con tu usuario y la fecha.')
+
+    class Meta:
+        model = Incidencia
+        fields = ['estado']
+
+
+@admin.register(Incidencia)
+class IncidenciaAdmin(admin.ModelAdmin):
+    """Incidencias de Ayuda. Por defecto muestra las escaladas.
+
+    No se crean desde aquí (llegan del formulario público de Ayuda). Al cambiar el
+    estado se anota quién la atiende y, si queda resuelta, la fecha de cierre.
+    """
+
+    form = IncidenciaAdminForm
+    list_display = ('folio', 'tipo', 'estado', 'correo_contacto', 'fecha_creacion',
+                    'atendida_por')
+    list_filter = (EstadoIncidenciaFilter, 'tipo')
+    search_fields = ('folio', 'correo_contacto')
+    list_select_related = ('atendida_por',)
+    fields = ('folio', 'tipo', 'estado', 'agregar_nota', 'descripcion', 'imagenes',
+              'correo_contacto', 'reportante', 'usuario_reportado', 'atendida_por',
+              'historial', 'fecha_creacion', 'fecha_cierre')
+    readonly_fields = ('folio', 'tipo', 'descripcion', 'imagenes', 'correo_contacto',
+                       'reportante', 'usuario_reportado', 'atendida_por', 'historial',
+                       'fecha_creacion', 'fecha_cierre')
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description='Imágenes')
+    def imagenes(self, obj):
+        """Miniaturas servidas por la vista protegida imagen_incidencia."""
+        enlaces = [
+            format_html('<a href="{}" target="_blank" rel="noopener">'
+                        '<img src="{}" alt="Imagen {} de la incidencia" '
+                        'style="max-width:160px;height:auto;margin-right:8px"></a>',
+                        url, url, numero)
+            for numero, url in enumerate(
+                (reverse('imagen_incidencia', args=[imagen.pk]) for imagen in obj.imagenes.all()),
+                start=1)
+        ]
+        if not enlaces:
+            return 'Sin imágenes'
+        return format_html_join('', '{}', ((enlace,) for enlace in enlaces))
+
+    @admin.display(description='Notas de Soporte')
+    def historial(self, obj):
+        # linebreaksbr escapa el texto antes de poner los saltos de línea
+        return linebreaksbr(obj.nota) if obj.nota else 'Sin notas'
+
+    def save_model(self, request, obj, form, change):
+        nota = form.cleaned_data.get('agregar_nota', '')
+        if change and ('estado' in form.changed_data or nota):
+            obj.cambiar_estado(form.cleaned_data['estado'], request.user, nota,
+                               solo_si_soporte=False)

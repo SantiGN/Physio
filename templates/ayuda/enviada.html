@@ -1,0 +1,19 @@
+{% extends 'base_acceso.html' %}
+
+{# Confirmación con el folio. Se muestra una sola vez (el folio sale de la sesión). #}
+
+{% block titulo %}Recibimos tu reporte{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1 class="ayuda-titulo">Recibimos tu reporte</h1>
+  <div class="ayuda-folio" role="status">
+    <p>Tu folio es</p>
+    <p class="ayuda-folio-numero">{{ folio }}</p>
+  </div>
+  <p class="ayuda-texto">Guárdalo: te lo pediremos si nos escribes sobre este reporte.
+    Te responderemos al correo que nos diste.</p>
+  <a class="boton boton-principal" href="{% url 'inicio' %}">Ir al inicio</a>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}

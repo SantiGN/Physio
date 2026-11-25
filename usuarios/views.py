@@ -133,11 +133,13 @@ class EntrarView(LoginView):
         """A dónde va al entrar cuando NO hay ?next= válido.
 
         Si hay ?next= (por ejemplo, venía del chat), Django lo usa primero y no
-        llega aquí. Sin next: el especialista va a "Mi perfil y verificación"
-        y los demás al inicio (el buscador).
+        llega aquí. Sin next: el especialista va a "Mi perfil y verificación",
+        Soporte a su panel de incidencias y los demás al inicio (el buscador).
         """
         if es_especialista(self.request.user):
             return reverse('mi_perfil')
+        if self.request.user.rol == Usuario.Rol.SOPORTE:
+            return reverse('panel_soporte')
         return super().get_default_redirect_url()
 
 

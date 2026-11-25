@@ -1,0 +1,68 @@
+{% extends 'base_acceso.html' %}
+{% load static %}
+
+{% comment %}
+  "Cuéntanos qué pasó" (diseño "Ayuda describe el problema").
+  Pública: con o sin sesión. enctype multipart: lleva fotos.
+  El contador "0 / 500" lo escribe el servidor y js/ayuda.js lo actualiza al escribir;
+  sin JavaScript, maxlength igual impide pasar de 500.
+{% endcomment %}
+
+{% block titulo %}Cuéntanos qué pasó{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1 class="ayuda-titulo ayuda-titulo-chico">Cuéntanos qué pasó</h1>
+  <p class="ayuda-categoria">Categoría: {{ categoria }}</p>
+
+  {% if aviso or form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% if aviso %}<p>{{ aviso }}</p>{% endif %}
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="formulario" novalidate>
+    {% csrf_token %}
+
+    {% with campo=form.descripcion %}
+    <div class="campo">
+      <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+      {{ campo }}
+      <p class="ayuda-contador" id="contador-descripcion" aria-live="polite"
+         data-campo="{{ campo.id_for_label }}" data-maximo="{{ max_descripcion }}">
+        <span data-cuenta>{{ campo.value|default:''|length }}</span> / {{ max_descripcion }}
+        <span class="solo-lector">caracteres</span>
+      </p>
+      {% for error in campo.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+    </div>
+    {% endwith %}
+
+    {% with campo=form.imagenes %}
+    <div class="campo">
+      {# La caja punteada es la etiqueta: al tocarla se abre el selector de fotos #}
+      <label class="ayuda-adjuntar" for="{{ campo.id_for_label }}">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>
+        </svg>
+        {{ campo.label }}
+      </label>
+      {{ campo }}
+      <small class="ayuda" id="lista-fotos" aria-live="polite">Solo JPG o PNG.</small>
+      {% for error in campo.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+    </div>
+    {% endwith %}
+
+    {% include 'includes/campo.html' with campo=form.correo_contacto %}
+
+    <p class="ayuda ayuda-advertencia">No incluyas tu contraseña ni datos médicos.</p>
+
+    <button type="submit" class="boton boton-principal">Enviar</button>
+  </form>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}
+
+{% block scripts %}<script src="{% static 'js/ayuda.js' %}" defer></script>{% endblock %}

@@ -1,0 +1,8 @@
+{% autoescape off %}Hola{% if usuario.first_name %} {{ usuario.first_name }}{% endif %}:
+
+Pediste recordar tu usuario de {{ NOMBRE_APP }}.
+
+Tu usuario es: {{ usuario.username }}
+
+Si no fuiste tú, ignora este mensaje. Nadie puede entrar a tu cuenta solo con tu usuario.
+{% endautoescape %}

@@ -1,0 +1,21 @@
+{% extends 'base_acceso.html' %}
+
+{% comment %}
+  El MISMO mensaje exista o no la cuenta: así nadie puede averiguar
+  qué correos están registrados.
+{% endcomment %}
+
+{% block titulo %}Revisa tu correo{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1>Revisa tu correo</h1>
+  <div class="aviso" role="status">
+    <p>Si el correo está registrado, te enviamos tu usuario.</p>
+  </div>
+  <p class="ayuda-texto">¿No te llegó? Revisa tu carpeta de spam o
+    <a href="{% url 'reportar_incidencia' 'olvide-usuario' %}">cuéntanos qué pasó</a>.</p>
+  <a class="boton boton-principal" href="{% url 'entrar' %}">Iniciar sesión</a>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}

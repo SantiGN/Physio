@@ -1,0 +1,30 @@
+{% extends 'base_acceso.html' %}
+
+{# "Olvidé mi usuario": mismo estilo que Recuperar contraseña #}
+
+{% block titulo %}Olvidé mi usuario{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1>Recuperar tu usuario</h1>
+  <p>Escribe el correo con el que te registraste y te enviaremos tu nombre de usuario.</p>
+
+  {% if aviso or form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% if aviso %}<p>{{ aviso }}</p>{% endif %}
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    {% include 'includes/campo.html' with campo=form.email %}
+    <button type="submit" class="boton boton-principal">Enviar</button>
+  </form>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <p>¿Ya lo recordaste? <a href="{% url 'entrar' %}">Volver a iniciar sesión</a></p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}
