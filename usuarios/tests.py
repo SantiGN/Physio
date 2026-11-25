@@ -1375,8 +1375,8 @@ class BuscarEspecialistasTests(TestCase):
 
     def test_estado_vacio_con_enlace_para_quitar_filtros(self):
         respuesta = self.client.get(self.url, {'q': 'nadie se llama así'})
-        self.assertContains(respuesta, 'No encontramos especialistas con esos filtros')
-        self.assertContains(respuesta, f'href="{self.url}">Quitar los filtros')
+        self.assertContains(respuesta, 'No encontramos especialistas para')
+        self.assertContains(respuesta, f'href="{self.url}">Quitar filtros')
 
     def test_texto_de_mas_de_100_caracteres_no_rompe(self):
         respuesta = self.client.get(self.url, {'q': 'x' * 5000})
@@ -1535,7 +1535,7 @@ class InicioEsElBuscadorTests(TestCase):
 
     def test_quitar_filtros_vuelve_al_inicio(self):
         respuesta = self.client.get(self.url, {'q': 'nadie'})
-        self.assertContains(respuesta, f'href="{self.url}">Quitar los filtros')
+        self.assertContains(respuesta, f'href="{self.url}">Quitar filtros')
 
     def test_sin_boton_regresar_en_el_inicio(self):
         self.assertNotContains(self.client.get(self.url), 'class="boton-regresar"')
@@ -1729,7 +1729,7 @@ class EspecialidadesTests(TestCase):
         """Textos de las opciones de un grupo ('especialidad' o 'nombre'), en orden."""
         return re.findall(
             r'<div class="sugerencia" id="sugerencia-\w+-\d+" role="option" '
-            rf'aria-selected="false" data-grupo="{grupo}">([^<]*)</div>', html)
+            rf'aria-selected="false" data-grupo="{grupo}"[^>]*>([^<]*)</div>', html)
 
     def test_buscador_tiene_lista_propia_con_las_17(self):
         from .especialidades import ESPECIALIDADES
@@ -1754,16 +1754,17 @@ class EspecialidadesTests(TestCase):
         self.assertIn('aria-label="Sugerencias"', lista)
         # Empieza oculta: sin JavaScript el campo es un texto normal
         self.assertIn(' hidden', lista)
-        # Dos grupos con encabezado visible que no se puede elegir
+        # Tres grupos con encabezado visible que no se puede elegir
         for grupo, titulo in (('grupo-especialidades', 'Especialidades'),
-                              ('grupo-especialistas', 'Especialistas')):
+                              ('grupo-especialistas', 'Especialistas'),
+                              ('grupo-lugares', 'Lugares')):
             self.assertIn(f'role="group" aria-labelledby="{grupo}"', html)
             self.assertIn(f'id="{grupo}" role="presentation" data-encabezado>{titulo}</div>',
                           html)
         # Los id de las opciones no se repiten (aria-activedescendant los usa)
         ids = re.findall(r'id="(sugerencia-\w+-\d+)"', html)
-        self.assertEqual(len(ids), 18)  # 17 especialidades + 1 nombre
-        self.assertEqual(len(set(ids)), 18)
+        self.assertEqual(len(ids), 19)  # 17 especialidades + 1 nombre + 1 lugar (Jalisco)
+        self.assertEqual(len(set(ids)), 19)
 
     def test_sin_javascript_la_busqueda_escrita_funciona(self):
         crear_especialista('vesti', 'Rosa', 'Luna', especialidad='Fisioterapia vestibular')

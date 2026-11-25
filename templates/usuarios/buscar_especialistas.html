@@ -26,8 +26,8 @@
   <form class="busqueda" method="get" action="{{ url_sin_filtros }}" role="search">
     {% comment %}
       Campo con lista de sugerencias propia (static/js/sugerencias.js).
-      Dos grupos: "Especialidades" (de especialidades.py) y "Especialistas" (nombres
-      completos de los perfiles públicos, armados en la vista). Van aquí en el HTML,
+      Tres grupos: "Especialidades", "Especialistas" (nombres completos de perfiles
+      verificados) y "Lugares" (estados y municipios de perfiles verificados). Van aquí en el HTML,
       sin rutas JSON. Solo el nombre completo: nunca usuario, correo ni teléfono.
       La lista empieza oculta (hidden): sin JavaScript es un campo de texto normal.
       Las etiquetas role/aria-* le dicen a los lectores de pantalla qué es cada parte;
@@ -45,12 +45,18 @@
                aria-label="Sugerencias" hidden>
             <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialidades">
               <div class="sugerencias-encabezado" id="grupo-especialidades" role="presentation" data-encabezado>Especialidades</div>
-              {% for nombre in especialidades %}<div class="sugerencia" id="sugerencia-esp-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="especialidad">{{ nombre }}</div>{% endfor %}
+              {% for nombre in opciones_especialidad %}<div class="sugerencia" id="sugerencia-esp-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="especialidad" data-especialidad="{{ nombre }}">{{ nombre }}</div>{% endfor %}
             </div>
             {% if nombres_sugeridos %}
               <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-especialistas">
                 <div class="sugerencias-encabezado" id="grupo-especialistas" role="presentation" data-encabezado>Especialistas</div>
                 {% for nombre in nombres_sugeridos %}<div class="sugerencia" id="sugerencia-nom-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="nombre">{{ nombre }}</div>{% endfor %}
+              </div>
+            {% endif %}
+            {% if lugares_sugeridos %}
+              <div class="sugerencias-grupo" role="group" aria-labelledby="grupo-lugares">
+                <div class="sugerencias-encabezado" id="grupo-lugares" role="presentation" data-encabezado>Lugares</div>
+                {% for lugar in lugares_sugeridos %}<div class="sugerencia" id="sugerencia-lug-{{ forloop.counter }}" role="option" aria-selected="false" data-grupo="lugar" data-buscar="{{ lugar.nombre }}" data-estado="{{ lugar.estado }}" data-ciudad="{{ lugar.ciudad }}" data-municipio="{{ lugar.municipio }}">{{ lugar.etiqueta }}</div>{% endfor %}
               </div>
             {% endif %}
           </div>
@@ -65,11 +71,35 @@
       ya limitadas por lo elegido, y solo con lugares de perfiles verificados.
       js/ubicacion.js las vuelve a limitar al cambiar un selector, sin recargar.
       Sin JavaScript también funciona: al pulsar Buscar, el servidor las limita.
-      Van dentro de "Filtros" (se abre solo si ya hay un lugar elegido).
+      Van dentro del panel "Filtros" (se abre solo si ya hay filtros activos).
     {% endcomment %}
-    <details class="filtros"{% if estado or ciudad or municipio %} open{% endif %}>
-      <summary>Filtros por lugar</summary>
+    <div class="busqueda-opciones">
+      {# Sin JavaScript no se ve este botón y el panel queda abierto (js/filtros.js) #}
+      <button type="button" class="boton-filtros" data-filtros-boton aria-expanded="true"
+              aria-controls="panel-filtros" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h9M19 18h1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>
+        Filtros{% if filtros_activos %} <span class="filtros-cuenta">({{ filtros_activos }}<span class="solo-lector"> activo{{ filtros_activos|pluralize }}</span>)</span>{% endif %}
+      </button>
+    </div>
+    <div class="filtros" id="panel-filtros" data-filtros-panel data-abierto="{% if filtros_activos %}1{% endif %}">
+      <p class="filtros-estado" role="status">
+        {% if filtros_activos %}
+          {{ filtros_activos }} filtro{{ filtros_activos|pluralize }} activo{{ filtros_activos|pluralize }}.
+          <a class="enlace-quitar-filtros" href="{{ url_sin_filtros }}">Quitar filtros</a>
+        {% else %}
+          Sin filtros activos.
+        {% endif %}
+      </p>
       <div class="filtros-campos">
+        <div class="campo">
+          <label for="id_especialidad">Especialidad</label>
+          <select name="especialidad" id="id_especialidad">
+            <option value="">Todas</option>
+            {% for opcion in opciones_especialidad %}
+              <option value="{{ opcion }}"{% if opcion == especialidad %} selected{% endif %}>{{ opcion }}</option>
+            {% endfor %}
+          </select>
+        </div>
         <div class="campo">
           <label for="id_estado">Estado</label>
           <select name="estado" id="id_estado">
@@ -97,12 +127,13 @@
             {% endfor %}
           </select>
         </div>
+        <button type="submit" class="boton boton-secundario">Aplicar filtros</button>
       </div>
-    </details>
+    </div>
   </form>
 
-  <section class="busqueda-resultados" aria-labelledby="titulo-resultados">
-    <h2 class="busqueda-titulo" id="titulo-resultados">{{ titulo }}</h2>
+  <section class="busqueda-resultados"{% if pagina.object_list %} aria-labelledby="titulo-resultados"{% else %} aria-label="Resultados"{% endif %}>
+    {% if pagina.object_list %}<h2 class="busqueda-titulo" id="titulo-resultados">{{ titulo }}</h2>{% endif %}
 
     {% if pagina.object_list %}
       <p class="busqueda-total">
@@ -158,10 +189,16 @@
         </nav>
       {% endif %}
     {% else %}
-      <div class="aviso" role="status">
-        <p><strong>No encontramos especialistas con esos filtros</strong></p>
-        {% if hay_filtros %}
-          <p><a class="enlace-quitar-filtros" href="{{ url_sin_filtros }}">Quitar los filtros</a></p>
+      {# Pantalla con estilo de error (como Página de error): ícono de lupa en lugar del código #}
+      <div class="error sin-resultados" role="status">
+        <svg class="error-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5"/></svg>
+        <p class="error-mensaje">No encontramos especialistas para &ldquo;{{ texto_busqueda|default:"esta búsqueda" }}&rdquo;</p>
+        <p class="error-detalle">Revisa que esté bien escrito o prueba con menos filtros.</p>
+      </div>
+      <div class="error-acciones">
+        <a class="boton boton-blanco" href="{{ url_sin_filtros }}">Quitar filtros</a>
+        {% if url_todo_el_estado %}
+          <a class="boton boton-principal" href="{{ url_todo_el_estado }}">Buscar en todo el estado</a>
         {% endif %}
       </div>
     {% endif %}
@@ -182,4 +219,5 @@
   {{ ubicaciones|json_script:"datos-ubicaciones" }}
   <script src="{% static 'js/sugerencias.js' %}"></script>
   <script src="{% static 'js/ubicacion.js' %}"></script>
+  <script src="{% static 'js/filtros.js' %}"></script>
 {% endblock %}
