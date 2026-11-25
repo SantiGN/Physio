@@ -11,7 +11,7 @@
 {% endcomment %}
 
 {% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
-{% block clase_body %}pagina-ancha {% if tiene_horario and not es_vista_previa %}con-barra-cita{% endif %}{% endblock %}
+{% block clase_body %}{% if tiene_horario and not es_vista_previa %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
@@ -30,10 +30,6 @@
         Los botones de esta página no funcionan en la vista previa.</p>
     </div>
   {% endif %}
-
-  {# Desde 900 px: dos columnas (datos a la izquierda, calendario fijo a la derecha). En el teléfono, una sola. #}
-  <div class="perfil-columnas">
-  <div class="perfil-principal">
 
   {% comment %}
     Regresar (flecha de arriba): a la búsqueda con sus filtros si se llegó desde ella; si no, al inicio.
@@ -105,9 +101,6 @@
     <p class="perfil-vacio">Aún no hay reseñas.</p>
   </section>
 
-  </div>{# /perfil-principal #}
-
-  <aside class="perfil-lateral" aria-label="Calendario">
   {% comment %}
     Calendario disponible (versión corta): un día a la vez con sus horas en una fila.
     "Ver más horarios" lleva a Agendar cita (calendario completo, pública, sin sesión).
@@ -170,8 +163,6 @@
       {% endif %}
     {% endif %}
   </section>
-  </aside>
-  </div>{# /perfil-columnas #}
 
   {% if tiene_horario and not es_vista_previa %}{% include 'includes/barra_cita.html' %}{% endif %}
 
