@@ -30,7 +30,7 @@ function elemento(atributos) {
     addEventListener: function (tipo, f) { (oyentes[tipo] = oyentes[tipo] || []).push(f); },
     click: function () { (oyentes.click || []).forEach(function (f) { f({ preventDefault: function () {} }); }); },
     scrollIntoView: function () {},
-    getBoundingClientRect: function () { return { left: el.izquierda - el.vistaIzq }; },
+    getBoundingClientRect: function () { return { left: el.izquierda - el.vistaIzq, top: attrs.arriba || 0 }; },
     querySelector: function (sel) { return el.hijos[sel] || null; },
     querySelectorAll: function (sel) { return el.hijos[sel] || []; },
     clientWidth: 300, scrollWidth: 2000, scrollLeft: 0
@@ -50,7 +50,7 @@ function pagina(dias) {
     var id = 'dia-' + i;
     var chip = elemento({ class: 'calendario-dia' + (d[2] ? '' : ' dia-sin-atencion'),
                           href: '#' + id, 'data-mes': d[1], izquierda: i * 60 });
-    var seccion = elemento();
+    var seccion = elemento({ arriba: 500 + i * 300 });
     if (d[2]) seccion.hijos['.calendario-horas'] = elemento();
     secciones[id] = seccion;
     return chip;
@@ -68,8 +68,14 @@ function pagina(dias) {
     querySelector: function (sel) { return sel === '[data-calendario]' ? raiz : null; },
     getElementById: function (id) { return secciones[id] || null; }
   };
-  new Function('document', 'window', codigo)(documento, {});
-  return { chips: chips, fila: fila, anterior: anterior, siguiente: siguiente, mes: encabezado };
+  // "Ventana" falsa: la página está desplazada 100 px y cada sección tiene 12 px de margen
+  var ventana = {
+    pageYOffset: 100, saltos: [],
+    getComputedStyle: function () { return { scrollMarginTop: '12px' }; },
+    scrollTo: function (o) { ventana.saltos.push(o.top); }
+  };
+  new Function('document', 'window', codigo)(documento, ventana);
+  return { ventana: ventana, chips: chips, fila: fila, anterior: anterior, siguiente: siguiente, mes: encabezado };
 }
 
 function rango(desde, hasta, mes, atiende) {
@@ -99,6 +105,10 @@ assert.strictEqual(p.chips[9].getBoundingClientRect().left, 0, 'la tira lo deja 
 assert.strictEqual(p.anterior.hidden, false, '"<" aparece al estar en diciembre');
 assert.strictEqual(p.siguiente.hidden, true, 'no hay un mes después de diciembre');
 
+// 2b) Al elegir el día, la página baja para dejar su sección arriba (top 500 + 300 * 9, menos
+//     el margen de 12 px, más los 100 px que ya estaba desplazada)
+assert.deepStrictEqual(p.ventana.saltos, [500 + 300 * 9 + 100 - 12], 'la sección del día queda arriba');
+
 // 3) "<" regresa al primer día disponible de noviembre (el 24)
 p.anterior.click();
 assert.strictEqual(p.mes.textContent, 'noviembre');
@@ -107,7 +117,9 @@ assert.strictEqual(p.anterior.hidden, true);
 assert.strictEqual(p.siguiente.hidden, false);
 
 // 4) Tocar un día de otro mes cambia el encabezado
+var antes = p.ventana.saltos.length;
 p.chips[12].click();
+assert.strictEqual(p.ventana.saltos.length, antes + 1, 'tocar un día también baja a su sección');
 assert.strictEqual(p.mes.textContent, 'diciembre');
 p.chips[3].click();
 assert.strictEqual(p.mes.textContent, 'noviembre');

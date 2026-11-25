@@ -114,6 +114,29 @@
     mesSiguiente.hidden = !primerDiaDelMesVecino(1);
   }
 
+  function sinMovimiento() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  // Mueve solo la tira de días (de lado) para que el día elegido se vea; no mueve la página
+  function verEnTira(chip) {
+    var tira = filaDias.getBoundingClientRect();
+    var caja = chip.getBoundingClientRect();
+    var ajuste = 0;
+    if (caja.left < tira.left) ajuste = caja.left - tira.left;
+    else if (caja.right > tira.right) ajuste = caja.right - tira.right;
+    if (ajuste) filaDias.scrollLeft += ajuste;
+  }
+
+  // Baja la página para que la sección del día quede arriba, con scroll suave
+  function irASeccion(id) {
+    var seccion = document.getElementById(id);
+    if (!seccion) return;
+    var margen = parseFloat(window.getComputedStyle(seccion).scrollMarginTop) || 0;
+    var arriba = seccion.getBoundingClientRect().top + window.pageYOffset - margen;
+    window.scrollTo({ top: Math.max(0, arriba), behavior: sinMovimiento() ? 'auto' : 'smooth' });
+  }
+
   function marcarDia(id) {
     chips.forEach(function (chip) {
       var es = chip.getAttribute('href') === '#' + id;
@@ -123,7 +146,7 @@
         // Al tocar un día de otro mes, el encabezado cambia a ese mes
         if (nombreMes) nombreMes.textContent = mesDe(chip);
         revisarFlechasMes();
-        if (chip.scrollIntoView) chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        verEnTira(chip);
       } else {
         chip.removeAttribute('aria-current');
       }
@@ -137,7 +160,7 @@
     var destino = primerDiaDelMesVecino(direccion);
     if (!destino) return;
     destino.click();
-    var suave = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var suave = !sinMovimiento();
     var izquierda = destino.getBoundingClientRect().left - filaDias.getBoundingClientRect().left;
     if (filaDias.scrollBy) filaDias.scrollBy({ left: izquierda, behavior: suave ? 'smooth' : 'auto' });
     else filaDias.scrollLeft += izquierda;
@@ -145,8 +168,11 @@
 
   if (filaDias) {
     chips.forEach(function (chip) {
-      chip.addEventListener('click', function () {
-        marcarDia(chip.getAttribute('href').slice(1));
+      chip.addEventListener('click', function (evento) {
+        var id = chip.getAttribute('href').slice(1);
+        evento.preventDefault(); // el salto lo hacemos nosotros, suave y sin que se encimen
+        marcarDia(id);
+        irASeccion(id);
       });
     });
     if (mesAnterior && mesSiguiente) {
