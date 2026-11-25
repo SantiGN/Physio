@@ -717,7 +717,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .busqueda-boton:active { transform: translateY(1px); }
 .filtros { margin-top: 8px; }
-.filtros summary { display: flex; align-items: center; min-height: var(--alto-tocable); color: var(--azul-claro); font-weight: 500; cursor: pointer; }
 .filtros-campos { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 
 /* Pie con Términos, Privacidad y Ayuda (banda oscura, como en el diseño) */
@@ -1164,3 +1163,28 @@ a.barra-usuario:hover { text-decoration: underline; }
   color: var(--blanco); font-weight: 600; }
 .cita-enlace a { display: inline-flex; align-items: center; min-height: var(--alto-tocable);
   color: var(--oscuro); font-weight: 600; }
+
+/* ===== Buscador: botón y panel de Filtros, pantalla sin resultados ===== */
+.busqueda-opciones { margin-top: 8px; }
+.boton-filtros {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--alto-tocable);
+  padding: 0 16px;
+  background: var(--oscuro);
+  color: var(--blanco);
+  border: 1px solid var(--azul-medio);
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.boton-filtros:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+.filtros-cuenta { font-weight: 600; }
+.filtros[hidden] { display: none; }
+.filtros-estado { margin: 0; color: var(--azul-claro); }
+.filtros .boton { margin-top: 4px; }
+.sin-resultados { padding: 24px 8px; }
+.sin-resultados .error-icono { width: 72px; height: 72px; color: var(--blanco); }
+.error-mensaje { margin: 16px 0 0; font-size: 1.375rem; font-weight: 600; overflow-wrap: anywhere; }

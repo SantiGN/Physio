@@ -939,6 +939,80 @@ def nombres_sugeridos():
     return list(dict.fromkeys(nombre for nombre in completos if nombre))
 
 
+def especialidades_disponibles():
+    """Especialidades de la lista oficial más las que escribieron los especialistas
+    verificados con la opción "Otra". Primero las oficiales, en su orden; después
+    las otras, de la A a la Z."""
+    propias = perfiles_publicos().order_by().values_list('especialidad', flat=True).distinct()
+    oficiales = {normalizar_texto(e) for e in ESPECIALIDADES}
+    extras = sin_repetir_en_orden(e for e in propias if normalizar_texto(e) not in oficiales)
+    return [*ESPECIALIDADES, *extras]
+
+
+PALABRAS_VACIAS = {'de', 'del', 'la', 'el', 'en', 'y'}
+CDMX = 'ciudad de mexico'
+
+
+def terminos_de_busqueda(texto):
+    """Parte lo escrito en términos para buscar. Cada término debe aparecer en algún campo.
+
+    - Sin acentos ni mayúsculas.
+    - "cdmx" y "ciudad de méxico" son un solo término (así el "de" no encuentra
+      cualquier palabra que lo contenga).
+    - Palabras vacías ("de", "la"...) se ignoran, salvo que sean lo único escrito.
+    - "oncologia" se acorta a "oncolog" para que encuentre "oncológica".
+    """
+    limpio = normalizar_texto(texto)
+    limpio = f' {limpio} '.replace(f' {CDMX} ', ' cdmx ').strip()
+    palabras = limpio.split()[:10]
+    utiles = [p for p in palabras if p not in PALABRAS_VACIAS] or palabras
+    terminos = []
+    for palabra in utiles:
+        if palabra == 'cdmx':
+            terminos.append(CDMX)
+            continue
+        for fin in ('ica', 'ico', 'ia'):
+            if len(palabra) >= 7 and palabra.endswith(fin):
+                palabra = palabra[:-len(fin)]
+                break
+        terminos.append(palabra)
+    return terminos
+
+
+def filtrar_por_texto(perfiles, texto):
+    """Deja los perfiles donde cada término aparece en nombre, apellido,
+    especialidad, estado, ciudad o municipio (solo ORM, sin SQL crudo)."""
+    campos = ('usuario__first_name', 'usuario__last_name', 'especialidad',
+              'estado', 'ciudad', 'municipio')
+    for termino in terminos_de_busqueda(texto):
+        condicion = Q()
+        for campo in campos:
+            condicion |= Q(**{f'{campo}__icontains': termino})
+        if termino == CDMX:
+            condicion |= Q(estado__icontains='cdmx') | Q(ciudad__icontains='cdmx')
+        perfiles = perfiles.filter(condicion)
+    return perfiles
+
+
+def lugares_sugeridos(ubicaciones):
+    """Estados y municipios para las sugerencias (grupo "Lugares").
+
+    Cada uno lleva el estado, la ciudad y el municipio que se aplican como filtro.
+    """
+    vistos, lugares = set(), []
+    for estado, ciudad, municipio in ubicaciones:
+        for nombre, clave, ciudad_f, municipio_f in (
+                (estado, ('e', normalizar_texto(estado)), '', ''),
+                (municipio, ('m', normalizar_texto(estado), normalizar_texto(ciudad),
+                             normalizar_texto(municipio)), ciudad, municipio)):
+            if nombre and clave not in vistos:
+                vistos.add(clave)
+                etiqueta = nombre if clave[0] == 'e' else formatear_ubicacion(nombre, estado)
+                lugares.append({'nombre': nombre, 'etiqueta': etiqueta, 'estado': estado,
+                                'ciudad': ciudad_f, 'municipio': municipio_f})
+    return sorted(lugares, key=lambda l: normalizar_texto(l['nombre']))
+
+
 def leer_filtros(datos, ubicaciones):
     """Limpia los filtros que llegan en la dirección
     (?q=...&estado=...&ciudad=...&municipio=...&pagina=...).
@@ -958,12 +1032,14 @@ def leer_filtros(datos, ubicaciones):
     ciudad = elegir_de_la_lista(datos.get('ciudad', ''), ciudades)
     _, _, municipios = listas_de_ubicacion(ubicaciones, estado, ciudad)
     municipio = elegir_de_la_lista(datos.get('municipio', ''), municipios)
+    especialidad = elegir_de_la_lista(
+        datos.get('especialidad', ''), especialidades_disponibles())
 
     pagina = datos.get('pagina', '')
     if not (pagina.isascii() and pagina.isdigit() and len(pagina) <= 4):
         pagina = ''
-    return {'q': q, 'estado': estado, 'ciudad': ciudad, 'municipio': municipio,
-            'pagina': pagina}
+    return {'q': q, 'especialidad': especialidad, 'estado': estado, 'ciudad': ciudad,
+            'municipio': municipio, 'pagina': pagina}
 
 
 def filtros_en_url(filtros):
@@ -1021,6 +1097,21 @@ def ordenar_por_calificacion(perfiles):
     return ordenar_alfabeticamente(perfiles)
 
 
+def url_todo_el_estado(ruta, filtros, ubicaciones):
+    """Dirección de "Buscar en todo el estado": igual que ahora pero sin ciudad
+    ni municipio. Solo existe si había un municipio elegido (si no, es None)."""
+    if not filtros['municipio']:
+        return None
+    estado = filtros['estado'] or next(
+        (e for e, c, m in ubicaciones
+         if normalizar_texto(m) == normalizar_texto(filtros['municipio'])
+         and (not filtros['ciudad'] or normalizar_texto(c) == normalizar_texto(filtros['ciudad']))),
+        '')
+    texto = filtros_en_url({'q': filtros['q'], 'especialidad': filtros['especialidad'],
+                            'estado': estado})
+    return ruta + (f'?{texto}' if texto else '')
+
+
 def buscar_especialistas(request):
     """Directorio público de especialistas con filtros. No pide sesión.
 
@@ -1043,15 +1134,9 @@ def buscar_especialistas(request):
     estados, ciudades, municipios = listas_de_ubicacion(
         ubicaciones, filtros['estado'], filtros['ciudad'])
 
-    perfiles = perfiles_publicos()
-    # Cada palabra debe aparecer en el nombre, el apellido o la especialidad.
-    # Así "luis deportiva" encuentra a Luis, especialista en fisioterapia deportiva.
-    for palabra in filtros['q'].split()[:10]:
-        perfiles = perfiles.filter(
-            Q(usuario__first_name__icontains=palabra)
-            | Q(usuario__last_name__icontains=palabra)
-            | Q(especialidad__icontains=palabra)
-        )
+    perfiles = filtrar_por_texto(perfiles_publicos(), filtros['q'])
+    if filtros['especialidad']:
+        perfiles = perfiles.filter(especialidad__iexact=filtros['especialidad'])
 
     for campo in ('estado', 'ciudad', 'municipio'):
         if filtros[campo]:
@@ -1071,7 +1156,8 @@ def buscar_especialistas(request):
     for perfil in pagina.object_list:
         perfil.proximo_horario = proximo_horario(perfil.usuario)
     # Filtros sin la página: se reusan en los enlaces de paginación
-    sin_pagina = {campo: filtros[campo] for campo in ('q', 'estado', 'ciudad', 'municipio')}
+    sin_pagina = {campo: filtros[campo]
+                  for campo in ('q', 'especialidad', 'estado', 'ciudad', 'municipio')}
     filtros_url = filtros_en_url(sin_pagina)
     # Lo que se agrega a "Ver perfil" para que Regresar vuelva a ESTA página con todo
     desde = 'inicio' if es_inicio else 'busqueda'
@@ -1080,6 +1166,14 @@ def buscar_especialistas(request):
 
     return render(request, 'usuarios/buscar_especialistas.html', {
         'q': filtros['q'],
+        'especialidad': filtros['especialidad'],
+        'opciones_especialidad': especialidades_disponibles(),
+        'filtros_activos': sum(bool(filtros[c]) for c in (
+            'especialidad', 'estado', 'ciudad', 'municipio')),
+        'texto_busqueda': filtros['q'] or ', '.join(filter(None, (
+            filtros['especialidad'], lugar))),
+        'url_todo_el_estado': url_todo_el_estado(request.path, filtros, ubicaciones),
+        'lugares_sugeridos': lugares_sugeridos(ubicaciones),
         'estado': filtros['estado'],
         'ciudad': filtros['ciudad'],
         'municipio': filtros['municipio'],
