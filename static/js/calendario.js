@@ -2,7 +2,8 @@
 // Sin este archivo todo funciona: los días son enlaces que bajan a su sección y cada
 // hora libre es un enlace a "Confirmar cita". Con este archivo se agrega:
 //   - Elegir una hora (estado "Elegido") y la barra de abajo con el botón "Solicitar cita".
-//   - Agendar cita: flechas para mover la fila de días y el nombre del mes.
+//   - Agendar cita: "<" y ">" saltan al primer día disponible del mes anterior o
+//     siguiente (lo eligen, mueven la tira y cambian el nombre del mes).
 //   - Perfil: un día a la vez, con flechas para cambiar de día y para mover las horas.
 (function () {
   var raiz = document.querySelector('[data-calendario]');
@@ -77,6 +78,41 @@
   var filaDias = raiz.querySelector('[data-calendario-dias]');
   var nombreMes = raiz.querySelector('[data-mes]');
   var chips = filaDias ? lista('.calendario-dia', filaDias) : [];
+  var mesAnterior = raiz.querySelector('[data-dias-anterior]');
+  var mesSiguiente = raiz.querySelector('[data-dias-siguiente]');
+  var flechasMes = false; // se vuelve true cuando las flechas ya están activas
+
+  function mesDe(chip) { return chip.getAttribute('data-mes') || ''; }
+
+  // ¿El día tiene horarios? Atiende y su sección trae la lista de horas.
+  function tieneHorarios(chip) {
+    if (chip.classList.contains('dia-sin-atencion')) return false;
+    var seccion = document.getElementById(chip.getAttribute('href').slice(1));
+    return !!(seccion && seccion.querySelector('.calendario-horas'));
+  }
+
+  // Primer día disponible del mes vecino al del encabezado (direccion -1 o 1).
+  // Solo cuenta lo que hay en la tira (el límite de 28 días). Sin día: null.
+  function primerDiaDelMesVecino(direccion) {
+    var actual = nombreMes ? nombreMes.textContent.trim() : '';
+    var posiciones = chips.map(mesDe);
+    var vecino = direccion < 0
+      ? posiciones.indexOf(actual) - 1
+      : posiciones.lastIndexOf(actual) + 1;
+    if (posiciones.indexOf(actual) === -1 || vecino < 0 || vecino >= chips.length) return null;
+    var mes = posiciones[vecino];
+    return chips.filter(function (chip) {
+      return mesDe(chip) === mes && tieneHorarios(chip);
+    })[0] || null;
+  }
+
+  // Cada flecha se oculta si ese mes no tiene días disponibles
+  // (en el mes actual, "<" no tiene a dónde ir).
+  function revisarFlechasMes() {
+    if (!flechasMes) return;
+    mesAnterior.hidden = !primerDiaDelMesVecino(-1);
+    mesSiguiente.hidden = !primerDiaDelMesVecino(1);
+  }
 
   function marcarDia(id) {
     chips.forEach(function (chip) {
@@ -84,12 +120,27 @@
       chip.classList.toggle('es-dia-elegido', es);
       if (es) {
         chip.setAttribute('aria-current', 'date');
-        if (nombreMes) nombreMes.textContent = chip.getAttribute('data-mes') || '';
+        // Al tocar un día de otro mes, el encabezado cambia a ese mes
+        if (nombreMes) nombreMes.textContent = mesDe(chip);
+        revisarFlechasMes();
         if (chip.scrollIntoView) chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } else {
         chip.removeAttribute('aria-current');
       }
     });
+  }
+
+  // "<" y ">": saltan al primer día disponible del mes anterior o siguiente.
+  // Lo seleccionan (igual que tocarlo: cambia el mes y baja a sus horarios) y
+  // dejan ese día al inicio de la tira.
+  function irAlMes(direccion) {
+    var destino = primerDiaDelMesVecino(direccion);
+    if (!destino) return;
+    destino.click();
+    var suave = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var izquierda = destino.getBoundingClientRect().left - filaDias.getBoundingClientRect().left;
+    if (filaDias.scrollBy) filaDias.scrollBy({ left: izquierda, behavior: suave ? 'smooth' : 'auto' });
+    else filaDias.scrollLeft += izquierda;
   }
 
   if (filaDias) {
@@ -98,17 +149,13 @@
         marcarDia(chip.getAttribute('href').slice(1));
       });
     });
-    var diasAnterior = raiz.querySelector('[data-dias-anterior]');
-    var diasSiguiente = raiz.querySelector('[data-dias-siguiente]');
-    if (diasAnterior && diasSiguiente) {
-      activar(diasAnterior);
-      activar(diasSiguiente);
-      diasAnterior.addEventListener('click', function () { desplazar(filaDias, -1); });
-      diasSiguiente.addEventListener('click', function () { desplazar(filaDias, 1); });
-      filaDias.addEventListener('scroll', function () {
-        revisarExtremos(filaDias, diasAnterior, diasSiguiente);
-      });
-      revisarExtremos(filaDias, diasAnterior, diasSiguiente);
+    if (mesAnterior && mesSiguiente) {
+      activar(mesAnterior);
+      activar(mesSiguiente);
+      flechasMes = true;
+      mesAnterior.addEventListener('click', function () { irAlMes(-1); });
+      mesSiguiente.addEventListener('click', function () { irAlMes(1); });
+      revisarFlechasMes();
     }
   }
 

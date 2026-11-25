@@ -21,13 +21,13 @@
   {% else %}
     {# Mes y flechas: las flechas las activa js/calendario.js (mueven la fila de días) #}
     <div class="calendario-mes">
-      <button type="button" class="boton-flecha boton-flecha-crema" data-dias-anterior hidden aria-label="Días anteriores">
+      <button type="button" class="boton-flecha boton-flecha-crema" data-dias-anterior hidden aria-label="Mes anterior">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
              aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
       <p class="calendario-mes-nombre" data-mes aria-live="polite">{{ calendario.0.mes }}</p>
-      <button type="button" class="boton-flecha boton-flecha-crema" data-dias-siguiente hidden aria-label="Días siguientes">
+      <button type="button" class="boton-flecha boton-flecha-crema" data-dias-siguiente hidden aria-label="Mes siguiente">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
              aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6"/></svg>

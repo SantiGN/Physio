@@ -513,6 +513,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .foto-edicion { display: flex; align-items: flex-start; gap: 16px; }
 .foto-edicion-acciones { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .foto-edicion-acciones form { margin: 0; }
+/* El campo de foto empieza a la altura del borde de arriba de las iniciales */
+.foto-edicion-acciones .campo label { line-height: 1; }
 /* La foto ocupa el mismo cuadro que las iniciales */
 img.foto-perfil { display: block; object-fit: cover; }
 .aviso-vista-previa { border-left: 4px solid var(--oscuro); }
@@ -1046,7 +1048,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agenda-dia-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .agenda-dia-cabecera h3 { margin: 0; }
 .agenda-rango-hora { flex: 1; padding: 10px 12px; background: var(--blanco); border-radius: var(--radio); text-align: center; font-weight: 500; }
-.enlace-cerrar-dia { display: inline-flex; align-items: center; min-height: var(--alto-tocable); margin-top: 4px; color: var(--oscuro); font-size: 0.875rem; font-weight: 600; }
+.enlace-cerrar-dia { display: flex; width: fit-content; align-items: center; min-height: var(--alto-tocable); margin-top: 12px; color: var(--oscuro); font-size: 0.875rem; font-weight: 600; }
 .aviso-oscuro { background: var(--oscuro); color: var(--crema); }
 .agenda-rangos { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .agenda-rango {
@@ -1083,7 +1085,8 @@ a.barra-usuario:hover { text-decoration: underline; }
 
 /* "+ Agregar otro rango" */
 .enlace-agregar {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   min-height: var(--alto-tocable);
   margin-top: 4px;
