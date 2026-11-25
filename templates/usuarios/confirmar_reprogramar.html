@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Confirmar el cambio de hora de una cita (CU-10). La usan el paciente y el especialista.
+  Muestra "Antes" y "Ahora". "Confirmar cambio" manda POST (con token CSRF) y el
+  servidor vuelve a revisar todo. "Cancelar" no cambia nada y regresa a la lista.
+  Solo nombres: nunca correo, usuario ni teléfono.
+{% endcomment %}
+
+{% block titulo %}Reprogramar cita{% endblock %}
+
+{% block contenido %}
+  <h1>Reprogramar cita</h1>
+  <p class="nota">Revisa el cambio antes de confirmarlo.</p>
+
+  <section class="perfil-tarjeta cita-resumen" aria-labelledby="resumen-titulo">
+    <h2 class="perfil-titulo" id="resumen-titulo">Cambio de hora</h2>
+    <dl class="cita-datos">
+      {% if por_paciente %}
+        <div><dt>Especialista</dt><dd>{{ cita.especialista.get_full_name }}</dd></div>
+      {% else %}
+        <div><dt>Paciente</dt><dd>{{ cita.paciente.get_full_name }}</dd></div>
+      {% endif %}
+      <div><dt>Antes</dt><dd class="cita-dia">{{ antes|date:"l j \d\e F"|lower }}, {{ antes|time:"G:i" }}</dd></div>
+      <div><dt>Ahora</dt><dd class="cita-dia">{{ nueva|date:"l j \d\e F"|lower }}, {{ nueva|time:"G:i" }} (dura una hora)</dd></div>
+    </dl>
+  </section>
+
+  <div class="aviso">
+    {% if por_paciente %}
+      <p>Tu cita quedará <strong>solicitada</strong> hasta que el especialista la confirme.</p>
+    {% else %}
+      <p>La cita quedará <strong>confirmada</strong> en la nueva hora.</p>
+    {% endif %}
+  </div>
+
+  <div class="acciones">
+    <form method="post" action="{{ url_confirmar }}">
+      {% csrf_token %}
+      <input type="hidden" name="fecha" value="{{ fecha_iso }}">
+      <input type="hidden" name="hora" value="{{ hora_iso }}">
+      <button type="submit" class="boton boton-principal">Confirmar cambio</button>
+    </form>
+    {# Cancelar: no cambia nada y regresa a Mis citas (o a Citas del especialista) #}
+    <a class="boton boton-secundario" href="{{ url_lista }}">Cancelar</a>
+  </div>
+{% endblock %}

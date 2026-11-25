@@ -5,30 +5,43 @@
   Perfil público del especialista (RF-06), según docs/disenos/Perfil del especialista.png.
   Lo puede ver cualquiera, con o sin sesión.
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
-  Todavía no existen las reseñas ni las fotos: no se muestran calificaciones inventadas
-  y en lugar de la foto van las iniciales. El menú "..." del diseño (reportar) se agregará
-  con la función de reportar usuarios.
+  Todavía no existen las reseñas: no se muestran calificaciones inventadas. El menú "..."
+  del diseño (reportar) se agregará con la función de reportar usuarios.
+  La foto de perfil sale de includes/avatar.html (si no hay, van las iniciales).
 {% endcomment %}
 
 {% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
-{% block clase_body %}{% if tiene_horario %}con-barra-cita{% endif %}{% endblock %}
+{% block clase_body %}{% if tiene_horario and not es_vista_previa %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
 
   {% comment %}
+    Vista previa ("Ver cómo me ven los pacientes", solo para el dueño del perfil):
+    es esta misma página con un aviso arriba. Funciona aunque aún no esté verificado.
+    Los botones y las horas se ven pero no hacen nada (un perfil sin verificar no
+    recibe chats ni citas).
+  {% endcomment %}
+  {% if es_vista_previa %}
+    <div class="aviso aviso-vista-previa" role="status">
+      <p><strong>Esto es una vista previa</strong></p>
+      <p>Así ven los pacientes tu perfil público.
+        {% if es_publico %}Ya aparece en el buscador.{% else %}Todavía no aparece en el buscador: será visible cuando se verifique tu cuenta.{% endif %}
+        Los botones de esta página no funcionan en la vista previa.</p>
+    </div>
+  {% endif %}
+
+  {% comment %}
     Regresar (flecha de arriba): a la búsqueda con sus filtros si se llegó desde ella; si no, al inicio.
-    regresar_url lo arma la vista con reverse(), nunca es una URL del usuario.
+    En la vista previa, a Mi perfil. regresar_url lo arma la vista con reverse(), nunca es una URL del usuario.
   {% endcomment %}
   <div class="pantalla-titulo">
     <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=regresar_url compacto=True %}</div>
   </div>
 
-  {# --- Cabecera: iniciales, nombre, especialidad, verificación y precio --- #}
+  {# --- Cabecera: foto (o iniciales), nombre, especialidad, verificación y precio --- #}
   <section class="perfil-cabecera-nueva">
-    <div class="perfil-iniciales" aria-hidden="true">
-      {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
-    </div>
+    {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
     <div class="perfil-cabecera-datos">
       <h1 class="perfil-nombre">{{ usuario.get_full_name }}</h1>
       <p class="perfil-especialidad">{{ perfil.especialidad }} · Verificado</p>
@@ -38,7 +51,9 @@
 
   {# --- Botones: sin sesión, el chat pasa por Entrar y después llega a la página (con ?perfil=) --- #}
   <div class="perfil-acciones">
-    {% if user.is_authenticated %}
+    {% if es_vista_previa %}
+      <span class="boton boton-principal" aria-disabled="true">¡Escríbeme!</span>
+    {% elif user.is_authenticated %}
       <a class="boton boton-principal" href="{{ url_chat }}">¡Escríbeme!</a>
     {% else %}
       {# urlencode convierte "?" y "=" en %3F y %3D, así ?perfil= viaja dentro de next #}
@@ -140,11 +155,16 @@
       </div>
 
       {% include 'includes/calendario_leyenda.html' %}
-      <p class="calendario-mas"><a href="{{ url_agendar }}">Ver más horarios</a></p>
+      {# En la vista previa no hay a dónde ir: un perfil sin verificar no tiene página de citas #}
+      {% if es_vista_previa %}
+        <p class="calendario-mas"><span aria-disabled="true">Ver más horarios</span></p>
+      {% else %}
+        <p class="calendario-mas"><a href="{{ url_agendar }}">Ver más horarios</a></p>
+      {% endif %}
     {% endif %}
   </section>
 
-  {% if tiene_horario %}{% include 'includes/barra_cita.html' %}{% endif %}
+  {% if tiene_horario and not es_vista_previa %}{% include 'includes/barra_cita.html' %}{% endif %}
 
   {# Pie con Términos, Privacidad y Ayuda (como en el diseño) #}
   {% include 'includes/pie.html' %}

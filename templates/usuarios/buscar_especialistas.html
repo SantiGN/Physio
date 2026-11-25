@@ -114,9 +114,7 @@
           {% with usuario=perfil.usuario %}
           <li class="tarjeta-especialista">
             <div class="tarjeta-especialista-cabecera">
-              <div class="iniciales-chicas" aria-hidden="true">
-                {{ usuario.first_name|first|upper }}{{ usuario.last_name|first|upper }}
-              </div>
+              {% include 'includes/avatar.html' with perfil=perfil clase='iniciales-chicas' %}
               <div class="tarjeta-especialista-datos">
                 <span class="insignia">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"

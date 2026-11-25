@@ -8,13 +8,14 @@ Solo funciona con DEBUG=True: crea cuentas con una contraseña conocida.
 
 Crea 50 especialistas y 2 pacientes. Todos los datos están ESCRITOS AQUÍ (nada
 al azar), así cualquier persona del equipo obtiene exactamente lo mismo.
-Excepción: las fechas de las citas de ejemplo_ana se calculan desde hoy.
+Excepción: las fechas de las citas de ejemplo_ana se calculan desde hoy
+(4 futuras y 2 de ayer o antier).
 Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
 import unicodedata
 from collections import Counter
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
@@ -302,11 +303,36 @@ CITAS_DE_ANA = [
     ('ejemplo_diego', 4, Cita.Estado.CANCELADA),
 ]
 
+# Citas que YA PASARON (ayer o antier): una confirmada, para probar "Por marcar
+# como completadas" del especialista, y una completada, para "Anteriores" de Ana.
+# especialista, estado
+CITAS_PASADAS_DE_ANA = [
+    ('ejemplo_laura', Cita.Estado.CONFIRMADA),
+    ('ejemplo_carlos', Cita.Estado.COMPLETADA),
+]
+
 # usuario, nombre, apellidos
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
     ('ejemplo_luis', 'Luis', 'Martínez Flores'),
 ]
+
+
+def hora_pasada(especialista):
+    """Primera hora de atención del especialista ayer o, si ayer no atendía, antier.
+
+    Si no atendía ninguno de los dos días (por ejemplo, domingo y sábado), usa
+    ayer a las 10:00. Así la cita siempre es de ayer o antier y ya terminó.
+    """
+    hoy = timezone.localdate()
+    for dias_atras in (1, 2):
+        fecha = hoy - timedelta(days=dias_atras)
+        rango = (HorarioAtencion.objects.filter(especialista=especialista,
+                                                dia_semana=fecha.weekday())
+                 .order_by('hora_inicio').first())
+        if rango:
+            return fecha_hora_mexico(fecha, rango.hora_inicio)
+    return fecha_hora_mexico(hoy - timedelta(days=1), time(10))
 
 
 def nombre_de_usuario(nombre):
@@ -426,8 +452,9 @@ class Command(BaseCommand):
             citas = self._citas_de_ana()
 
         self._resumen(especialistas)
-        self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (solicitada, confirmada, '
-                          'rechazada y cancelada).')
+        self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (futuras: solicitada, '
+                          'confirmada, rechazada y cancelada; de ayer o antier: '
+                          'una confirmada y una completada).')
 
     def _citas_de_ana(self):
         """Borra las citas de ejemplo_ana y las vuelve a crear (así no se duplican).
@@ -449,6 +476,11 @@ class Command(BaseCommand):
                 continue  # sin horas libres (no debería pasar con 28 días de calendario)
             Cita.objects.create(paciente=ana, especialista=especialista,
                                 fecha_hora=hueco, estado=estado)
+            creadas += 1
+        for usuario, estado in CITAS_PASADAS_DE_ANA:
+            especialista = Usuario.objects.get(username=usuario)
+            Cita.objects.create(paciente=ana, especialista=especialista,
+                                fecha_hora=hora_pasada(especialista), estado=estado)
             creadas += 1
         return creadas
 

@@ -397,6 +397,29 @@ class DocumentosVerificacionForm(forms.ModelForm):
         return limpiar_imagen(self.cleaned_data['ruta_cedula'])
 
 
+class FotoPerfilForm(forms.Form):
+    """Foto de perfil del especialista: un solo campo, sin nada más que se pueda cambiar.
+
+    Pasa por limpiar_imagen(): JPG o PNG real (Pillow la abre; un SVG o un PDF se
+    rechazan aunque se llamen .jpg), máximo 5 MB, redibujada sin metadatos y reducida
+    a 800 píxeles por lado. El nombre final lo pone ruta_foto() (aleatorio).
+    """
+
+    TIPOS_ACEPTADOS = 'image/jpeg,image/png'
+    LADO_MAX = 800
+
+    foto = forms.FileField(
+        label='Elige una foto',
+        help_text='JPG o PNG, máximo 5 MB. Si no subes foto, se muestran tus iniciales.',
+        error_messages={'required': 'Elige una foto.'},
+        # accept solo ayuda a elegir el archivo; la revisión real es en el servidor
+        widget=forms.FileInput(attrs={'accept': TIPOS_ACEPTADOS}),
+    )
+
+    def clean_foto(self):
+        return limpiar_imagen(self.cleaned_data['foto'], max_lado=self.LADO_MAX)
+
+
 # Horas que se pueden elegir en "Mi agenda": horas completas de 6:00 a 22:00.
 # value = '09:00' (lo que viaja en el formulario), texto = '9:00' (lo que se ve).
 HORAS_AGENDA = [(f'{h:02d}:00', f'{h}:00') for h in range(6, 23)]

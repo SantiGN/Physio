@@ -1,8 +1,12 @@
 {% extends 'base.html' %}
 
 {% comment %}
-  Mi agenda (RF-14, CU-16). Solo el especialista, y solo ve sus propios horarios.
+  Mi agenda (RF-14, CU-16), según docs/disenos/Mi horario (especialista).png.
+  Solo el especialista, y solo ve sus propios horarios.
   Si no está verificado, solo se muestra un aviso (RF-14 depende de RF-05).
+  Una tarjeta por día. La que se está editando va ABIERTA y resaltada (azul claro, con
+  "Editando"); las demás van CERRADAS, con el resumen de sus horas o "No atiende".
+  Tocar una tarjeta cerrada es un enlace (?dia=): funciona sin JavaScript.
 {% endcomment %}
 
 {% block titulo %}Mi agenda{% endblock %}
@@ -20,11 +24,10 @@
         Revisa el estado en <a href="{% url 'mi_perfil' %}">Mi perfil y verificación</a>.</p>
     </div>
   {% else %}
+    <p class="nota">Define los días y horas en que atiendes. Tu horario se repite cada semana.
+      Toca un día para editarlo.</p>
     <p class="nota">Los pacientes ven tus horas libres de los próximos 28 días en tu página
-      <a href="{{ url_agendar }}">Agendar cita</a>. Cada cita dura una hora.</p>
-
-    <p class="nota">Puedes tener varios rangos el mismo día (por ejemplo, de 9:00 a 13:00
-      y de 16:00 a 19:00), siempre que no se encimen.</p>
+      <a href="{{ url_agendar }}">Agendar cita</a>.</p>
 
     {% comment %}
       Una tarjeta por día, de lunes a domingo. Editar y Agregar son ENLACES que
@@ -34,54 +37,81 @@
     {% endcomment %}
     <ul class="agenda-dias">
       {% for dia in dias %}
-        <li class="agenda-dia" id="dia-{{ dia.numero }}">
-          <h3>{{ dia.nombre }}</h3>
+        <li class="agenda-dia" id="dia-{{ dia.numero }}"{% if dia.abierto %} data-abierto{% elif not dia.rangos %} data-sin-atencion{% endif %}>
+          {% if not dia.abierto %}
+            {# --- Tarjeta CERRADA: todo es un enlace que la abre --- #}
+            <a class="agenda-dia-enlace" href="{{ dia.url_abrir }}">
+              <h3>{{ dia.nombre }}</h3>
+              {% if dia.rangos %}
+                <p class="agenda-resumen">{{ dia.resumen }}</p>
+              {% else %}
+                <p class="agenda-resumen">No atiende</p>
+              {% endif %}
+              <span class="solo-lector">Tocar para editar el {{ dia.nombre|lower }}</span>
+            </a>
+          {% else %}
+            {# --- Tarjeta ABIERTA: resaltada, con "Editando" --- #}
+            <div class="agenda-dia-cabecera">
+              <h3>{{ dia.nombre }}</h3>
+              <span class="insignia">Editando</span>
+            </div>
 
-          {% if dia.rangos %}
-            <ul class="agenda-rangos">
-              {% for rango in dia.rangos %}
-                {% if rango.pk == editar_pk %}
-                  <li>{% url 'editar_horario' rango.pk as url_editar %}
-                    {% include 'includes/form_horario.html' with action=url_editar titulo='Editar rango' %}
-                  </li>
-                {% else %}
-                  <li class="agenda-rango">
-                    <span>{{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
-                    <div class="agenda-rango-botones">
-                      <a class="boton-chico" href="{% url 'mi_agenda' %}?editar={{ rango.pk }}#dia-{{ dia.numero }}">
-                        Editar<span class="solo-lector"> {{ dia.nombre|lower }} de {{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
-                      </a>
-                      <form method="post" action="{% url 'eliminar_horario' rango.pk %}">
-                        {% csrf_token %}
-                        <button type="submit" class="boton-chico">
-                          Eliminar<span class="solo-lector"> {{ dia.nombre|lower }} de {{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
-                        </button>
-                      </form>
-                    </div>
-                  </li>
-                {% endif %}
-              {% endfor %}
-            </ul>
-            {% if dia.agregando %}
+            {% if dia.rangos %}
+              <ul class="agenda-rangos">
+                {% for rango in dia.rangos %}
+                  {% if rango.pk == editar_pk %}
+                    <li>{% url 'editar_horario' rango.pk as url_editar %}
+                      {% include 'includes/form_horario.html' with action=url_editar titulo='Editar rango' %}
+                    </li>
+                  {% else %}
+                    <li class="agenda-rango">
+                      <span class="agenda-rango-hora">{{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
+                      <div class="agenda-rango-botones">
+                        <a class="boton-chico" href="{% url 'mi_agenda' %}?editar={{ rango.pk }}#dia-{{ dia.numero }}">
+                          Editar<span class="solo-lector"> {{ dia.nombre|lower }} de {{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
+                        </a>
+                        <form method="post" action="{% url 'eliminar_horario' rango.pk %}">
+                          {% csrf_token %}
+                          <button type="submit" class="boton-chico">
+                            Eliminar<span class="solo-lector"> {{ dia.nombre|lower }} de {{ rango.hora_inicio|time:"G:i" }} a {{ rango.hora_fin|time:"G:i" }}</span>
+                          </button>
+                        </form>
+                      </div>
+                    </li>
+                  {% endif %}
+                {% endfor %}
+              </ul>
+              {% if dia.agregando %}
+                {% include 'includes/form_horario.html' with action=dia.url_agregar titulo='Nuevo rango' %}
+              {% elif not dia.editando %}
+                <a class="enlace-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
+                  + Agregar otro rango<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
+                </a>
+              {% endif %}
+
+            {% elif dia.agregando %}
               {% include 'includes/form_horario.html' with action=dia.url_agregar titulo='Nuevo rango' %}
-            {% elif not dia.editando %}
-              <a class="enlace-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
-                + Agregar otro rango<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
+            {% else %}
+              <p><strong>No atiendes este día</strong></p>
+              <p>Este día no recibes citas.</p>
+              <a class="boton-chico boton-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
+                Agregar horario<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
               </a>
             {% endif %}
 
-          {% elif dia.agregando %}
-            {% include 'includes/form_horario.html' with action=dia.url_agregar titulo='Nuevo rango' %}
-          {% else %}
-            <p><strong>Día libre</strong></p>
-            <p>Este día no recibes citas. Aprovéchalo para descansar.</p>
-            <a class="boton-chico boton-agregar" href="{% url 'mi_agenda' %}?agregar={{ dia.numero }}#dia-{{ dia.numero }}">
-              Agregar horario<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
-            </a>
+            {# Cerrar la tarjeta (sin guardar nada) #}
+            {% if not dia.agregando and not dia.editando %}
+              <a class="enlace-cerrar-dia" href="{% url 'mi_agenda' %}#dia-{{ dia.numero }}">
+                Cerrar<span class="solo-lector"> el {{ dia.nombre|lower }}</span>
+              </a>
+            {% endif %}
           {% endif %}
         </li>
       {% endfor %}
     </ul>
-  {% endif %}
 
+    <div class="aviso aviso-oscuro">
+      <p>Cada cita dura una hora. Si cambias tu horario, las citas ya confirmadas se conservan.</p>
+    </div>
+  {% endif %}
 {% endblock %}

@@ -1,0 +1,8 @@
+{% comment %}
+  Foto de perfil del especialista o, si no subió ninguna, sus iniciales.
+  Uso: {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
+  - clase: la clase de CSS que da el tamaño (perfil-iniciales o iniciales-chicas).
+  - La foto NO tiene dirección pública: sale de la vista foto_perfil, que revisa permisos.
+  - Con foto, el texto alternativo dice de quién es; con iniciales, el cuadro es
+    decorativo (el nombre ya está escrito al lado).
+{% endcomment %}{% if perfil.foto %}<img class="{{ clase }} foto-perfil" src="{% url 'foto_perfil' perfil.pk %}" alt="Foto de {{ perfil.usuario.get_full_name }}" width="96" height="96" loading="lazy">{% else %}<div class="{{ clase }}" aria-hidden="true">{{ perfil.usuario.first_name|first|upper }}{{ perfil.usuario.last_name|first|upper }}</div>{% endif %}

@@ -1,9 +1,10 @@
 {% extends 'base.html' %}
 
 {% comment %}
-  Pestaña "Citas" del especialista (RF-15, CU-17). Solo sus citas que todavía no pasan.
+  Pestaña "Citas" del especialista (RF-15, CU-17). Solo sus citas.
   Del paciente se muestra SOLO el nombre (nunca correo ni teléfono).
-  Confirmar, Rechazar y Cancelar son formularios POST con token CSRF y regresan aquí.
+  Confirmar, Rechazar, Cancelar y Marcar como completada son formularios POST con
+  token CSRF y regresan aquí. "Reprogramar" es un enlace al calendario de la cita.
 {% endcomment %}
 
 {% block titulo %}Citas{% endblock %}
@@ -19,6 +20,9 @@
           <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
           <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
           {% include 'includes/estado_cita.html' with cita=cita %}
+          {% if cita.reprogramada_por == 'paciente' and cita.fecha_hora_anterior %}
+            <p class="cita-nota">Reprogramada por el paciente (antes: {{ cita.fecha_hora_anterior|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora_anterior|time:"G:i" }})</p>
+          {% endif %}
           <div class="cita-botones">
             <form method="post" action="{% url 'responder_cita' cita.pk 'confirmar' %}">
               {% csrf_token %}
@@ -32,6 +36,9 @@
                 Rechazar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
               </button>
             </form>
+            <a class="boton-chico" href="{% url 'reprogramar_cita_especialista' cita.pk %}">
+              Reprogramar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
+            </a>
           </div>
         </li>
       {% endfor %}
@@ -48,6 +55,11 @@
           <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
           <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
           {% include 'includes/estado_cita.html' with cita=cita %}
+          <p class="cita-accion">
+            <a class="boton-chico" href="{% url 'reprogramar_cita_especialista' cita.pk %}">
+              Reprogramar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
+            </a>
+          </p>
           {# Pide confirmar sin JavaScript: <details> abre la pregunta #}
           <details class="cita-cancelar">
             <summary class="boton-chico">Cancelar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span></summary>
@@ -63,4 +75,31 @@
   {% else %}
     <p class="nota">No tienes citas confirmadas próximas.</p>
   {% endif %}
+
+  {# Confirmadas cuya hora ya terminó: el especialista las marca después de atender #}
+  <h2 class="subtitulo">Por marcar como completadas</h2>
+  {% if por_completar %}
+    <ul class="citas">
+      {% for cita in por_completar %}
+        <li class="cita" id="cita-{{ cita.pk }}">
+          <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
+          <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
+          {% include 'includes/estado_cita.html' with cita=cita %}
+          <form class="cita-accion" method="post" action="{% url 'responder_cita' cita.pk 'completar' %}">
+            {% csrf_token %}
+            <button type="submit" class="boton-chico boton-confirmar">
+              Marcar como completada<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
+            </button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="nota">No tienes citas por marcar como completadas.</p>
+  {% endif %}
+
+  {# Atajo del diseño "Mi agenda": desde las citas se llega al horario de atención #}
+  <div class="acciones acciones-perfil">
+    <a class="boton boton-secundario" href="{% url 'mi_agenda' %}">Editar mi horario</a>
+  </div>
 {% endblock %}

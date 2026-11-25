@@ -501,6 +501,23 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 /* ===== Mi cuenta ===== */
 .subtitulo { margin: 24px 0 4px; font-size: 1.125rem; font-weight: 600; }
 
+/* ===== Mi perfil: formulario compacto, foto y vista previa ===== */
+/* Menos espacio entre campos y títulos (antes: 16 px de separación + 24 px de margen) */
+.formulario-compacto { gap: 12px; }
+.formulario-compacto .subtitulo { margin: 8px 0 0; }
+.formulario-compacto .campo textarea { min-height: 64px; }
+/* Dos campos cortos (por ejemplo, precio mínimo y máximo) en la misma fila */
+.fila-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.acciones-perfil { margin: 12px 0 0; gap: 8px; }
+.boton-contorno-claro { background: transparent; color: var(--crema); border: 1px solid var(--azul-medio); }
+.foto-edicion { display: flex; align-items: flex-start; gap: 16px; }
+.foto-edicion-acciones { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.foto-edicion-acciones form { margin: 0; }
+/* La foto ocupa el mismo cuadro que las iniciales */
+img.foto-perfil { display: block; object-fit: cover; }
+.aviso-vista-previa { border-left: 4px solid var(--oscuro); }
+.boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+
 /* El nombre en la barra es un enlace a Mi cuenta (44 px de alto para el dedo) */
 a.barra-usuario {
   display: inline-block;
@@ -923,6 +940,8 @@ a.barra-usuario:hover { text-decoration: underline; }
   text-decoration: none;
 }
 .boton-hora:hover { text-decoration: underline; }
+.boton-hora-inerte { cursor: default; } /* vista previa del perfil: se ve, no hace nada */
+.boton-hora-inerte:hover { text-decoration: none; }
 .boton-hora:active { transform: translateY(1px); }
 .boton-hora.es-elegida { background: var(--oscuro); color: var(--blanco); border-color: var(--blanco); font-weight: 600; }
 .boton-hora:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; }
@@ -1005,15 +1024,30 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agenda-fila .campo { flex: 1; min-width: 0; }
 
 .agenda-dias { display: flex; flex-direction: column; gap: 12px; margin: 0 0 24px; padding: 0; list-style: none; }
+/* Tarjeta de un día. CERRADA: crema, con el resumen de sus horas (todo es un enlace).
+   ABIERTA ("Editando"): azul claro con borde blanco. Sin horario: diagonales punteadas. */
 .agenda-dia {
-  padding: 12px 16px;
   background: var(--crema);
   color: var(--oscuro);
   border: 1px solid var(--azul-medio);
   border-radius: var(--radio);
 }
-.agenda-dia h3 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+.agenda-dia-enlace { display: block; min-height: var(--alto-tocable); padding: 12px 16px; color: inherit; text-decoration: none; }
+.agenda-dia-enlace:hover h3 { text-decoration: underline; }
+.agenda-dia[data-abierto] { padding: 12px 16px; background: var(--azul-claro); border: 2px solid var(--blanco); }
+.agenda-dia[data-sin-atencion] {
+  background: repeating-linear-gradient(135deg, rgba(211, 226, 245, 0.28) 0 5px, transparent 5px 10px);
+  color: var(--azul-claro);
+  border: 1.5px dashed var(--azul-claro);
+}
+.agenda-dia h3 { margin: 0 0 4px; font-size: 1.125rem; font-weight: 600; }
 .agenda-dia p { margin: 0; font-size: 0.875rem; }
+.agenda-dia .agenda-resumen { font-size: 0.9375rem; }
+.agenda-dia-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.agenda-dia-cabecera h3 { margin: 0; }
+.agenda-rango-hora { flex: 1; padding: 10px 12px; background: var(--blanco); border-radius: var(--radio); text-align: center; font-weight: 500; }
+.enlace-cerrar-dia { display: inline-flex; align-items: center; min-height: var(--alto-tocable); margin-top: 4px; color: var(--oscuro); font-size: 0.875rem; font-weight: 600; }
+.aviso-oscuro { background: var(--oscuro); color: var(--crema); }
 .agenda-rangos { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .agenda-rango {
   display: flex;
@@ -1089,6 +1123,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 .cita p { margin: 0 0 4px; }
 .cita-nombre { font-weight: 600; }
 .cita-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* "Reprogramar" y "Marcar como completada" (botón solo, en su propio renglón) */
+.cita .cita-accion { margin: 8px 0 0; }
+/* "Reprogramada por el especialista (antes: ...)" */
+.cita .cita-nota { margin-top: 4px; font-size: 0.875rem; }
 
 /* Estado con ícono y texto (no solo color). Contraste mayor a 7:1 */
 .estado-cita {
@@ -1112,6 +1150,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 .cita-cancelar summary { list-style: none; width: fit-content; }
 .cita-cancelar summary::-webkit-details-marker { display: none; }
 .cita-cancelar[open] summary { margin-bottom: 8px; }
+/* Dentro de la fila de botones: sin margen extra, y al abrir la pregunta
+   ocupa todo el ancho para que el texto se lea bien */
+.cita-botones .cita-cancelar { margin-top: 0; }
+.cita-botones .cita-cancelar[open] { flex-basis: 100%; }
 .boton-confirmar { background: var(--oscuro); color: var(--blanco); }
 .boton-peligro { background: #7F1D1D; color: var(--blanco); }
 .cita .boton-chico:focus-visible,
