@@ -1,0 +1,39 @@
+{% extends 'base_acceso.html' %}
+
+{# Seguimiento público: folio + correo de contacto. Muestra solo el estado, nunca el contenido. #}
+
+{% block titulo %}Seguimiento de un reporte{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1>Seguimiento de un reporte</h1>
+  <p>Escribe el folio que te dimos y el correo que usaste al reportar.</p>
+
+  {% if incidencia %}
+    <ul class="soporte-lista">
+      {% include 'ayuda/tarjeta_reporte.html' %}
+    </ul>
+  {% endif %}
+
+  {% if aviso or form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% if aviso %}<p>{{ aviso }}</p>{% endif %}
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    {% include 'includes/campo.html' with campo=form.folio %}
+    {% include 'includes/campo.html' with campo=form.correo %}
+    <button type="submit" class="boton boton-principal">Consultar</button>
+  </form>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  {% if not user.is_authenticated %}
+    <p>¿Tienes cuenta? <a href="{% url 'entrar' %}?next={% url 'mis_reportes' %}">Inicia sesión</a> para ver todos tus reportes.</p>
+  {% endif %}
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}

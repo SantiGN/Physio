@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+
+{# Seguimiento: reportes de quien tiene la sesión iniciada (nunca los de otra persona). #}
+
+{% block titulo %}Mis reportes{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <h1>Mis reportes</h1>
+
+  {% if pagina.object_list %}
+    {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de reportes' %}
+    <ul class="soporte-lista">
+      {% for incidencia in pagina.object_list %}
+        {% include 'ayuda/tarjeta_reporte.html' %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="aviso"><p>Todavía no has enviado reportes con esta cuenta.</p></div>
+  {% endif %}
+  <p class="ayuda-texto">¿Reportaste sin iniciar sesión?
+    <a href="{% url 'seguimiento_reporte' %}">Consulta tu reporte con el folio</a>.</p>
+{% endblock %}
+
+{% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}

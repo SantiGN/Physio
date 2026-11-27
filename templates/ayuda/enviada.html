@@ -1,19 +1,24 @@
 {% extends 'base_acceso.html' %}
 
-{# Confirmación con el folio. Se muestra una sola vez (el folio sale de la sesión). #}
+{# Confirmación con el folio (diseño "Reportar enviado"). Se muestra una sola vez: el folio sale de la sesión. #}
 
 {% block titulo %}Recibimos tu reporte{% endblock %}
 
 {% block contenido %}
   {% include 'ayuda/estilos.html' %}
-  <h1 class="ayuda-titulo">Recibimos tu reporte</h1>
+  <div class="enviada-icono" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+  </div>
+  <h1 class="ayuda-titulo enviada-titulo">Gracias, recibimos tu reporte</h1>
+  <p class="ayuda-texto enviada-texto">Soporte lo revisará en menos de 48 horas y te responderá al correo que nos diste.</p>
   <div class="ayuda-folio" role="status">
-    <p>Tu folio es</p>
+    <p>Folio del reporte</p>
     <p class="ayuda-folio-numero">{{ folio }}</p>
   </div>
-  <p class="ayuda-texto">Guárdalo: te lo pediremos si nos escribes sobre este reporte.
-    Te responderemos al correo que nos diste.</p>
+  <p class="ayuda-texto">Guárdalo: lo necesitas para consultar el estado de tu reporte.</p>
   <a class="boton boton-principal" href="{% url 'inicio' %}">Ir al inicio</a>
+  <a class="boton boton-secundario enviada-seguimiento"
+     href="{% if user.is_authenticated %}{% url 'mis_reportes' %}{% else %}{% url 'seguimiento_reporte' %}{% endif %}">Ver seguimiento de mis reportes</a>
 {% endblock %}
 
 {% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}

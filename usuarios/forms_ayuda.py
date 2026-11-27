@@ -35,6 +35,20 @@ class VariasImagenesField(forms.FileField):
         return [revisar_uno(data, initial)] if data else []
 
 
+class SeguimientoForm(forms.Form):
+    """Consulta pública del estado de un reporte: folio + correo de contacto."""
+
+    folio = forms.CharField(
+        label='Folio del reporte', max_length=20,
+        widget=forms.TextInput(attrs={'placeholder': 'INC-2026-000123', 'autocomplete': 'off'}),
+        error_messages={'required': 'Escribe el folio de tu reporte.'})
+    correo = forms.EmailField(
+        label='Correo de contacto',
+        widget=forms.EmailInput(attrs={'placeholder': 'tucorreo@ejemplo.com'}),
+        error_messages={'required': 'Escribe el correo que usaste en el reporte.',
+                        'invalid': 'Escribe un correo válido.'})
+
+
 class IncidenciaForm(forms.ModelForm):
     """"Cuéntanos qué pasó": descripción, hasta 3 fotos y correo para responder.
 

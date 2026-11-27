@@ -1,0 +1,14 @@
+{% comment %}
+  Tarjeta de un reporte para quien lo envió: folio, estado (texto + borde), tipo y fechas.
+  No incluye la descripción ni las notas de Soporte. Uso: include con incidencia=...
+{% endcomment %}<li class="soporte-tarjeta">
+  <p class="soporte-tarjeta-cabecera">
+    <span class="soporte-folio">{{ incidencia.folio }}</span>
+    {% include 'ayuda/estado.html' with incidencia=incidencia %}
+  </p>
+  <p>{{ incidencia.get_tipo_display }}</p>
+  <p class="soporte-dato">Enviado el {{ incidencia.fecha_creacion|date:"j \d\e F \d\e Y, G:i" }}</p>
+  {% if incidencia.fecha_cierre %}
+    <p class="soporte-dato">Resuelto el {{ incidencia.fecha_cierre|date:"j \d\e F \d\e Y, G:i" }}</p>
+  {% endif %}
+</li>
