@@ -14,7 +14,7 @@ Soporte (solo rol soporte; otro rol: 403; sin sesión: a Entrar):
 """
 from urllib.parse import urlencode
 
-from axes.helpers import get_client_ip_address
+from .ip import obtener_ip
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -59,7 +59,7 @@ def supero_el_limite(request, nombre):
     Igual que en Recuperar contraseña: se cuenta cada envío del formulario (sea
     válido o no), así nadie puede hacer intentos sin límite.
     """
-    clave = f'{nombre}:{get_client_ip_address(request)}'
+    clave = f'{nombre}:{obtener_ip(request)}'
     cache.add(clave, 0, timeout=3600)  # crea el contador (1 hora) solo la primera vez
     return cache.incr(clave) > ENVIOS_MAX_POR_HORA
 
