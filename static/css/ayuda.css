@@ -133,3 +133,12 @@
 .soporte-imagenes a:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
 .soporte-regresar { margin: 24px 0 0; }
 .formulario + .subtitulo { margin-top: 24px; }
+
+/* ===== Incidencia enviada ===== */
+.enviada-icono {
+  display: flex; align-items: center; justify-content: center;
+  width: 88px; height: 88px; margin: 8px auto 20px;
+  background: var(--crema); color: var(--oscuro); border-radius: 24px;
+}
+.enviada-titulo, .enviada-texto { text-align: center; }
+.enviada-seguimiento { margin-top: 12px; }

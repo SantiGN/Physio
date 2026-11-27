@@ -23,6 +23,8 @@
       <span>Reportar un fallo</span>{% include 'ayuda/flecha.html' %}</a></li>
     <li><a class="ayuda-opcion" href="{% url 'reportar_incidencia' 'otro' %}">
       <span>Otro</span>{% include 'ayuda/flecha.html' %}</a></li>
+    <li><a class="ayuda-opcion" href="{% if user.is_authenticated %}{% url 'mis_reportes' %}{% else %}{% url 'seguimiento_reporte' %}{% endif %}">
+      <span>Seguimiento de mis reportes</span>{% include 'ayuda/flecha.html' %}</a></li>
   </ul>
 {% endblock %}
 

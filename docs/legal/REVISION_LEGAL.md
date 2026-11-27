@@ -77,6 +77,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Modelo `HorarioAtencion`.**
   - **Modelo `Cita`:** paciente, especialista, fecha y hora, estado, hora anterior y quién reprogramó.
   - **Modelos `Incidencia` e `ImagenIncidencia`:** correo de contacto, descripción, hasta 3 imágenes, reportante, notas.
+  - **Seguimiento de reportes:** quien reportó ve el estado (nunca las notas) en "Mis reportes" (con sesión) o con folio + correo (sin sesión, con límite de 5 consultas por hora por IP y el mismo aviso si no coincide).
   - **django-axes:** guarda los intentos de inicio de sesión con IP, navegador y usuario. Por defecto también guarda los accesos correctos.
   - **Caché:** contadores por IP de 1 hora.
   - **Cookies:** solo las de sesión y CSRF.

@@ -31,7 +31,8 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 
-from .forms_ayuda import CambiarEstadoForm, EscalarForm, IncidenciaForm, OlvideUsuarioForm
+from .forms_ayuda import (
+    CambiarEstadoForm, EscalarForm, IncidenciaForm, OlvideUsuarioForm, SeguimientoForm)
 from .models import ImagenIncidencia, Incidencia, Usuario
 
 # Envíos máximos por IP en una hora (incidencias y "Olvidé mi usuario", cada uno
@@ -165,6 +166,60 @@ def incidencia_enviada(request):
     if not folio:
         return redirect('ayuda')
     return render(request, 'ayuda/enviada.html', {'folio': folio})
+
+
+# ===== Seguimiento de reportes =====
+
+AVISO_SIN_REPORTE = 'No encontramos un reporte con esos datos. Revisa el folio y el correo.'
+
+
+class MisReportesView(LoginRequiredMixin, TemplateView):
+    """Reportes que envió quien tiene la sesión iniciada. Nunca los de otra persona.
+
+    Solo muestra folio, tipo, fecha y estado: las notas de Soporte no se ven.
+    """
+
+    template_name = 'ayuda/mis_reportes.html'
+    por_pagina = 10
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        incidencias = Incidencia.objects.filter(reportante=self.request.user)
+        contexto['pagina'] = Paginator(incidencias, self.por_pagina).get_page(
+            self.request.GET.get('pagina'))
+        return contexto
+
+
+class SeguimientoReporteView(View):
+    """Consulta pública (sin sesión) del estado de un reporte con folio + correo.
+
+    - Si no coincide el par, siempre el mismo aviso: no se puede averiguar qué folios
+      existen ni qué correos los enviaron.
+    - Límite de ENVIOS_MAX_POR_HORA consultas por IP.
+    - Solo se muestran folio, tipo, fecha y estado (ni descripción ni notas).
+    """
+
+    template_name = 'ayuda/seguimiento.html'
+
+    def get(self, request):
+        return render(request, self.template_name, {'form': SeguimientoForm()})
+
+    def post(self, request):
+        if supero_el_limite(request, 'seguimiento'):
+            form = SeguimientoForm(initial={'folio': request.POST.get('folio', '')})
+            return render(request, self.template_name,
+                          {'form': form, 'aviso': AVISO_DEMASIADOS_ENVIOS}, status=429)
+        form = SeguimientoForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, {'form': form}, status=400)
+        incidencia = Incidencia.objects.filter(
+            folio=form.cleaned_data['folio'].strip().upper(),
+            correo_contacto__iexact=form.cleaned_data['correo']).first()
+        if incidencia is None:
+            return render(request, self.template_name,
+                          {'form': form, 'aviso': AVISO_SIN_REPORTE}, status=404)
+        return render(request, self.template_name,
+                      {'form': SeguimientoForm(), 'incidencia': incidencia})
 
 
 def puede_ver_incidencias(usuario):

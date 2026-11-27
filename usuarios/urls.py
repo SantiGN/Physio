@@ -65,6 +65,9 @@ urlpatterns = [
     path('ayuda/olvide-usuario/', views_ayuda.OlvideUsuarioView.as_view(), name='olvide_usuario'),
     path('ayuda/olvide-usuario/enviado/', TemplateView.as_view(
         template_name='ayuda/olvide_usuario_enviado.html'), name='olvide_usuario_enviado'),
+    path('ayuda/mis-reportes/', views_ayuda.MisReportesView.as_view(), name='mis_reportes'),
+    path('ayuda/seguimiento/', views_ayuda.SeguimientoReporteView.as_view(),
+         name='seguimiento_reporte'),
     path('ayuda/enviada/', views_ayuda.incidencia_enviada, name='incidencia_enviada'),
     # <categoria> es una lista cerrada (views_ayuda.CATEGORIAS); otra palabra da 404
     path('ayuda/reportar/<slug:categoria>/', views_ayuda.ReportarIncidenciaView.as_view(),

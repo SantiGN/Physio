@@ -143,7 +143,8 @@ CLAUSULAS_TERMINOS = [
         'Política de privacidad se actualizarán antes de que entre en funcionamiento.',
         'Reportes: cualquier persona, con o sin cuenta, puede reportar un problema desde Ayuda. '
         'Cada reporte recibe un folio. El personal de Soporte lo revisa, lo atiende y, si hace '
-        'falta, lo escala al Administrador. La opción de reportar directamente a un usuario '
+        'falta, lo escala al Administrador. Puedes consultar el estado de tu reporte con tu '
+        'cuenta o, sin cuenta, con el folio y el correo que diste. La opción de reportar directamente a un usuario '
         'todavía no está disponible; mientras tanto, usa el formulario de Ayuda.',
         'Moderación: si un contenido o una conducta incumple estos términos, Physio puede '
         'retirar el contenido, rechazar o regresar a pendiente la verificación de un '
@@ -243,7 +244,8 @@ CLAUSULAS_PRIVACIDAD = [
         'cambió.',
         'De los reportes enviados desde Ayuda: correo de contacto, descripción del problema, '
         'hasta tres imágenes, el folio, tu cuenta si enviaste el reporte con sesión iniciada, '
-        'y las notas que agregan Soporte y el Administrador al atenderlo.',
+        'y las notas que agregan Soporte y el Administrador al atenderlo. Quien envió el reporte '
+        'puede ver su estado (no las notas internas) con su cuenta o con el folio y el correo.',
         'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
         'sesión, contadores temporales por dirección IP para limitar intentos, y las cookies '
         'necesarias para mantener tu sesión y proteger los formularios. Physio no usa cookies '
