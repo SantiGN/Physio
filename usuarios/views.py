@@ -1,7 +1,6 @@
 from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
-from axes.helpers import get_client_ip_address
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -35,6 +34,7 @@ from .citas import (
     texto_de_cita,
 )
 from .especialidades import ESPECIALIDADES
+from .ip import obtener_ip
 from .almacen import almacen_documentos
 from .forms import (
     CambiarContrasenaForm,
@@ -219,7 +219,7 @@ class RecuperarContrasenaView(PasswordResetView):
         return f'{url}?{urlencode({"desde": desde})}' if desde in ORIGENES_RECUPERAR else url
 
     def post(self, request, *args, **kwargs):
-        clave = f'recuperar:{get_client_ip_address(request)}'
+        clave = f'recuperar:{obtener_ip(request)}'
         # add() crea el contador con vencimiento de 1 hora solo la primera vez
         cache.add(clave, 0, timeout=3600)
         if cache.incr(clave) > settings.RECUPERAR_MAX_POR_HORA:

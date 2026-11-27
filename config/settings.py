@@ -36,6 +36,13 @@ CSRF_FAILURE_VIEW = 'usuarios.views.error_csrf'
 # Lista separada por comas en .env, por ejemplo: ALLOWED_HOSTS=127.0.0.1,localhost
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=Csv())
 
+# Orígenes https que pueden enviar formularios (necesario con un túnel), separados por comas:
+# CSRF_TRUSTED_ORIGINS=https://algo.trycloudflare.com
+CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
+
+# True solo si la app se abre por Cloudflare: la IP real sale de CF-Connecting-IP
+DETRAS_DE_CLOUDFLARE = config('DETRAS_DE_CLOUDFLARE', default=False, cast=bool)
+
 
 # Application definition
 
@@ -187,6 +194,7 @@ AXES_FAILURE_LIMIT = 5                      # 5 intentos fallidos...
 AXES_COOLOFF_TIME = timedelta(minutes=15)   # ...bloquean 15 minutos
 # Se bloquea la pareja usuario + IP: nadie puede bloquear la cuenta de otra persona
 AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
+AXES_CLIENT_IP_CALLABLE = 'usuarios.ip.obtener_ip'  # ver usuarios/ip.py
 AXES_RESET_ON_SUCCESS = True                # un acceso correcto reinicia el contador
 AXES_LOCKOUT_TEMPLATE = 'usuarios/bloqueado.html'
 
