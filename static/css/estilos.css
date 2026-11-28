@@ -1340,3 +1340,114 @@ a.barra-usuario:hover { text-decoration: underline; }
 
 /* Tira de pestañas y grupos del formulario (también en el teléfono: igual que antes) */
 .grupo-formulario { display: flex; flex-direction: column; gap: 12px; }
+
+/* ===== Reseñas (RF-10, RF-11) ===== */
+
+/* Estrellas: llenas = relleno; vacías = solo contorno (forma distinta, no solo color) */
+.estrellas { display: inline-flex; align-items: center; gap: 1px; vertical-align: -2px; }
+.estrella { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.estrella-llena { fill: currentColor; }
+
+/* "4.6 [estrella] (12 reseñas)" */
+.promedio { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.promedio .estrella { vertical-align: -2px; }
+.perfil-promedio { margin: 0 0 4px; }
+.perfil-promedio a { color: var(--blanco); text-decoration: underline; }
+.perfil-promedio a:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+.tarjeta-especialista-promedio { margin: 0; }
+.resenas-resumen { margin: 0 0 12px; font-size: 1.0625rem; }
+
+/* Lista de reseñas: una tarjeta crema por reseña dentro de la tarjeta del perfil */
+.resenas { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.resena {
+  padding: 12px 16px;
+  background: var(--crema);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+}
+.resena p { margin: 0 0 4px; }
+.resena-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.resena-autor { font-weight: 600; }
+.resena-fecha { font-size: 0.8125rem; }
+.resena-texto { font-style: italic; }
+.resena-cita { display: inline-flex; align-items: center; gap: 4px; font-size: 0.875rem; }
+.resena-nota { margin-top: 8px; font-size: 0.875rem; }
+
+/* Comentarios debajo de la reseña: con sangría y una línea a la izquierda */
+.resena-comentarios { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px;
+  border-left: 3px solid var(--azul-medio); display: grid; gap: 8px; }
+.resena-comentario p { margin: 0; }
+.resena-comentario-autor { font-weight: 600; font-size: 0.875rem; }
+
+/* "Comentar": <details> abre el formulario (sin JavaScript) */
+.resena-comentar { margin-top: 8px; }
+.resena-comentar summary { list-style: none; width: fit-content; }
+.resena-comentar summary::-webkit-details-marker { display: none; }
+.resena-comentar[open] summary { margin-bottom: 8px; }
+.formulario-comentario { display: flex; flex-direction: column; gap: 8px; }
+.formulario-comentario .campo textarea { background: var(--blanco); border: 1px solid var(--azul-medio); min-height: 72px; }
+.formulario-comentario .ayuda { color: var(--oscuro); }
+.resena .boton-chico:focus-visible,
+.resena summary:focus-visible,
+.resena textarea:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+.paginacion-resenas { margin-top: 12px; }
+
+/* Mis citas: "Ya calificaste esta cita [estrellas]" */
+.cita .cita-calificada { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-weight: 500; }
+
+/* Mi perfil: "Mis reseñas" */
+.mi-perfil-resenas { margin-top: 24px; }
+
+/* Calificar: cinco botones de opción con forma de estrella y su número */
+.calificar-estrellas { margin: 0; padding: 0; border: 0; min-width: 0; }
+.calificar-estrellas legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
+.calificar-estrellas .ayuda { margin: 8px 0 0; }
+.estrellas-opciones { display: flex; gap: 8px; }
+/* El botón nativo queda fuera de vista pero se usa con Tab y las flechas */
+.estrella-radio { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.estrella-opcion {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--alto-tocable);
+  padding: 6px 0;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 2px solid transparent;
+  border-radius: var(--radio);
+  font-weight: 600;
+  cursor: pointer;
+}
+/* Sin elegir: todas vacías (solo contorno). La elegida y las anteriores se llenan
+   (de la 1 a la elegida); la elegida lleva además borde oscuro. */
+.estrella-opcion .estrella { fill: none; }
+.estrella-radio:checked + .estrella-opcion .estrella,
+.estrella-opcion:has(~ .estrella-radio:checked) .estrella { fill: currentColor; }
+.estrella-radio:checked + .estrella-opcion { border-color: var(--oscuro); }
+.estrella-radio:focus-visible + .estrella-opcion { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+/* Al pasar el mouse: vista previa de la 1 a la estrella señalada (la elegida no cambia).
+   Solo en pantallas con mouse, para que en el celular no se quede "pegada". */
+@media (hover: hover) {
+  .estrellas-opciones:hover .estrella-opcion .estrella { fill: none; }
+  .estrellas-opciones:hover .estrella-opcion:hover .estrella,
+  .estrellas-opciones:hover .estrella-opcion:has(~ .estrella-opcion:hover) .estrella { fill: currentColor; }
+}
+
+/* Aviso "Tu reseña será pública...": cambia con la casilla "Publicar sin mi nombre"
+   sin JavaScript. Si el navegador no entiende :has, el servidor ya eligió el texto. */
+.formulario-calificar .aviso-publica { margin: 0; }
+.formulario-calificar:has(.casilla-anonima:checked) .aviso-con-nombre { display: none; }
+.formulario-calificar:has(.casilla-anonima:checked) .aviso-sin-nombre { display: inline; }
+.formulario-calificar:has(.casilla-anonima:not(:checked)) .aviso-con-nombre { display: inline; }
+.formulario-calificar:has(.casilla-anonima:not(:checked)) .aviso-sin-nombre { display: none; }
+
+/* Moderación: una reseña o comentario oculto se ve con borde punteado y su motivo
+   (texto + borde, no solo color) */
+.resena-oculta { background: var(--blanco); border-style: dashed; }
+.resena-moderada { display: flex; align-items: center; gap: 6px; font-style: italic; font-size: 0.9375rem; }
+li.resena-moderada { font-size: 0.875rem; }
+.cita-moderada { margin-top: 8px; padding: 8px 12px; background: var(--blanco);
+  border: 1px dashed var(--oscuro); border-radius: var(--radio); font-size: 0.875rem; }
+.cita-moderada a { color: var(--oscuro); font-weight: 600; }

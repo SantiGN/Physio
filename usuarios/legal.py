@@ -6,7 +6,7 @@ Cómo está armado:
 - Los datos que todavía no sabemos van entre corchetes, por ejemplo
   [Domicilio]. Se ven en la página a propósito: hay que llenarlos antes de publicar.
 - Los textos describen lo que la app hace HOY. Las funciones que todavía no
-  existen (chat, reseñas, códigos de descuento, reportar a un usuario) se
+  existen (chat, códigos de descuento, reportar a un usuario) se
   mencionan como "todavía no disponible".
 - Antes de publicar, un abogado debe revisar todo. El detalle de en qué
   artículo se basa cada sección y las preguntas pendientes están en
@@ -22,8 +22,9 @@ from django.conf import settings
 
 from .agenda import DIAS_CALENDARIO
 from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
+from .models import ComentarioResena, Resena
 
-ULTIMA_ACTUALIZACION = '25 de noviembre de 2026'
+ULTIMA_ACTUALIZACION = '27 de noviembre de 2026'
 
 # Datos que todavía no sabemos. Se muestran tal cual en la página.
 RESPONSABLE = '[Nombre o razón social del responsable]'
@@ -34,6 +35,8 @@ CIUDAD_JURISDICCION = '[Ciudad de jurisdicción]'
 # Reglas reales de la app que aparecen en los textos. Se leen de donde viven
 # (agenda.py, citas.py y settings.py): si cambian allá, el texto cambia solo.
 MINUTOS_SESION = settings.SESION_INACTIVIDAD_MINUTOS
+MAX_RESENA = Resena.MAX_COMENTARIO
+MAX_COMENTARIO_RESENA = ComentarioResena.MAX_COMENTARIO
 
 
 @dataclass(frozen=True)
@@ -57,8 +60,8 @@ CLAUSULAS_TERMINOS = [
     )),
     Clausula('Descripción del servicio', (
         'Physio es una plataforma que conecta a pacientes con especialistas en fisioterapia. '
-        'Permite buscar especialistas verificados, consultar su perfil y su horario, y '
-        'solicitar, reprogramar y cancelar citas.',
+        'Permite buscar especialistas verificados, consultar su perfil, su horario y sus '
+        'reseñas, solicitar, reprogramar y cancelar citas, y calificar las citas completadas.',
         'Physio no presta atención médica ni servicios de fisioterapia, no diagnostica, no '
         'receta y no es parte de la relación entre el paciente y el especialista. Cada '
         'especialista es el único responsable de la atención, el diagnóstico y el tratamiento '
@@ -86,7 +89,8 @@ CLAUSULAS_TERMINOS = [
         'temporalmente.',
         'Puedes eliminar tu cuenta cuando quieras desde Mi cuenta, escribiendo tu contraseña '
         'para confirmar. La eliminación es inmediata y no se puede deshacer: se borran tu '
-        'cuenta, tu perfil, tu foto, tus documentos de verificación, tu horario y tus citas. '
+        'cuenta, tu perfil, tu foto, tus documentos de verificación, tu horario, tus citas y '
+        'las reseñas y comentarios ligados a ellas. '
         'Lo que se conserva después de eliminar la cuenta se explica en la Política de '
         'privacidad.',
         'Physio puede suspender o desactivar una cuenta que incumpla estos términos, conforme '
@@ -151,12 +155,34 @@ CLAUSULAS_TERMINOS = [
         'especialista, y suspender o desactivar la cuenta.',
     )),
     Clausula('Reseñas y comentarios', (
-        'Esta función todavía no está disponible en Physio. Cuando se habilite: ver las reseñas '
-        'no requerirá sesión; escribir o comentar una reseña sí. Las reseñas deberán basarse en '
-        'una experiencia real, no deberán incluir datos personales ni de salud de otras '
-        'personas, insultos, contenido discriminatorio ni publicidad, y Physio podrá retirar '
-        'las que incumplan estas reglas. Estos términos se actualizarán antes de que entre en '
-        'funcionamiento.',
+        'Cualquier persona, con o sin cuenta, puede ver las reseñas del perfil de un '
+        'especialista. Escribir o comentar una reseña requiere iniciar sesión; después de '
+        'iniciar sesión regresas a la misma página.',
+        'Calificar: solo el paciente de una cita puede calificarla, solo cuando el especialista '
+        'la marcó como "completada" y una sola vez por cita. La reseña lleva de 1 a 5 estrellas '
+        f'y, si quieres, un comentario de hasta {MAX_RESENA} caracteres. Una vez enviada, no se '
+        'puede editar.',
+        'Comentar: solo puede comentar una reseña el paciente que tuvo una cita completada con '
+        'ese mismo especialista y que no es el autor de la reseña. Cada paciente puede dejar un '
+        f'comentario por reseña, de hasta {MAX_COMENTARIO_RESENA} caracteres.',
+        'Las reseñas y los comentarios son públicos y se muestran con tu nombre y la inicial de '
+        'tu apellido, la fecha y las estrellas. Al calificar puedes marcar "Publicar sin mi '
+        'nombre": tu reseña aparecerá como "Paciente de Physio" y el especialista tampoco verá '
+        'tu nombre; el Administrador sí puede saber quién la escribió, para moderar. El perfil '
+        'muestra el promedio y el número de reseñas, y el buscador puede ordenar a los '
+        'especialistas por su calificación.',
+        'Las reseñas deben basarse en una experiencia real y no deben incluir datos personales '
+        'ni de salud de otras personas, insultos, contenido discriminatorio ni publicidad. Te '
+        'recomendamos no escribir detalles de tu propia salud.',
+        'Moderación: una reseña nunca se oculta por ser negativa. Solo el Administrador de '
+        'Physio puede ocultar una reseña o un comentario, y solo por uno de estos motivos: '
+        'lenguaje ofensivo, datos personales, spam o reseña falsa, o contenido ilegal. Physio '
+        'guarda el motivo, quién la ocultó y cuándo. La reseña oculta no desaparece: en el '
+        'perfil se muestra "Reseña ocultada por moderación" con el motivo, sin el texto ni el '
+        'nombre. Su calificación sigue contando en el promedio, salvo que el motivo sea spam o '
+        'reseña falsa.',
+        'Si ocultan tu reseña, verás el motivo en Mis citas y podrás pedir una revisión desde '
+        'Ayuda. El especialista no puede ocultar, editar ni borrar las reseñas que recibe.',
     )),
     Clausula('Datos personales y privacidad', (
         'Physio trata tus datos personales conforme a la Ley Federal de Protección de Datos '
@@ -242,6 +268,10 @@ CLAUSULAS_PRIVACIDAD = [
         'De las citas: paciente, especialista, fecha y hora, estado (solicitada, confirmada, '
         'rechazada, cancelada o completada) y, si se reprogramó, la hora anterior y quién la '
         'cambió.',
+        'De las reseñas: la cita calificada, las estrellas (de 1 a 5), el comentario si lo '
+        'escribes, si pediste publicarla sin tu nombre, la fecha y, si se ocultó, el motivo, '
+        'quién la ocultó y cuándo. De los comentarios a una reseña: quién lo escribió, el '
+        'texto, la fecha y, si se ocultó, el motivo, quién y cuándo.',
         'De los reportes enviados desde Ayuda: correo de contacto, descripción del problema, '
         'hasta tres imágenes, el folio, tu cuenta si enviaste el reporte con sesión iniciada, '
         'y las notas que agregan Soporte y el Administrador al atenderlo. Quien envió el reporte '
@@ -254,9 +284,10 @@ CLAUSULAS_PRIVACIDAD = [
     )),
     Clausula('Datos sensibles de salud', (
         'La Ley considera sensibles los datos que pueden revelar tu estado de salud. En Physio '
-        'pueden ser sensibles: las citas que solicitas con un fisioterapeuta y su historial, y '
-        'lo que escribas sobre tu salud en un reporte de Ayuda. Cuando existan el chat y las '
-        'reseñas, también podrán serlo los mensajes y las reseñas que escribas.',
+        'pueden ser sensibles: las citas que solicitas con un fisioterapeuta y su historial, lo '
+        'que escribas sobre tu salud en un reporte de Ayuda, y tus reseñas y comentarios, que '
+        'son públicos y revelan que fuiste paciente de ese especialista. Cuando exista el chat, '
+        'también podrán serlo los mensajes que escribas.',
         'Para tratar estos datos necesitamos tu consentimiento expreso y por escrito. Lo das '
         'al registrarte, marcando la casilla "Acepto el tratamiento de mis datos personales '
         'sensibles (de salud) conforme al Aviso de privacidad", que es distinta de la de los '
@@ -270,7 +301,8 @@ CLAUSULAS_PRIVACIDAD = [
         'al iniciar sesión; mostrar el perfil público de los especialistas verificados; '
         'verificar a los especialistas; permitirte solicitar, reprogramar, cancelar y dar '
         'seguimiento a tus citas, y dar a conocer al especialista que elijas tu nombre y los '
-        'datos de la cita; enviarte por correo tu usuario o el enlace para recuperar tu '
+        'datos de la cita; publicar las reseñas y comentarios que escribas y calcular el '
+        'promedio de cada especialista; enviarte por correo tu usuario o el enlace para recuperar tu '
         'contraseña cuando lo pidas; atender tus reportes de Ayuda; proteger la plataforma '
         'contra accesos indebidos y abusos; moderar el contenido, y cumplir obligaciones '
         'legales y requerimientos de autoridad.',
@@ -304,6 +336,13 @@ CLAUSULAS_PRIVACIDAD = [
         'precios, edad (si registró su fecha de nacimiento), credenciales, trayectoria, horario '
         'disponible y, solo si él lo activa, su teléfono. El correo electrónico nunca se '
         'muestra. Los pacientes no tienen perfil público.',
+        'Reseñas y comentarios: cualquier persona, con o sin cuenta, puede ver las reseñas y '
+        'comentarios de un especialista, con el nombre y la inicial del apellido de quien los '
+        'escribió (o "Paciente de Physio" si la reseña se publicó sin nombre), la fecha y las '
+        'estrellas. Nunca se muestran tu apellido completo, tu usuario ni tu correo. De una '
+        'reseña oculta solo se muestra que fue ocultada y el motivo. El especialista ve las '
+        'reseñas que recibe igual que el público. El Administrador puede verlas todas, '
+        'incluidos el texto de las ocultas y el autor de las publicadas sin nombre.',
         'Transferencias: Physio no vende ni renta tus datos. Al solicitar una cita, tu nombre y '
         'los datos de la cita se comunican al especialista que elegiste, porque es necesario '
         'para el servicio que pediste. También podemos comunicar datos a autoridades cuando una '
@@ -352,9 +391,12 @@ CLAUSULAS_PRIVACIDAD = [
     Clausula('Cuánto tiempo guardamos tus datos', (
         'Guardamos tus datos mientras tengas una cuenta en Physio.',
         'Al eliminar tu cuenta se borran de inmediato tu cuenta, tu perfil y tu foto, tus '
-        'documentos de verificación y sus archivos, tu horario y tus citas. Las citas se '
-        'borran también para la otra parte: si un especialista elimina su cuenta, sus pacientes '
-        'dejan de ver esas citas.',
+        'documentos de verificación y sus archivos, tu horario, tus citas, las reseñas de esas '
+        'citas y tus comentarios. Las citas se borran también para la otra parte: si un '
+        'especialista elimina su cuenta, sus pacientes dejan de ver esas citas y se borran las '
+        'reseñas que recibió; si un paciente elimina su cuenta, se borran sus reseñas.',
+        'Las reseñas y comentarios ocultos por el Administrador se conservan, sin mostrar su '
+        'texto, mientras exista la cuenta, para poder atender una solicitud de revisión.',
         'Se conservan después de eliminar la cuenta, sin vínculo con ella: los reportes que '
         'hayas enviado desde Ayuda (con su correo de contacto, descripción e imágenes), los '
         'registros técnicos de inicio de sesión y el historial de cambios del panel de '
@@ -372,8 +414,9 @@ CLAUSULAS_PRIVACIDAD = [
         'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda; cierre '
         f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
         'los formularios contra envíos desde otros sitios.',
-        'Cada pantalla que muestra o cambia una cita, un documento, un perfil o un reporte '
-        'revisa que te pertenezca o que tengas permiso para verlo. Los documentos de '
+        'Cada pantalla que muestra o cambia una cita, un documento, un perfil, una reseña o un '
+        'reporte revisa que te pertenezca o que tengas permiso para verlo. Los textos de las '
+        'reseñas y comentarios se muestran siempre como texto, sin interpretar código. Los documentos de '
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
         'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
         'tiene permiso. Las imágenes de los reportes solo las ven Soporte y el Administrador.',

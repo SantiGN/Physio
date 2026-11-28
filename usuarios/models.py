@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -540,6 +540,198 @@ class Cita(models.Model):
 
     def completar(self, ahora):
         return self._cambiar_estado(self.Estado.COMPLETADA, Cita.puede_completarse, ahora)
+
+
+# ===== Reseñas (RF-10, RF-11, RF-13) =====
+
+NOMBRE_ANONIMO = 'Paciente de Physio'
+
+
+class MotivoOcultar(models.TextChoices):
+    """Lista cerrada de motivos para ocultar una reseña o un comentario (RF-13).
+
+    Una reseña NUNCA se oculta por ser negativa: solo por uno de estos motivos.
+    """
+    OFENSIVO = 'ofensivo', 'Lenguaje ofensivo'
+    DATOS_PERSONALES = 'datos_personales', 'Datos personales'
+    SPAM_FALSA = 'spam_falsa', 'Spam o reseña falsa'
+    ILEGAL = 'ilegal', 'Contenido ilegal'
+
+
+# Motivos con los que la calificación de una reseña oculta SIGUE contando en el
+# promedio: la opinión del paciente era real, solo se retira el texto. Con
+# "spam o reseña falsa" no cuenta, porque esa calificación no es real.
+MOTIVOS_QUE_CUENTAN = (MotivoOcultar.OFENSIVO, MotivoOcultar.DATOS_PERSONALES,
+                       MotivoOcultar.ILEGAL)
+
+
+class ModeracionMixin(models.Model):
+    """Campos y reglas para ocultar con motivo. Lo usan Resena y ComentarioResena.
+
+    visible = False siempre lleva un motivo de la lista (lo revisa la base de
+    datos). oculta_por y oculta_en dicen quién la ocultó y cuándo.
+    Para cambiarlo usa ocultar() y mostrar(): llenan y borran los tres campos juntos.
+    """
+
+    visible = models.BooleanField('visible', default=True)
+    motivo_oculta = models.CharField(
+        'motivo para ocultar', max_length=20, choices=MotivoOcultar.choices, blank=True,
+        help_text='Obligatorio para ocultar. Nunca se oculta algo solo por ser negativo.')
+    oculta_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        verbose_name='ocultado por')
+    oculta_en = models.DateTimeField('ocultado en', null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    def clean(self):
+        super().clean()
+        if not self.visible and not self.motivo_oculta:
+            raise ValidationError({'motivo_oculta': 'Elige el motivo para ocultarlo.'})
+
+    def ocultar(self, motivo, admin):
+        """Oculta con un motivo de la lista. Devuelve False si el motivo no es válido."""
+        if motivo not in MotivoOcultar.values:
+            return False
+        self.visible = False
+        self.motivo_oculta = motivo
+        self.oculta_por = admin
+        self.oculta_en = timezone.now()
+        self.save(update_fields=['visible', 'motivo_oculta', 'oculta_por', 'oculta_en'])
+        return True
+
+    def mostrar(self):
+        """Lo vuelve a mostrar y borra el motivo (queda en el historial del admin)."""
+        self.visible = True
+        self.motivo_oculta = ''
+        self.oculta_por = None
+        self.oculta_en = None
+        self.save(update_fields=['visible', 'motivo_oculta', 'oculta_por', 'oculta_en'])
+
+
+def restriccion_motivo(nombre):
+    """En la base de datos: si está oculto, el motivo no puede estar vacío."""
+    return models.CheckConstraint(
+        condition=models.Q(visible=True) | ~models.Q(motivo_oculta=''), name=nombre)
+
+
+def nombre_abreviado(usuario):
+    """'Ana López García' -> 'Ana L.' (solo nombre e inicial del apellido).
+
+    Es lo único que se muestra en público del paciente que escribe una reseña
+    o un comentario: nunca su apellido completo, usuario ni correo.
+    """
+    nombre = ' '.join((usuario.first_name or '').split()) or 'Paciente'
+    apellido = (usuario.last_name or '').strip()
+    return f'{nombre} {apellido[0].upper()}.' if apellido else nombre
+
+
+class Resena(ModeracionMixin):
+    """Calificación que deja un paciente sobre una cita completada (RF-10).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idResena     -> id (lo crea Django)   citaID     -> cita
+      calificacion -> calificacion          comentario -> comentario
+      fecha        -> fecha                 visible    -> visible
+    Agregados en esta rama (anotarlos en la Fase 3): anonima, motivo_oculta,
+    oculta_por y oculta_en.
+    Reglas:
+    - Una reseña por cita (OneToOneField = único en la base de datos).
+    - Solo la escribe el paciente de esa cita y solo si está completada
+      (lo revisa la vista CalificarCitaView).
+    - anonima: en público (y para el especialista) sale "Paciente de Physio".
+      El administrador sí ve quién es en el panel.
+    - Ocultar (RF-13) lo hace solo el administrador, con un motivo de la lista.
+      La reseña oculta sigue en el perfil como "Reseña ocultada por moderación:
+      <motivo>", sin texto ni nombre. Su calificación cuenta en el promedio,
+      salvo con el motivo "spam o reseña falsa" (ver MOTIVOS_QUE_CUENTAN).
+    El especialista calificado es cita.especialista.
+    """
+
+    MAX_COMENTARIO = 500
+
+    # Si se borra la cita (al eliminar la cuenta del paciente o del especialista),
+    # se borra su reseña.
+    cita = models.OneToOneField(Cita, on_delete=models.CASCADE, related_name='resena')
+    calificacion = models.PositiveSmallIntegerField(
+        'calificación', validators=[MinValueValidator(1), MaxValueValidator(5)])
+    comentario = models.TextField('comentario', max_length=MAX_COMENTARIO, blank=True)
+    anonima = models.BooleanField(
+        'publicada sin nombre', default=False,
+        help_text='En público sale "Paciente de Physio". El especialista tampoco ve el nombre.')
+    fecha = models.DateTimeField('fecha', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'reseña'
+        verbose_name_plural = 'reseñas'
+        ordering = ['-fecha', '-pk']
+        constraints = [
+            # Segunda protección, en la propia base de datos: de 1 a 5 estrellas
+            models.CheckConstraint(
+                condition=models.Q(calificacion__gte=1, calificacion__lte=5),
+                name='resena_calificacion_1_a_5',
+            ),
+            restriccion_motivo('resena_oculta_con_motivo'),
+        ]
+
+    def __str__(self):
+        return f'Reseña {self.pk} ({self.calificacion} de 5)'
+
+    @property
+    def nombre_autor(self):
+        """Lo que se muestra en público y al especialista. Nunca el nombre completo."""
+        return NOMBRE_ANONIMO if self.anonima else nombre_abreviado(self.cita.paciente)
+
+    @property
+    def cuenta_en_promedio(self):
+        return self.visible or self.motivo_oculta in MOTIVOS_QUE_CUENTAN
+
+
+class ComentarioResena(ModeracionMixin):
+    """Comentario de un paciente debajo de una reseña (RF-11).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idComentario -> id (lo crea Django)   resenaID   -> resena
+      pacienteID   -> paciente              comentario -> comentario
+      fecha        -> fecha                 visible    -> visible
+    Agregados en esta rama: motivo_oculta, oculta_por y oculta_en.
+    Reglas:
+    - Solo comenta un paciente con una cita completada con el mismo especialista
+      de la reseña, y que no sea el autor (lo revisa la vista comentar_resena).
+    - Un comentario por paciente por reseña (restricción única de abajo).
+    - Ocultar lo hace solo el administrador, con motivo (RF-13). Se muestra
+      "Comentario ocultado por moderación: <motivo>", sin texto ni nombre.
+    """
+
+    MAX_COMENTARIO = 300
+
+    resena = models.ForeignKey(Resena, on_delete=models.CASCADE, related_name='comentarios')
+    # Si se borra la cuenta del paciente, se borran sus comentarios
+    paciente = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='comentarios_resenas',
+        limit_choices_to={'rol': Usuario.Rol.PACIENTE},
+    )
+    comentario = models.TextField('comentario', max_length=MAX_COMENTARIO)
+    fecha = models.DateTimeField('fecha', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'comentario de reseña'
+        verbose_name_plural = 'comentarios de reseñas'
+        ordering = ['fecha', 'pk']
+        constraints = [
+            # Límite: un comentario por paciente en cada reseña
+            models.UniqueConstraint(
+                fields=['resena', 'paciente'], name='un_comentario_por_paciente'),
+            restriccion_motivo('comentario_oculto_con_motivo'),
+        ]
+
+    def __str__(self):
+        return f'Comentario {self.pk} de la reseña {self.resena_id}'
+
+    @property
+    def nombre_autor(self):
+        return nombre_abreviado(self.paciente)
 
 
 @receiver(post_delete, sender=PerfilEspecialista)

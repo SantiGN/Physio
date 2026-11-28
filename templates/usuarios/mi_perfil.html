@@ -136,6 +136,11 @@
     </form>
   {% endif %}
 
+  {# 6. Mis reseñas (solo lectura): las mismas que ven los pacientes en tu perfil #}
+  <div class="mi-perfil-resenas">
+    {% include 'includes/resenas.html' with titulo='Mis reseñas' %}
+  </div>
+
   <p class="nota">Tu nombre, correo y teléfono se cambian en <a href="{% url 'mi_cuenta' %}">Mi cuenta</a>.</p>
 {% endblock %}
 

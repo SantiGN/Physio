@@ -5,7 +5,7 @@
   Perfil público del especialista (RF-06), según docs/disenos/Perfil del especialista.png.
   Lo puede ver cualquiera, con o sin sesión.
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
-  Todavía no existen las reseñas: no se muestran calificaciones inventadas. El menú "..."
+  Las reseñas (includes/resenas.html) solo muestran las visibles. El menú "..."
   del diseño (reportar) se agregará con la función de reportar usuarios.
   La foto de perfil sale de includes/avatar.html (si no hay, van las iniciales).
 {% endcomment %}
@@ -44,6 +44,9 @@
     <div class="perfil-cabecera-datos">
       <h1 class="perfil-nombre">{{ usuario.get_full_name }}</h1>
       <p class="perfil-especialidad">{{ perfil.especialidad }} · Verificado</p>
+      {% if resumen_resenas.total %}
+        <p class="perfil-promedio"><a href="#resenas">{% include 'includes/promedio.html' with promedio=resumen_resenas.promedio total=resumen_resenas.total %}</a></p>
+      {% endif %}
       {% include 'includes/precio.html' with perfil=perfil clase='perfil-precio' %}
     </div>
   </section>
@@ -95,10 +98,8 @@
     </section>
   {% endif %}
 
-  <section class="perfil-tarjeta">
-    <h2 class="perfil-titulo">Reseñas</h2>
-    <p class="perfil-vacio">Aún no hay reseñas.</p>
-  </section>
+  {# Reseñas visibles con su promedio; "Comentar" solo para quien puede (views.datos_resenas) #}
+  {% include 'includes/resenas.html' %}
 
   {% comment %}
     Calendario disponible (versión corta): un día a la vez con sus horas en una fila.
