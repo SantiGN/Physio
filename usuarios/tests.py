@@ -1121,14 +1121,14 @@ class DatosEjemploTests(TestCase):
         call_command('datos_ejemplo', *argumentos, stdout=StringIO())
 
     @override_settings(DEBUG=True)
-    def test_crea_50_especialistas_y_2_pacientes(self):
+    def test_crea_50_especialistas_y_6_pacientes(self):
         self.correr()
         perfiles = PerfilEspecialista.objects.filter(usuario__username__startswith='ejemplo_')
         self.assertEqual(perfiles.count(), 50)
         self.assertEqual(Usuario.objects.filter(
             username__startswith='ejemplo_', rol=Usuario.Rol.DOCTOR).count(), 50)
         self.assertEqual(Usuario.objects.filter(
-            username__startswith='ejemplo_', rol=Usuario.Rol.PACIENTE).count(), 2)
+            username__startswith='ejemplo_', rol=Usuario.Rol.PACIENTE).count(), 6)
         # Todas las cuentas: misma contraseña, correo @example.com, sin permisos de admin
         for cuenta in Usuario.objects.filter(username__startswith='ejemplo_'):
             self.assertTrue(cuenta.check_password('Physio-Ejemplo-2026'))
@@ -1227,7 +1227,7 @@ class DatosEjemploTests(TestCase):
             'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
             'fecha_nacimiento', 'estado_verificacion'))
         self.correr()
-        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 52)
+        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 56)
         self.assertEqual(PerfilEspecialista.objects.count(), 50)
         despues = list(PerfilEspecialista.objects.order_by('usuario__username').values(
             'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
@@ -1241,7 +1241,7 @@ class DatosEjemploTests(TestCase):
         salida = StringIO()
         call_command('datos_ejemplo', stdout=salida)
         texto = salida.getvalue()
-        self.assertIn('50 especialistas y 2 pacientes', texto)
+        self.assertIn('50 especialistas y 6 pacientes', texto)
         self.assertIn('Pendiente: 3', texto)
         self.assertIn('Rechazado: 1', texto)
         self.assertIn('Verificado: 46', texto)
@@ -5913,7 +5913,7 @@ class CompletarCitaTests(CitasBase):
         anteriores = seccion_de(html, 'Anteriores')
         tarjeta = anteriores.split(f'id="cita-{self.pasada.pk}"')[1].split('</li>')[0]
         self.assertIn('<span aria-hidden="true">✓</span> Completada', tarjeta)
-        self.assertNotIn('alificar', tarjeta)  # todavía no hay botón de calificar
+        self.assertIn('>Calificar</a>', tarjeta)  # completada y sin reseña (RF-10)
         self.assertNotIn('Reprogramar', tarjeta)
 
     def test_las_completadas_no_tapan_horas(self):

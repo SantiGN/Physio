@@ -1,0 +1,122 @@
+{% comment %}
+  Reseñas de un especialista (RF-10, RF-11). La usan el perfil público, la vista
+  previa y "Mis reseñas" de Mi perfil. Los datos los arma views.datos_resenas:
+    resumen_resenas      {'promedio': 4.6, 'total': 12}: visibles y ocultas que cuentan
+                         (todas menos las ocultas por spam o reseña falsa)
+    pagina_resenas       la página de reseñas (más reciente primero), también ocultas
+    resenas_solo_lectura True en Mi perfil y la vista previa: sin botón Comentar
+    comentario_form      solo si quien ve la página puede comentar
+    url_entrar_comentar  solo sin sesión: Entrar y regresar a esta página
+  Opcional: titulo (por defecto "Reseñas").
+  Del paciente solo se muestra nombre e inicial del apellido, o "Paciente de Physio"
+  si la publicó sin nombre (resena.nombre_autor).
+  Moderación transparente: una reseña o comentario oculto NO desaparece. Se muestra
+  "ocultada por moderación: <motivo>" sin el texto ni el nombre.
+  Todo el texto se escapa: linebreaksbr respeta los saltos de línea y escapa el HTML.
+{% endcomment %}
+<section class="perfil-tarjeta" id="resenas" aria-labelledby="resenas-titulo">
+  <h2 class="perfil-titulo" id="resenas-titulo">{{ titulo|default:"Reseñas" }}</h2>
+  {% if pagina_resenas.paginator.count %}
+    {% if resumen_resenas.total %}
+      <p class="resenas-resumen">{% include 'includes/promedio.html' with promedio=resumen_resenas.promedio total=resumen_resenas.total %}</p>
+    {% endif %}
+
+    <ul class="resenas">
+      {% for resena in pagina_resenas.object_list %}
+        {% if not resena.visible %}
+          {# Oculta: sin texto, sin nombre, sin estrellas ni comentarios; solo el motivo #}
+          <li class="resena resena-oculta" id="resena-{{ resena.pk }}">
+            <p class="resena-moderada">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>
+              Reseña ocultada por moderación: {{ resena.get_motivo_oculta_display|lower }}
+            </p>
+            <p class="resena-fecha"><time datetime="{{ resena.fecha|date:'Y-m-d' }}">{{ resena.fecha|date:"j \d\e F \d\e Y"|lower }}</time></p>
+          </li>
+        {% else %}
+        <li class="resena" id="resena-{{ resena.pk }}">
+          <p class="resena-cabecera">
+            <span class="resena-autor">{{ resena.nombre_autor }}</span>
+            {% include 'includes/estrellas.html' with valor=resena.calificacion %}
+          </p>
+          <p class="resena-fecha"><time datetime="{{ resena.fecha|date:'Y-m-d' }}">{{ resena.fecha|date:"j \d\e F \d\e Y"|lower }}</time></p>
+          {% if resena.comentario %}
+            <p class="resena-texto">{{ resena.comentario|linebreaksbr }}</p>
+          {% endif %}
+          <p class="resena-cita">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                 aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"/></svg>
+            Cita completada
+          </p>
+
+          {% if resena.comentarios_lista %}
+            <ul class="resena-comentarios" aria-label="Comentarios a esta reseña">
+              {% for comentario in resena.comentarios_lista %}
+                {% if comentario.visible %}
+                  <li class="resena-comentario">
+                    <p class="resena-comentario-autor">{{ comentario.nombre_autor }}
+                      <span class="resena-fecha">· {{ comentario.fecha|date:"j \d\e F \d\e Y"|lower }}</span></p>
+                    <p>{{ comentario.comentario|linebreaksbr }}</p>
+                  </li>
+                {% else %}
+                  <li class="resena-comentario resena-moderada">Comentario ocultado por moderación: {{ comentario.get_motivo_oculta_display|lower }}</li>
+                {% endif %}
+              {% endfor %}
+            </ul>
+          {% endif %}
+
+          {% comment %}
+            "Comentar" (sin JavaScript): <details> abre el formulario, que manda POST
+            con token CSRF. El id del cuadro lleva el número de la reseña para que no
+            se repita en la página. El servidor vuelve a revisar quién puede comentar.
+          {% endcomment %}
+          {% if not resenas_solo_lectura %}
+            {% if resena.puede_comentarla %}
+              <details class="resena-comentar">
+                <summary class="boton-chico">Comentar</summary>
+                <form method="post" action="{% url 'comentar_resena' resena.pk %}" class="formulario-comentario">
+                  {% csrf_token %}
+                  <input type="hidden" name="{{ parametro_pagina_resenas }}" value="{{ pagina_resenas.number }}">
+                  <div class="campo">
+                    <label for="comentario-{{ resena.pk }}">{{ comentario_form.comentario.label }}</label>
+                    <textarea name="comentario" id="comentario-{{ resena.pk }}" rows="3"
+                              maxlength="{{ comentario_form.comentario.field.max_length }}" required
+                              aria-describedby="comentario-{{ resena.pk }}-ayuda"></textarea>
+                    <small class="ayuda" id="comentario-{{ resena.pk }}-ayuda">{{ comentario_form.comentario.help_text }}</small>
+                  </div>
+                  <button type="submit" class="boton-chico boton-confirmar">Publicar comentario</button>
+                </form>
+              </details>
+            {% elif resena.ya_comente %}
+              <p class="resena-nota">Ya comentaste esta reseña.</p>
+            {% endif %}
+          {% endif %}
+        </li>
+        {% endif %}
+      {% endfor %}
+    </ul>
+
+    {% if pagina_resenas.has_other_pages %}
+      <nav class="paginacion paginacion-resenas" aria-label="Páginas de reseñas">
+        {% if pagina_resenas.has_previous %}
+          <a class="boton-chico" rel="prev"
+             href="?{% if consulta_resenas %}{{ consulta_resenas }}&amp;{% endif %}{{ parametro_pagina_resenas }}={{ pagina_resenas.previous_page_number }}#resenas">Anterior</a>
+        {% endif %}
+        <span class="paginacion-actual">Página {{ pagina_resenas.number }} de {{ pagina_resenas.paginator.num_pages }}</span>
+        {% if pagina_resenas.has_next %}
+          <a class="boton-chico" rel="next"
+             href="?{% if consulta_resenas %}{{ consulta_resenas }}&amp;{% endif %}{{ parametro_pagina_resenas }}={{ pagina_resenas.next_page_number }}#resenas">Siguiente</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+
+    {% if url_entrar_comentar %}
+      <p class="resena-nota">¿Tuviste una cita con este especialista? <a href="{{ url_entrar_comentar }}">Inicia sesión</a> para comentar las reseñas.</p>
+    {% endif %}
+    <p class="resena-nota">Las reseñas no se ocultan por ser negativas: solo por lenguaje ofensivo, datos personales, spam o reseña falsa, o contenido ilegal.</p>
+  {% else %}
+    <p class="perfil-vacio">Aún no hay reseñas.</p>
+  {% endif %}
+</section>

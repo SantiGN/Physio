@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Calificar una cita completada (RF-10). Solo llega aquí el paciente de la cita,
+  si está completada y todavía no tiene reseña (lo revisa CalificarCitaView).
+  Del especialista solo se muestra el nombre.
+  Las estrellas son botones de opción: funcionan sin JavaScript. Con CSS se
+  ven como estrellas que se llenan hasta la elegida; cada una lleva su número
+  (no solo color). El formulario manda POST con token CSRF.
+{% endcomment %}
+
+{% block titulo %}Calificar cita{% endblock %}
+
+{% block contenido %}
+  <div class="pantalla-titulo">
+    <div class="atras">{% include 'includes/regresar.html' with destino='mis_citas' compacto=True %}</div>
+  </div>
+  <h1>Calificar cita</h1>
+
+  <section class="perfil-tarjeta" aria-labelledby="resumen-titulo">
+    <h2 class="perfil-titulo" id="resumen-titulo">Tu cita</h2>
+    <dl class="cita-datos">
+      <div><dt>Especialista</dt><dd>{{ cita.especialista.get_full_name }}</dd></div>
+      <div><dt>Día</dt><dd class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</dd></div>
+    </dl>
+  </section>
+
+  <form method="post" class="formulario formulario-calificar" novalidate>
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+
+    <fieldset class="calificar-estrellas"{% if form.calificacion.errors %} aria-describedby="calificacion-error"{% endif %}>
+      <legend>¿Cómo calificas tu cita?</legend>
+      <div class="estrellas-opciones">
+        {% for opcion in form.calificacion %}
+          <input type="radio" class="estrella-radio" name="{{ opcion.data.name }}"
+                 id="{{ opcion.id_for_label }}" value="{{ opcion.data.value }}"{% if opcion.data.selected %} checked{% endif %}>
+          {# fill="none" en el SVG: la estrella empieza vacía aunque el CSS no cargue o sea una versión vieja #}
+          <label class="estrella-opcion" for="{{ opcion.id_for_label }}">
+            <svg class="estrella" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"/></svg>
+            <span>{{ opcion.data.value }}</span><span class="solo-lector"> de 5 estrellas</span>
+          </label>
+        {% endfor %}
+      </div>
+      <p class="ayuda">1 es la más baja y 5 la más alta.</p>
+      {% for error in form.calificacion.errors %}<p class="error-campo" id="calificacion-error">{{ error }}</p>{% endfor %}
+    </fieldset>
+
+    {% include 'includes/campo.html' with campo=form.comentario %}
+
+    {# Opcional: en público sale "Paciente de Physio". El administrador sí ve quién es. #}
+    <div class="campo">
+      <div class="casilla">
+        <input type="checkbox" name="{{ form.anonima.html_name }}" id="{{ form.anonima.id_for_label }}"
+               class="casilla-anonima" aria-describedby="{{ form.anonima.auto_id }}_helptext"{% if form.anonima.value %} checked{% endif %}>
+        <label for="{{ form.anonima.id_for_label }}">{{ form.anonima.label }}</label>
+      </div>
+      <small class="ayuda" id="{{ form.anonima.auto_id }}_helptext">{{ form.anonima.help_text }}</small>
+    </div>
+
+    {% comment %}
+      El aviso cambia con la casilla, sin JavaScript: el CSS (.formulario-calificar:has(...))
+      muestra uno u otro texto. El servidor también elige el correcto si la página
+      vuelve con errores. Va arriba del botón para leerlo antes de enviar.
+    {% endcomment %}
+    <p class="nota aviso-publica">
+      <span class="aviso-con-nombre"{% if form.anonima.value %} hidden{% endif %}>Tu reseña será pública en el perfil del especialista con tu nombre y la inicial de tu apellido.</span>
+      <span class="aviso-sin-nombre"{% if not form.anonima.value %} hidden{% endif %}>Tu reseña será pública sin tu nombre.</span>
+    </p>
+
+    <div class="acciones">
+      <button type="submit" class="boton boton-principal">Enviar calificación</button>
+      <a class="boton boton-secundario" href="{% url 'mis_citas' %}">Cancelar</a>
+    </div>
+  </form>
+{% endblock %}

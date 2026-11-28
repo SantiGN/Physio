@@ -135,6 +135,11 @@ urlpatterns = [
          name='reprogramar_cita'),
     path('mis-citas/<int:pk>/reprogramar/confirmar/',
          views.ReprogramarCitaConfirmarView.as_view(), name='reprogramar_cita_confirmar'),
+    # Calificar una cita completada (RF-10). Solo las del paciente; la de otro da 404.
+    path('mis-citas/<int:pk>/calificar/', views.CalificarCitaView.as_view(),
+         name='calificar_cita'),
+    # Comentar una reseña del perfil público (RF-11). Solo POST, con sesión.
+    path('resenas/<int:pk>/comentar/', views.comentar_resena, name='comentar_resena'),
     # Pestaña "Citas" del especialista (RF-15): solicitudes pendientes, próximas
     # confirmadas y por marcar como completadas. Solo rol especialista; otro rol: 403.
     path('citas/', views.CitasEspecialistaView.as_view(), name='citas_especialista'),

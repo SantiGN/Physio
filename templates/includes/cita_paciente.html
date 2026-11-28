@@ -12,6 +12,19 @@
   {% if cita.reprogramada_por == 'especialista' and cita.fecha_hora_anterior %}
     <p class="cita-nota">Reprogramada por el especialista (antes: {{ cita.fecha_hora_anterior|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora_anterior|time:"G:i" }})</p>
   {% endif %}
+  {# Completadas: "Calificar" si no tiene reseña; si ya la tiene, sus estrellas (RF-10) #}
+  {% if cita.mi_resena %}
+    <p class="cita-calificada">Ya calificaste esta cita {% include 'includes/estrellas.html' with valor=cita.mi_resena.calificacion %}</p>
+    {# Si el administrador la ocultó, el autor ve el motivo y cómo pedir una revisión #}
+    {% if not cita.mi_resena.visible %}
+      <div class="cita-moderada" role="note">
+        <p><strong>Tu reseña fue ocultada por moderación:</strong> {{ cita.mi_resena.get_motivo_oculta_display|lower }}.</p>
+        <p>Si crees que es un error, <a href="{% url 'reportar_incidencia' 'otro' %}">pide una revisión en Ayuda</a>.</p>
+      </div>
+    {% endif %}
+  {% elif cita.url_calificar %}
+    <p class="cita-accion"><a class="boton-chico boton-confirmar" href="{{ cita.url_calificar }}">Calificar</a></p>
+  {% endif %}
   {# Solo en rechazadas; la vista arma la dirección con reverse() (nunca de la URL) #}
   {% if cita.url_otro_horario %}
     <p class="cita-enlace"><a href="{{ cita.url_otro_horario }}">Elegir otro horario</a></p>

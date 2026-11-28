@@ -14,9 +14,10 @@
 {% block contenido %}
   {% comment %}
     Diseños: docs/disenos/Inicio.png y "Resultados de búsqueda.png".
-    Todavía no existen las reseñas ni la ubicación del usuario: no se muestran
-    calificaciones, "Mejor calificado" ni distancias (RF-10). Las tarjetas muestran
-    lo que sí hay: especialidad, ubicación, precio y el próximo horario libre.
+    Todavía no existe la ubicación del usuario: no se muestran distancias.
+    Las tarjetas muestran especialidad, ubicación, promedio de reseñas (si tiene),
+    precio y el próximo horario libre. Con un lugar elegido, el orden es por
+    calificación (views.ordenar_por_calificacion).
   {% endcomment %}
   {% if es_inicio %}
     <h1 class="titulo-inicio">¡Agenda tu cita HOY!</h1>
@@ -156,6 +157,10 @@
                 <h3 class="tarjeta-especialista-nombre">{{ usuario.get_full_name }}</h3>
                 <p class="tarjeta-especialista-especialidad">{{ perfil.especialidad }}</p>
                 <p class="tarjeta-especialista-lugar">{{ perfil.ubicacion }}</p>
+                {# Promedio de reseñas visibles (resenas.con_calificacion); sin reseñas no se muestra #}
+                {% if perfil.total_resenas %}
+                  <p class="tarjeta-especialista-promedio">{% include 'includes/promedio.html' with promedio=perfil.promedio total=perfil.total_resenas %}</p>
+                {% endif %}
                 {% include 'includes/precio.html' with perfil=perfil clase='tarjeta-especialista-precio' %}
               </div>
             </div>

@@ -3,7 +3,7 @@
 Documento para el abogado que revisará los textos antes de publicar la app.
 
 - **Textos revisados:** `usuarios/legal.py` (se muestran en `/terminos/` y `/privacidad/`).
-- **Fecha de los textos:** 25 de noviembre de 2026.
+- **Fecha de los textos:** 27 de noviembre de 2026 (se agregaron las reseñas y comentarios).
 - **Qué es este documento:** por cada sección, en qué artículo se basa, qué hace la app hoy (revisado en el código) y qué falta decidir. **No es una opinión legal.** Lo escribió el equipo de desarrollo para facilitar la revisión.
 
 ## Fuentes oficiales consultadas
@@ -34,10 +34,9 @@ Se cambian en un solo lugar: las constantes `RESPONSABLE`, `DOMICILIO`, `CORREO_
 
 ## Funciones que todavía no existen en la app
 
-El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Ninguno existe hoy en el código:**
+El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Las reseñas ya existen** (ver Términos, sección 7). **Los demás no existen hoy en el código:**
 
 - El chat es una página "Próximamente".
-- No hay modelo de reseñas.
 - `Cita.codigo` es un número sin usar.
 - `Incidencia.usuario_reportado` dice "se usará después".
 - Los roles son paciente, especialista, soporte y administrador.
@@ -77,6 +76,8 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Modelo `HorarioAtencion`.**
   - **Modelo `Cita`:** paciente, especialista, fecha y hora, estado, hora anterior y quién reprogramó.
   - **Modelos `Incidencia` e `ImagenIncidencia`:** correo de contacto, descripción, hasta 3 imágenes, reportante, notas.
+  - **Modelo `Resena`:** cita (única: una reseña por cita), calificación de 1 a 5, comentario opcional de hasta 500 caracteres, `anonima` ("Publicar sin mi nombre"), fecha, `visible`, y al ocultarla: `motivo_oculta`, `oculta_por` y `oculta_en`.
+  - **Modelo `ComentarioResena`:** reseña, paciente, comentario de hasta 300 caracteres, fecha, `visible` y los mismos tres campos de moderación. Uno por paciente por reseña (restricción única).
   - **Seguimiento de reportes:** quien reportó ve el estado (nunca las notas) en "Mis reportes" (con sesión) o con folio + correo (sin sesión, con límite de 5 consultas por hora por IP y el mismo aviso si no coincide).
   - **django-axes:** guarda los intentos de inicio de sesión con IP, navegador y usuario. Por defecto también guarda los accesos correctos.
   - **Caché:** contadores por IP de 1 hora.
@@ -94,12 +95,13 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 - **En la app:**
   - **Casilla obligatoria nueva** en los dos registros, separada de la de términos: "Acepto el tratamiento de mis datos personales sensibles (de salud) conforme al Aviso de privacidad".
   - **Fecha guardada:** se guarda en `Usuario.datos_sensibles_aceptados_en`. En el admin es de solo lectura.
-  - **Qué datos se tratan como sensibles:** que una persona pida cita con un fisioterapeuta, el historial de citas y el texto libre de las incidencias.
+  - **Qué datos se tratan como sensibles:** que una persona pida cita con un fisioterapeuta, el historial de citas, el texto libre de las incidencias y las reseñas y comentarios (son públicos y revelan que la persona fue paciente de ese especialista).
 - **Pendiente:**
   - **Clave:** ¿una casilla marcada dentro de una cuenta con usuario y contraseña cumple con el "mecanismo de autenticación" del art. 8? ¿O se necesita algo más, como volver a escribir la contraseña o una firma electrónica?
   - ¿Debe pedirse también a los especialistas? Hoy se pide en los dos registros porque comparten formulario. Es fácil quitarla del de especialista.
   - Las cuentas creadas **antes** de este cambio tienen `datos_sensibles_aceptados_en` vacío. ¿Hay que pedirles el consentimiento al iniciar sesión? Eso no está programado.
   - ¿Es válido que la casilla sea obligatoria para crear cuenta? El texto lo justifica en que el servicio de citas implica esos datos.
+  - **Reseñas:** publicar una reseña hace público que la persona fue paciente de un fisioterapeuta (dato de salud), aunque solo se muestre nombre e inicial del apellido. ¿Basta el consentimiento general del registro, o se debe pedir un consentimiento específico al enviar cada reseña? Hoy la pantalla de calificar muestra, arriba del botón de enviar, el aviso "Tu reseña será pública en el perfil del especialista con tu nombre y la inicial de tu apellido". También ofrece la casilla opcional "Publicar sin mi nombre"; con ella marcada, el aviso cambia a "Tu reseña será pública sin tu nombre" y la reseña sale como "Paciente de Physio". ¿Debería estar marcada por defecto (privacidad por defecto)?
 
 ### 4. Para qué usamos tus datos
 
@@ -138,6 +140,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Soporte:** solo ve el panel de incidencias. Las imágenes las sirve `imagen_incidencia`, solo para Soporte o un `is_staff` con permiso.
   - **Administrador:** usa el panel de Django con permisos.
   - **Perfil público (sin sesión):** solo especialistas verificados y activos. El teléfono aparece solo si `mostrar_telefono` está activo. El correo nunca se muestra.
+  - **Reseñas (sin sesión):** el perfil muestra las reseñas y comentarios con nombre e inicial del apellido del autor (`nombre_abreviado` en `usuarios/models.py`), o "Paciente de Physio" si se publicó sin nombre, más fecha y estrellas. De las ocultas solo se muestra "ocultada por moderación" y el motivo. El especialista ve lo mismo que el público. El administrador ve en el panel al autor real y el texto de las ocultas. El buscador muestra el promedio. Ninguna ruta devuelve reseñas en JSON.
   - **Google Fonts:** `base.html` carga Poppins desde Google Fonts, lo que envía la IP del visitante a Google.
   - **Google Maps:** solo se abre si se pulsa "Ver en Maps".
   - **Correo:** el envío está en modo consola en desarrollo; no hay proveedor contratado.
@@ -190,7 +193,8 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - Art. 25: excepciones.
   - Art. 12: periodo mínimo para los datos sensibles.
 - **En la app:**
-  - **Eliminación inmediata:** `EliminarCuentaView` hace `usuario.delete()` al instante. Por CASCADE se borran el perfil, la foto, las solicitudes con sus archivos, el horario y **todas las citas**, también las del otro participante.
+  - **Eliminación inmediata:** `EliminarCuentaView` hace `usuario.delete()` al instante. Por CASCADE se borran el perfil, la foto, las solicitudes con sus archivos, el horario y **todas las citas**, también las del otro participante. Con cada cita se borra su reseña y, con la reseña, sus comentarios. Los comentarios del paciente también se borran con su cuenta.
+  - **Reseñas ocultas:** se conservan (con `visible = False`, motivo, quién y cuándo) mientras existan la cita y las cuentas. El administrador no las puede borrar desde el panel, solo ocultar o mostrar.
   - **Lo que se conserva (`SET_NULL`):**
     - Incidencias: correo de contacto, descripción, imágenes y notas.
     - Registros de axes, que guardan el usuario como texto.
@@ -309,8 +313,25 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 
 ### 7. Reseñas y comentarios
 
-- **En la app:** no existen.
-- **Pendiente:** las reglas se deben definir cuando existan. Hay que considerar que una reseña puede revelar el estado de salud de quien la escribe y que será pública.
+- **En la app (`usuarios/resenas.py`, modelos `Resena` y `ComentarioResena`):**
+  - **Calificar (RF-10):** solo el paciente de la cita, solo si está completada y una vez por cita (OneToOne con `Cita`). De 1 a 5 estrellas (validado en el formulario y con una restricción en la base) y comentario opcional de hasta 500 caracteres. No se puede editar después.
+  - **Comentar (RF-11):** solo un paciente con una cita completada con el mismo especialista, que no sea el autor. Un comentario por paciente por reseña, de hasta 300 caracteres.
+  - **Moderación transparente (RF-13):** una reseña nunca se oculta por ser negativa. Solo el administrador oculta, desde el panel, y siempre con un motivo de una lista cerrada (`MotivoOcultar`): lenguaje ofensivo, datos personales, spam o reseña falsa, contenido ilegal. Sin motivo no se puede: lo revisan el formulario del panel y una restricción de la base de datos. Se guardan el motivo, quién (`oculta_por`) y cuándo (`oculta_en`), y queda en el historial del admin con el motivo.
+  - **Lo que ve el público:** la reseña oculta no desaparece. Se muestra "Reseña ocultada por moderación: <motivo>", sin texto, nombre ni estrellas. Lo mismo con los comentarios.
+  - **Promedio:** la calificación de una reseña oculta sigue contando, salvo que el motivo sea spam o reseña falsa (`MOTIVOS_QUE_CUENTAN`).
+  - **Autor:** en Mis citas ve que su reseña fue ocultada, el motivo y un enlace a Ayuda para pedir una revisión.
+  - **Especialista:** no puede ocultar, editar ni borrar reseñas (no tiene acceso al panel ni rutas para hacerlo; hay pruebas que lo confirman).
+  - **Sin nombre:** casilla opcional "Publicar sin mi nombre". En público y para el especialista sale "Paciente de Physio"; el administrador sí ve al autor.
+  - **Visibilidad:** ver no requiere sesión; escribir y comentar sí, y después de entrar se regresa a la misma página.
+  - **Nombre:** solo nombre e inicial del apellido.
+  - **Seguridad:** todo el texto se escapa (sin `|safe`); la cita de otra persona da 404.
+- **Pendiente:**
+  - Consentimiento específico para publicar la reseña (ver Privacidad, sección 3).
+  - ¿Debe el paciente poder borrar u ocultar su propia reseña sin eliminar su cuenta (derecho de cancelación, art. 23)? Hoy solo puede pedirlo por correo.
+  - ¿Debe existir un procedimiento para que el especialista pida revisar una reseña que considere falsa o difamatoria? Hoy puede usar el formulario de Ayuda.
+  - La revisión que pide el autor llega como incidencia de Ayuda ("Otro"). ¿Hace falta un plazo de respuesta o un tipo de incidencia propio?
+  - ¿Es correcto que una reseña ocultada por lenguaje ofensivo, datos personales o contenido ilegal siga contando en el promedio? Se decidió así para que ocultar no sirva para mejorar la calificación de un especialista.
+  - LFPC: las reseñas no pueden ser manipuladas por Physio ni por el especialista. Confirmar que estas reglas publicadas son suficientes.
 
 ### 8. Datos personales y privacidad
 

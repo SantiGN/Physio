@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import FileResponse, Http404, HttpResponseServerError, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
@@ -39,6 +39,7 @@ from .ip import obtener_ip
 from .almacen import almacen_documentos
 from .forms import (
     CambiarContrasenaForm,
+    ComentarioResenaForm,
     DocumentosVerificacionForm,
     FotoPerfilForm,
     EliminarCuentaForm,
@@ -49,11 +50,16 @@ from .forms import (
     RecuperarContrasenaForm,
     RegistroEspecialistaForm,
     RegistroPacienteForm,
+    ResenaForm,
 )
 from .middleware import segundos_restantes
 from .models import (
-    Cita, HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario,
-    formatear_ubicacion, formato_hora, normalizar_texto,
+    Cita, ComentarioResena, HorarioAtencion, PerfilEspecialista, Resena, SolicitudVerificacion,
+    Usuario, formatear_ubicacion, formato_hora, normalizar_texto,
+)
+from .resenas import (
+    RESENAS_POR_PAGINA, CitaNoCalificable, ComentarioRepetido, calificar, comentar,
+    con_calificacion, puede_comentar, resenas_publicas, resumen,
 )
 
 
@@ -405,6 +411,8 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
             documentos_form=documentos_form if puede_enviar else None,
             foto_form=foto_form or FotoPerfilForm(),
             url_vista_previa=reverse('vista_previa_perfil'),
+            # "Mis reseñas": solo lectura, las mismas que ven los pacientes
+            **datos_resenas(self.request, perfil, se_puede_comentar=False),
         ))
         respuesta.status_code = status
         return respuesta
@@ -578,6 +586,7 @@ class VistaPreviaPerfilView(EspecialistaRequeridoMixin, TemplateView):
             es_publico=perfiles_publicos().filter(pk=perfil.pk).exists(),
             regresar_url=reverse('mi_perfil'),
             **datos_calendario_perfil(perfil),
+            **datos_resenas(self.request, perfil, se_puede_comentar=False),
         )
         return contexto
 
@@ -840,7 +849,103 @@ def perfil_especialista(request, pk):
         'url_agendar': reverse('agendar_cita', args=[perfil.pk]),
         'regresar_url': url_regresar_a_busqueda(request.GET),
         **datos_calendario_perfil(perfil),
+        **datos_resenas(request, perfil),
     })
+
+
+# ===== Reseñas (RF-10, RF-11, RF-13) =====
+
+# Parámetro de la página de reseñas en la dirección: ?pagina_resenas=2.
+# No se llama "pagina" porque esa ya la usa el regreso a la búsqueda.
+PARAMETRO_PAGINA_RESENAS = 'pagina_resenas'
+
+
+def datos_resenas(request, perfil, se_puede_comentar=True):
+    """Promedio, reseñas (paginadas, también las ocultas) y quién puede comentar.
+
+    Lo usan el perfil público, la vista previa y "Mis reseñas" del especialista.
+    se_puede_comentar=False: solo lectura (vista previa y Mi perfil).
+    Cada reseña de la página trae:
+      resena.comentarios_lista  comentarios, del más viejo al más nuevo (también
+                                los ocultos: la plantilla muestra solo el motivo)
+      resena.puede_comentarla   mostrar el botón "Comentar" (nunca en una oculta)
+      resena.ya_comente         el paciente ya dejó su comentario
+    """
+    especialista = perfil.usuario
+    pagina = Paginator(resenas_publicas(especialista), RESENAS_POR_PAGINA).get_page(
+        request.GET.get(PARAMETRO_PAGINA_RESENAS))
+    # list(): así la plantilla usa estas mismas reseñas (con los datos de abajo)
+    pagina.object_list = list(pagina.object_list)
+
+    puede = se_puede_comentar and puede_comentar(request.user, especialista)
+    ya_comentadas = set()
+    if puede:
+        ya_comentadas = set(ComentarioResena.objects.filter(
+            paciente=request.user, resena__in=[r.pk for r in pagina.object_list],
+        ).values_list('resena_id', flat=True))
+    for resena in pagina.object_list:
+        es_mia = request.user.is_authenticated and resena.cita.paciente_id == request.user.pk
+        resena.ya_comente = resena.pk in ya_comentadas
+        resena.puede_comentarla = (puede and resena.visible and not es_mia
+                                   and not resena.ya_comente)
+
+    # Los enlaces de página conservan lo demás de la dirección (por ejemplo ?desde=)
+    consulta = request.GET.copy()
+    consulta.pop(PARAMETRO_PAGINA_RESENAS, None)
+    return {
+        'resumen_resenas': resumen(especialista),
+        'pagina_resenas': pagina,
+        'parametro_pagina_resenas': PARAMETRO_PAGINA_RESENAS,
+        'consulta_resenas': consulta.urlencode(),
+        'resenas_solo_lectura': not se_puede_comentar,
+        'comentario_form': ComentarioResenaForm() if puede else None,
+        # Sin sesión: "Inicia sesión para comentar" y después regresa a esta página
+        'url_entrar_comentar': (f"{reverse('entrar')}?{urlencode({'next': request.get_full_path()})}"
+                                if se_puede_comentar and not request.user.is_authenticated
+                                else None),
+    }
+
+
+@require_POST
+def comentar_resena(request, pk):
+    """Botón "Comentar" de una reseña del perfil público (RF-11). Solo POST (con CSRF).
+
+    - La reseña debe estar visible y su especialista seguir siendo público; si no, 404.
+    - Sin sesión: a Entrar y después regresa al perfil.
+    - Solo un paciente con una cita completada con ese especialista, que no sea el
+      autor de la reseña. Un comentario por paciente por reseña.
+    """
+    resena = get_object_or_404(Resena.objects.select_related('cita'), pk=pk, visible=True)
+    perfil = get_object_or_404(perfiles_publicos(), usuario_id=resena.cita.especialista_id)
+    url_perfil = reverse('perfil_especialista', args=[perfil.pk])
+    if not request.user.is_authenticated:
+        return redirect_to_login(url_perfil)
+
+    # Regresa a la misma página de reseñas (solo si es un número)
+    pagina = request.POST.get(PARAMETRO_PAGINA_RESENAS, '')
+    if pagina.isascii() and pagina.isdigit() and len(pagina) <= 4:
+        url_perfil += '?' + urlencode({PARAMETRO_PAGINA_RESENAS: pagina})
+    url_resena = f'{url_perfil}#resena-{resena.pk}'
+
+    es_autor = resena.cita.paciente_id == request.user.pk
+    if es_autor or not puede_comentar(request.user, resena.cita.especialista):
+        messages.error(request, 'Solo pueden comentar los pacientes que tuvieron una cita '
+                                'completada con este especialista.')
+        return redirect(url_resena)
+
+    form = ComentarioResenaForm(request.POST)
+    if not form.is_valid():
+        for errores in form.errors.values():
+            for error in errores:
+                messages.error(request, error)
+        return redirect(url_resena)
+    try:
+        comentar(request.user, resena, form.cleaned_data['comentario'])
+    except ComentarioRepetido:
+        messages.info(request, 'Ya comentaste esta reseña.')
+        return redirect(url_resena)
+    messages.success(request, 'Tu comentario se publicó.')
+    return redirect(url_resena)
 
 
 def agendar_cita(request, pk):
@@ -1224,20 +1329,14 @@ def ordenar_alfabeticamente(perfiles):
 def ordenar_por_calificacion(perfiles):
     """"El mejor de tu ciudad" (RF-07): primero el de mayor calificación.
 
-    PENDIENTE (RF-10): las reseñas todavía no existen, así que NO inventamos
-    calificaciones y por ahora ordenamos por nombre.
-    Cuando exista el modelo de reseñas, cambiar el cuerpo por algo como:
-
-        from django.db.models import Avg, F
-        return perfiles.annotate(
-            calificacion=Avg('usuario__resenas_recibidas__calificacion')
-        ).order_by(F('calificacion').desc(nulls_last=True),
-                   'usuario__first_name', 'usuario__last_name', 'pk')
-
-    y en la plantilla separar el primero ("El mejor de tu ciudad")
-    del resto ("Otras opciones").
+    Usa el promedio de las reseñas VISIBLES (resenas.con_calificacion). Los que
+    no tienen reseñas van al final (nulls_last). Si el promedio empata, primero
+    el que tiene más reseñas; después por nombre, y el pk desempata para que la
+    paginación no cambie.
     """
-    return ordenar_alfabeticamente(perfiles)
+    return con_calificacion(perfiles).order_by(
+        F('promedio').desc(nulls_last=True), F('total_resenas').desc(),
+        'usuario__first_name', 'usuario__last_name', 'pk')
 
 
 def url_todo_el_estado(ruta, filtros, ubicaciones):
@@ -1290,7 +1389,8 @@ def buscar_especialistas(request):
         perfiles = ordenar_por_calificacion(perfiles)
         titulo = f'Especialistas en {lugar}'
     else:
-        perfiles = ordenar_alfabeticamente(perfiles)
+        # con_calificacion: la tarjeta muestra el promedio aunque el orden sea por nombre
+        perfiles = ordenar_alfabeticamente(con_calificacion(perfiles))
         titulo = 'Especialistas'
 
     # get_page() acepta números inválidos o fuera de rango sin fallar
@@ -1514,8 +1614,9 @@ class MisCitasView(PacienteRequeridoMixin, TemplateView):
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
         ahora = agenda.ahora_local()
+        # select_related('resena'): trae la reseña de cada cita (si tiene) en la misma consulta
         citas = list(Cita.objects.filter(paciente=self.request.user)
-                     .select_related('especialista').order_by('fecha_hora'))
+                     .select_related('especialista', 'resena').order_by('fecha_hora'))
 
         # "Elegir otro horario" (rechazadas) y "Reprogramar" (futuras solicitadas o
         # confirmadas) llevan al calendario del especialista. Las direcciones se ARMAN
@@ -1534,6 +1635,12 @@ class MisCitasView(PacienteRequeridoMixin, TemplateView):
             cita.url_reprogramar = None
             if cita.puede_reprogramarse(ahora) and es_publico:
                 cita.url_reprogramar = reverse('reprogramar_cita', args=[cita.pk])
+            # Reseña (RF-10): "Calificar" en las completadas sin reseña; si ya la
+            # calificó, cita.mi_resena trae sus estrellas. getattr da None si no tiene.
+            cita.mi_resena = getattr(cita, 'resena', None)
+            cita.url_calificar = None
+            if cita.estado == Cita.Estado.COMPLETADA and cita.mi_resena is None:
+                cita.url_calificar = reverse('calificar_cita', args=[cita.pk])
 
         futuras = [c for c in citas if c.fecha_hora > ahora]
         contexto.update(
@@ -1563,6 +1670,59 @@ def cancelar_cita(request, pk):
     else:
         messages.info(request, 'Esta cita ya no se puede cancelar.')
     return redirect('mis_citas')
+
+
+class CalificarCitaView(PacienteRequeridoMixin, TemplateView):
+    """"Calificar" una cita de Mis citas (RF-10). GET muestra el formulario; POST guarda.
+
+    - Sin sesión: a Entrar y después regresa aquí. Otro rol: 403.
+    - Busca la cita ENTRE LAS DEL PACIENTE: la de otra persona da 404.
+    - Solo citas completadas y sin reseña; si no, regresa a Mis citas con un aviso.
+      Al guardar se revisa otra vez dentro de una transacción (resenas.calificar).
+    """
+
+    template_name = 'usuarios/calificar_cita.html'
+
+    def get_cita(self):
+        return get_object_or_404(Cita.objects.select_related('especialista'),
+                                 pk=self.kwargs['pk'], paciente=self.request.user)
+
+    def aviso_si_no_se_puede(self, cita):
+        """Texto del aviso si la cita no se puede calificar; None si sí se puede."""
+        if Resena.objects.filter(cita=cita).exists():
+            return 'Ya calificaste esta cita.'
+        if cita.estado != Cita.Estado.COMPLETADA:
+            return 'Solo puedes calificar citas completadas.'
+        return None
+
+    def mostrar(self, cita, form):
+        return self.render_to_response(self.get_context_data(cita=cita, form=form))
+
+    def get(self, request, *args, **kwargs):
+        cita = self.get_cita()
+        aviso = self.aviso_si_no_se_puede(cita)
+        if aviso:
+            messages.info(request, aviso)
+            return redirect('mis_citas')
+        return self.mostrar(cita, ResenaForm())
+
+    def post(self, request, *args, **kwargs):
+        cita = self.get_cita()
+        aviso = self.aviso_si_no_se_puede(cita)
+        if aviso:
+            messages.info(request, aviso)
+            return redirect('mis_citas')
+        form = ResenaForm(request.POST)
+        if not form.is_valid():
+            return self.mostrar(cita, form)
+        try:
+            calificar(request.user, cita.pk, form.cleaned_data['calificacion'],
+                      form.cleaned_data['comentario'], form.cleaned_data['anonima'])
+        except CitaNoCalificable:
+            messages.info(request, 'Esta cita ya no se puede calificar.')
+            return redirect('mis_citas')
+        messages.success(request, 'Gracias por calificar tu cita.')
+        return redirect(f"{reverse('mis_citas')}#cita-{cita.pk}")
 
 
 # ===== Pestaña "Citas" del especialista (RF-15, CU-17) =====

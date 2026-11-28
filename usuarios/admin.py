@@ -10,11 +10,13 @@ from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.template.defaultfilters import linebreaksbr
+from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
 
 from .models import (
-    Cita, HorarioAtencion, Incidencia, PerfilEspecialista, SolicitudVerificacion, Usuario,
+    Cita, ComentarioResena, HorarioAtencion, Incidencia, MotivoOcultar, PerfilEspecialista,
+    Resena, SolicitudVerificacion, Usuario,
 )
 
 @admin.register(Usuario)
@@ -47,6 +49,9 @@ class UsuarioAdmin(UserAdmin):
             objs, request)
         permisos_faltantes.discard(SolicitudVerificacion._meta.verbose_name)
         permisos_faltantes.discard(Cita._meta.verbose_name)  # igual con sus citas
+        # ...y con sus reseñas y comentarios (solo se ocultan desde el panel)
+        permisos_faltantes.discard(Resena._meta.verbose_name)
+        permisos_faltantes.discard(ComentarioResena._meta.verbose_name)
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
@@ -101,6 +106,137 @@ class CitaAdmin(admin.ModelAdmin):
         # Solo se borran al eliminar la cuenta del paciente o del especialista
         return False
 
+
+# --- Reseñas y comentarios (RF-13): el administrador solo los oculta o los muestra ---
+# Moderación transparente: nunca se oculta algo por ser negativo, solo por un motivo
+# de la lista (MotivoOcultar). Sin motivo no se puede ocultar.
+
+class ModeracionAdminForm(forms.ModelForm):
+    """Lo único que el administrador cambia: visible y el motivo.
+
+    Ocultar sin motivo da error. Al mostrar otra vez, el motivo se borra.
+    """
+
+    class Meta:
+        fields = ['visible', 'motivo_oculta']
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get('visible'):
+            datos['motivo_oculta'] = ''
+        elif not datos.get('motivo_oculta'):
+            self.add_error('motivo_oculta', 'Elige el motivo para ocultarlo. Nunca se oculta '
+                                            'algo solo por ser negativo.')
+        return datos
+
+
+def accion_ocultar(motivo):
+    """Una acción de la lista por cada motivo: "Ocultar: lenguaje ofensivo", etc."""
+
+    @admin.action(description=f'Ocultar: {motivo.label.lower()}', permissions=['change'])
+    def accion(modeladmin, request, queryset):
+        modeladmin.ocultar_varios(request, queryset, motivo)
+
+    accion.__name__ = f'ocultar_{motivo.value}'
+    return accion
+
+
+class OcultarMostrarAdmin(admin.ModelAdmin):
+    """Base para reseñas y comentarios.
+
+    - Nadie los crea ni los borra desde aquí (los escriben los pacientes y se
+      borran solo al eliminar la cuenta).
+    - En el detalle solo se cambian "visible" y el motivo: el texto, las
+      estrellas y el autor se ven pero no se pueden cambiar.
+    - Al ocultar se guardan el motivo, quién y cuándo (oculta_por, oculta_en),
+      y queda en el historial del admin con el motivo.
+    """
+
+    form = ModeracionAdminForm
+    actions = [accion_ocultar(motivo) for motivo in MotivoOcultar] + ['mostrar']
+    list_filter = ('visible', 'motivo_oculta')
+    nombre = ''  # 'Reseña' o 'Comentario', para el historial
+    editables = ('visible', 'motivo_oculta')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return [campo for campo in self.fields if campo not in self.editables]
+
+    def texto_historial(self, obj):
+        if obj.visible:
+            return f'{self.nombre}: se muestra otra vez.'
+        return f'{self.nombre}: oculto por moderación. Motivo: {obj.get_motivo_oculta_display()}.'
+
+    def save_model(self, request, obj, form, change):
+        """Desde el detalle: llena (o borra) quién lo ocultó y cuándo."""
+        if not obj.visible and {'visible', 'motivo_oculta'} & set(form.changed_data):
+            obj.oculta_por = request.user
+            obj.oculta_en = timezone.now()
+        elif obj.visible:
+            obj.motivo_oculta, obj.oculta_por, obj.oculta_en = '', None, None
+        super().save_model(request, obj, form, change)
+
+    def construct_change_message(self, request, form, formsets, add=False):
+        # El historial dice qué pasó y el motivo, no solo "se cambió visible"
+        if {'visible', 'motivo_oculta'} & set(form.changed_data):
+            return self.texto_historial(form.instance)
+        return super().construct_change_message(request, form, formsets, add)
+
+    def ocultar_varios(self, request, queryset, motivo):
+        cambiados = 0
+        for objeto in queryset:
+            if objeto.visible or objeto.motivo_oculta != motivo:
+                objeto.ocultar(motivo, request.user)
+                self.log_change(request, objeto, self.texto_historial(objeto))
+                cambiados += 1
+        self.message_user(request, f'{cambiados} elemento(s) ocultado(s). Motivo: '
+                                   f'{motivo.label.lower()}.', messages.SUCCESS)
+
+    @admin.action(description='Mostrar otra vez', permissions=['change'])
+    def mostrar(self, request, queryset):
+        cambiados = 0
+        for objeto in queryset.filter(visible=False):
+            objeto.mostrar()
+            self.log_change(request, objeto, self.texto_historial(objeto))
+            cambiados += 1
+        self.message_user(request, f'{cambiados} elemento(s) visible(s) otra vez.',
+                          messages.SUCCESS)
+
+
+@admin.register(Resena)
+class ResenaAdmin(OcultarMostrarAdmin):
+    nombre = 'Reseña'
+    list_display = ('pk', 'especialista', 'paciente', 'calificacion', 'anonima', 'fecha',
+                    'visible', 'motivo_oculta')
+    search_fields = ('cita__especialista__username', 'cita__especialista__first_name',
+                     'cita__especialista__last_name', 'cita__paciente__username')
+    list_select_related = ('cita__especialista', 'cita__paciente')
+    # El administrador SÍ ve quién escribió la reseña, aunque se haya publicado sin nombre
+    fields = ('especialista', 'paciente', 'anonima', 'cita', 'calificacion', 'comentario',
+              'fecha', 'visible', 'motivo_oculta', 'oculta_por', 'oculta_en')
+
+    @admin.display(description='Especialista')
+    def especialista(self, obj):
+        return obj.cita.especialista
+
+    @admin.display(description='Paciente')
+    def paciente(self, obj):
+        return obj.cita.paciente
+
+
+@admin.register(ComentarioResena)
+class ComentarioResenaAdmin(OcultarMostrarAdmin):
+    nombre = 'Comentario'
+    list_display = ('pk', 'resena', 'paciente', 'fecha', 'visible', 'motivo_oculta')
+    search_fields = ('paciente__username', 'paciente__first_name', 'paciente__last_name')
+    list_select_related = ('resena', 'paciente')
+    fields = ('resena', 'paciente', 'comentario', 'fecha', 'visible', 'motivo_oculta',
+              'oculta_por', 'oculta_en')
 
 # --- Solicitudes de verificación (RF-05) ---
 

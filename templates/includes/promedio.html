@@ -1,0 +1,6 @@
+{% comment %}
+  Promedio de reseñas: "4.6 [estrella] (12 reseñas)". Cuenta las visibles y las
+  ocultas por moderación, salvo spam o reseña falsa (lo calcula usuarios/resenas.py). El lector de pantalla lee "4.6 de 5 estrellas".
+  Uso: {% include 'includes/promedio.html' with promedio=... total=... %}
+  Solo se incluye si total es mayor que cero (sin reseñas no hay promedio que mostrar).
+{% endcomment %}<span class="promedio"><strong>{{ promedio|floatformat:1 }}</strong> <svg class="estrella estrella-llena" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><path d="M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3-4.6-4.5 6.4-.9z"/></svg><span class="solo-lector"> de 5 estrellas</span> ({{ total }} reseña{{ total|pluralize }})</span>

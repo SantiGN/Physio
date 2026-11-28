@@ -6,10 +6,12 @@ Uso:
 
 Solo funciona con DEBUG=True: crea cuentas con una contraseña conocida.
 
-Crea 50 especialistas y 2 pacientes. Todos los datos están ESCRITOS AQUÍ (nada
+Crea 50 especialistas y 6 pacientes. Todos los datos están ESCRITOS AQUÍ (nada
 al azar), así cualquier persona del equipo obtiene exactamente lo mismo.
-Excepción: las fechas de las citas de ejemplo_ana se calculan desde hoy
-(4 futuras y 2 de ayer o antier).
+Excepción: las fechas de las citas se calculan desde hoy (las de ejemplo_ana:
+4 futuras y 2 de ayer o antier; las que respaldan las reseñas: hace 9 a 33 días).
+También crea reseñas (dos ocultas por moderación y una sin nombre) y comentarios
+para varios especialistas verificados.
 Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
@@ -26,7 +28,9 @@ from django.utils import timezone
 from usuarios.agenda import fecha_hora_mexico, horarios_libres
 from usuarios.citas import paciente_tiene_cita
 from usuarios.especialidades import ESPECIALIDADES
-from usuarios.models import Cita, HorarioAtencion, PerfilEspecialista, Usuario
+from usuarios.models import (
+    Cita, ComentarioResena, HorarioAtencion, MotivoOcultar, PerfilEspecialista, Resena, Usuario,
+)
 
 CONTRASENA_EJEMPLO = 'Physio-Ejemplo-2026'
 PREFIJO = 'ejemplo_'  # así se distinguen de las cuentas reales
@@ -34,6 +38,11 @@ PREFIJO = 'ejemplo_'  # así se distinguen de las cuentas reales
 VERIFICADO = PerfilEspecialista.Verificacion.VERIFICADO
 PENDIENTE = PerfilEspecialista.Verificacion.PENDIENTE
 RECHAZADO = PerfilEspecialista.Verificacion.RECHAZADO
+
+# Motivos para ocultar (moderación) que usan las reseñas de ejemplo
+OFENSIVO = MotivoOcultar.OFENSIVO
+SPAM = MotivoOcultar.SPAM_FALSA
+DATOS_PERSONALES = MotivoOcultar.DATOS_PERSONALES
 
 # ===== Los 5 especialistas originales (no cambiar: el equipo ya los usa) =====
 
@@ -315,7 +324,74 @@ CITAS_PASADAS_DE_ANA = [
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
     ('ejemplo_luis', 'Luis', 'Martínez Flores'),
+    # Estos 4 existen para que las reseñas de ejemplo tengan autores distintos
+    ('ejemplo_maria', 'María', 'Gómez Pérez'),
+    ('ejemplo_jose', 'José', 'Ruiz Díaz'),
+    ('ejemplo_carmen', 'Carmen', 'Soto Lima'),
+    ('ejemplo_pedro', 'Pedro', 'Navarro Cruz'),
 ]
+
+# ===== Reseñas de ejemplo (RF-10, RF-11, RF-13) =====
+# Cada reseña se apoya en una cita COMPLETADA que se crea aquí (hace N días).
+# ejemplo_ana no escribe reseñas: su cita completada queda sin calificar para
+# probar el botón "Calificar" en Mis citas.
+# paciente, especialista, hace cuántos días fue la cita, estrellas, comentario,
+# motivo para ocultarla ('' = visible)
+RESENAS = [
+    ('ejemplo_luis', 'ejemplo_laura', 10, 5,
+     'Muy profesional. Me explicó cada ejercicio y mi rodilla mejoró mucho.', ''),
+    ('ejemplo_maria', 'ejemplo_laura', 18, 4,
+     'Buena atención y puntual. El consultorio es algo pequeño.', ''),
+    ('ejemplo_jose', 'ejemplo_laura', 25, 5, '', ''),
+    # Oculta por lenguaje ofensivo: en el perfil sale "ocultada por moderación" y su
+    # calificación SÍ cuenta en el promedio de Laura (la opinión era real)
+    ('ejemplo_carmen', 'ejemplo_laura', 33, 1,
+     'Reseña de ejemplo con lenguaje ofensivo que el administrador ocultó.', OFENSIVO),
+    ('ejemplo_luis', 'ejemplo_carlos', 12, 5,
+     'Excelente trato y mucha paciencia durante la rehabilitación.', ''),
+    ('ejemplo_pedro', 'ejemplo_carlos', 20, 4, 'Me ayudó a recuperar movilidad en la mano.', ''),
+    # Oculta por spam o reseña falsa: NO cuenta en el promedio de Carlos
+    ('ejemplo_jose', 'ejemplo_carlos', 30, 1,
+     'Reseña de ejemplo que el administrador marcó como falsa.', SPAM),
+    ('ejemplo_maria', 'ejemplo_sofia', 9, 5, 'Atendió a mi mamá con mucho cariño y respeto.', ''),
+    ('ejemplo_jose', 'ejemplo_sofia', 15, 3,
+     'Buena terapeuta, aunque tuve que esperar veinte minutos.', ''),
+    ('ejemplo_carmen', 'ejemplo_diego', 11, 4,
+     'Mi hijo se sintió cómodo desde la primera sesión.', ''),
+    ('ejemplo_pedro', 'ejemplo_alejandro', 14, 5,
+     'Recuperación rápida después de mi esguince.', ''),
+    ('ejemplo_luis', 'ejemplo_gabriela', 16, 3,
+     'Sabe mucho, pero las sesiones se sintieron cortas.', ''),
+    ('ejemplo_maria', 'ejemplo_daniela', 21, 4, '', ''),
+]
+
+# Publicadas sin nombre: en el perfil salen como "Paciente de Physio"
+RESENAS_ANONIMAS = {('ejemplo_pedro', 'ejemplo_alejandro')}
+
+# Comentarios: quien comenta, (autor de la reseña, especialista), texto,
+# motivo para ocultarlo ('' = visible)
+# Quien comenta tiene una cita completada con ese especialista y no es el autor.
+COMENTARIOS = [
+    ('ejemplo_maria', ('ejemplo_luis', 'ejemplo_laura'),
+     'Coincido, a mí también me ayudó con la rodilla.', ''),
+    ('ejemplo_luis', ('ejemplo_maria', 'ejemplo_laura'),
+     'En las tardes me tocó un consultorio más amplio.', ''),
+    # ejemplo_ana tiene una cita completada con Carlos (CITAS_PASADAS_DE_ANA)
+    ('ejemplo_ana', ('ejemplo_luis', 'ejemplo_carlos'), 'Totalmente de acuerdo, muy paciente.', ''),
+    ('ejemplo_jose', ('ejemplo_maria', 'ejemplo_sofia'),
+     'Comentario de ejemplo con un teléfono que el administrador ocultó.', DATOS_PERSONALES),
+]
+
+# Pacientes que escriben reseñas: sus citas completadas se rehacen cada vez
+AUTORES_RESENAS = sorted({fila[0] for fila in RESENAS})
+
+
+def hora_de_atencion(especialista, fecha):
+    """Primera hora de atención del especialista ese día; si no atiende, a las 10:00."""
+    rango = (HorarioAtencion.objects.filter(especialista=especialista,
+                                            dia_semana=fecha.weekday())
+             .order_by('hora_inicio').first())
+    return fecha_hora_mexico(fecha, rango.hora_inicio if rango else time(10))
 
 
 def hora_pasada(especialista):
@@ -450,11 +526,50 @@ class Command(BaseCommand):
                     verificados += 1
 
             citas = self._citas_de_ana()
+            resenas, ocultas, comentarios = self._resenas()
 
         self._resumen(especialistas)
         self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (futuras: solicitada, '
                           'confirmada, rechazada y cancelada; de ayer o antier: '
-                          'una confirmada y una completada).')
+                          'una confirmada y una completada sin calificar).')
+        self.stdout.write(f'Reseñas: {resenas} ({ocultas} ocultas por moderación, una sin '
+                          f'nombre), cada una con su cita completada. Comentarios: {comentarios}.')
+
+    def _resenas(self):
+        """Crea las citas completadas, sus reseñas y los comentarios de ejemplo.
+
+        Para no duplicar: primero borra las citas completadas de los autores de
+        reseñas (con ellas se borran sus reseñas y los comentarios de esas reseñas).
+        La fecha de cada reseña es el día siguiente a su cita.
+        Devuelve (reseñas, ocultas, comentarios).
+        """
+        cuentas = {c.username: c for c in Usuario.objects.filter(username__startswith=PREFIJO)}
+        Cita.objects.filter(paciente__username__in=AUTORES_RESENAS,
+                            estado=Cita.Estado.COMPLETADA).delete()
+        hoy = timezone.localdate()
+        creadas = {}
+        for paciente, especialista, dias, estrellas, texto, motivo in RESENAS:
+            doctor = cuentas[especialista]
+            cita = Cita.objects.create(
+                paciente=cuentas[paciente], especialista=doctor,
+                fecha_hora=hora_de_atencion(doctor, hoy - timedelta(days=dias)),
+                estado=Cita.Estado.COMPLETADA)
+            resena = Resena.objects.create(
+                cita=cita, calificacion=estrellas, comentario=texto,
+                anonima=(paciente, especialista) in RESENAS_ANONIMAS)
+            if motivo:
+                resena.ocultar(motivo, admin=None)  # en los datos de ejemplo no hay administrador
+            # auto_now_add pone "ahora"; la cambiamos al día siguiente de la cita
+            Resena.objects.filter(pk=resena.pk).update(fecha=cita.fecha_hora + timedelta(days=1))
+            creadas[(paciente, especialista)] = resena
+
+        for paciente, clave, texto, motivo in COMENTARIOS:
+            comentario = ComentarioResena.objects.create(
+                resena=creadas[clave], paciente=cuentas[paciente], comentario=texto)
+            if motivo:
+                comentario.ocultar(motivo, admin=None)
+        ocultas = sum(1 for fila in RESENAS if fila[5])
+        return len(creadas), ocultas, len(COMENTARIOS)
 
     def _citas_de_ana(self):
         """Borra las citas de ejemplo_ana y las vuelve a crear (así no se duplican).

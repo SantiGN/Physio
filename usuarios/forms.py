@@ -10,7 +10,9 @@ from django.utils import timezone
 
 from .almacen import limpiar_imagen
 from .especialidades import ESPECIALIDADES, OTRA
-from .models import HorarioAtencion, PerfilEspecialista, SolicitudVerificacion, Usuario
+from .models import (
+    ComentarioResena, HorarioAtencion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
+)
 
 
 USUARIO_MIN = 4
@@ -469,6 +471,50 @@ class HorarioAtencionForm(forms.ModelForm):
             # La lista usa textos '09:00', y el rango guarda time(9, 0).
             for nombre in ('hora_inicio', 'hora_fin'):
                 self.initial[nombre] = f'{getattr(self.instance, nombre):%H:%M}'
+
+
+class ResenaForm(forms.ModelForm):
+    """Calificar una cita completada (RF-10).
+
+    Campos explícitos: SOLO las estrellas, el comentario y "Publicar sin mi nombre".
+    La cita y el paciente los pone la vista; "visible" y el motivo para ocultar
+    solo los cambia el administrador.
+    Las estrellas son botones de opción (funcionan sin JavaScript) con una
+    lista cerrada del 1 al 5: otro valor se rechaza.
+    """
+
+    calificacion = forms.TypedChoiceField(
+        label='Calificación', coerce=int, widget=forms.RadioSelect,
+        choices=[(n, f'{n} de 5') for n in range(1, 6)],
+        error_messages={'required': 'Elige de 1 a 5 estrellas.',
+                        'invalid_choice': 'Elige de 1 a 5 estrellas.'})
+    comentario = forms.CharField(
+        label='Comentario (opcional)', required=False, max_length=Resena.MAX_COMENTARIO,
+        widget=forms.Textarea(attrs={'rows': 4, 'maxlength': Resena.MAX_COMENTARIO}),
+        help_text=f'Máximo {Resena.MAX_COMENTARIO} caracteres. No escribas datos de salud '
+                  'ni datos personales de otras personas.')
+    anonima = forms.BooleanField(
+        label='Publicar sin mi nombre', required=False,
+        help_text='Tu reseña aparecerá como "Paciente de Physio". El especialista tampoco '
+                  'verá tu nombre.')
+
+    class Meta:
+        model = Resena
+        fields = ['calificacion', 'comentario', 'anonima']
+
+
+class ComentarioResenaForm(forms.ModelForm):
+    """Comentar una reseña (RF-11). Campo explícito: solo el texto."""
+
+    comentario = forms.CharField(
+        label='Tu comentario', max_length=ComentarioResena.MAX_COMENTARIO,
+        widget=forms.Textarea(attrs={'rows': 3, 'maxlength': ComentarioResena.MAX_COMENTARIO}),
+        help_text=f'Máximo {ComentarioResena.MAX_COMENTARIO} caracteres.',
+        error_messages={'required': 'Escribe tu comentario.'})
+
+    class Meta:
+        model = ComentarioResena
+        fields = ['comentario']
 
 
 class CambiarContrasenaForm(PasswordChangeForm):
