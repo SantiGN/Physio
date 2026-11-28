@@ -1,4 +1,5 @@
-from datetime import timedelta
+import calendar as pycalendar
+from datetime import date, timedelta
 from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
@@ -930,7 +931,64 @@ def datos_calendario_perfil(perfil):
     primero = next((dia for dia in dias if dia['libres']), dias[0] if dias else None)
     for dia in dias:
         dia['es_inicial'] = dia is primero
-    return {'tiene_horario': bool(calendario), 'calendario': dias, 'dia_inicial': primero}
+    return {'tiene_horario': bool(calendario), 'calendario': dias, 'dia_inicial': primero,
+            'meses': meses_del_calendario(calendario)}
+
+
+# Estado de cada día en el cuadro del mes (perfil). Solo "libre" se puede elegir.
+DIA_LIBRE, DIA_LLENO, DIA_NO_ATIENDE, DIA_FUERA = 'libre', 'lleno', 'no-atiende', 'fuera'
+TEXTO_ESTADO_DIA = {
+    DIA_LIBRE: 'con horas libres',
+    DIA_LLENO: 'sin horas libres',
+    DIA_NO_ATIENDE: 'no atiende',
+    DIA_FUERA: 'fuera de los próximos 28 días',
+}
+
+
+def meses_del_calendario(calendario):
+    """Cuadro del mes (lunes a domingo) para elegir un día en el perfil.
+
+    Usa SOLO lo que ya calculó el servidor en el calendario de 28 días: el navegador
+    no adivina qué días tienen horas libres.
+
+        [{'nombre': 'Noviembre 2026', 'semanas': [[None, ..., celda], ...]}, ...]
+        celda = {'fecha': date, 'numero': 30, 'estado': 'libre', 'etiqueta': 'lunes 30 ...'}
+
+    None es un hueco (día de otro mes). Solo van los meses que tocan los 28 días
+    (uno o dos). Lista vacía si no hay calendario.
+    """
+    if not calendario:
+        return []
+    por_fecha = {dia['fecha']: dia for dia in calendario}
+    meses = []
+    for anio, mes in sorted({(dia['fecha'].year, dia['fecha'].month) for dia in calendario}):
+        semanas = []
+        for semana in pycalendar.Calendar(firstweekday=0).monthdatescalendar(anio, mes):
+            fila = []
+            for fecha in semana:
+                if fecha.month != mes:
+                    fila.append(None)
+                    continue
+                dia = por_fecha.get(fecha)
+                if dia is None:
+                    estado = DIA_FUERA
+                elif not dia['atiende']:
+                    estado = DIA_NO_ATIENDE
+                elif dia['libres']:
+                    estado = DIA_LIBRE
+                else:
+                    estado = DIA_LLENO
+                fila.append({
+                    'fecha': fecha,
+                    'numero': fecha.day,
+                    'estado': estado,
+                    'etiqueta': (f"{date_format(fecha, 'l j \\d\\e F').lower()}, "
+                                 f'{TEXTO_ESTADO_DIA[estado]}'),
+                })
+            semanas.append(fila)
+        meses.append({'nombre': date_format(date(anio, mes, 1), 'F Y').capitalize(),
+                      'semanas': semanas})
+    return meses
 
 
 def proximo_horario(especialista):

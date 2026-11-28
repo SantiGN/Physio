@@ -1029,31 +1029,87 @@ a.barra-usuario:hover { text-decoration: underline; }
 .calendario-corto-dia { position: relative; overflow-x: auto; padding: 4px 2px; }
 .calendario-franja { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .calendario-franja li { flex: 0 0 104px; }
+/* Título que abre el cuadro del mes: ícono de calendario + "Horarios del <día>" */
+.calendario-corto-abrir {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--alto-tocable);
+  color: var(--blanco);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.calendario-corto-abrir svg { flex-shrink: 0; }
+.calendario-corto-abrir span { display: inline-block; }
+.calendario-corto-abrir span::first-letter { text-transform: uppercase; }
+.calendario-corto-abrir:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; border-radius: 6px; }
+
+/* Cuadro del mes (<dialog>). Sin padding: así un clic en el propio dialog es "fuera" */
+.dialogo-mes {
+  width: calc(100% - 32px);
+  max-width: 400px;
+  max-height: calc(100% - 32px);
+  padding: 0;
+  background: var(--fondo);
+  color: var(--blanco);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  font-family: inherit;
+}
+.dialogo-mes::backdrop { background: rgba(10, 29, 54, 0.75); }
+.dialogo-mes-caja { padding: 16px; }
+.dialogo-mes-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.dialogo-mes-titulo { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.dialogo-mes .calendario-mes-nombre { font-size: 1.125rem; }
+
+/* Cuadrícula lunes a domingo */
+.mes-cuadricula { width: 100%; margin: 0 0 12px; border-collapse: separate; border-spacing: 4px; table-layout: fixed; }
+.mes-cuadricula th { padding: 4px 0; color: var(--azul-claro); font-size: 0.8125rem; font-weight: 500; text-align: center; }
+.mes-cuadricula td { padding: 0; text-align: center; }
+.mes-dia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--alto-tocable);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 1rem;
+}
+/* Libre: se puede tocar (como una hora libre) */
+.mes-dia-libre { background: var(--azul-claro); color: var(--oscuro); font-weight: 600; cursor: pointer; }
+.mes-dia-libre:hover { text-decoration: underline; }
+.mes-dia-libre.es-dia-elegido { background: var(--oscuro); color: var(--blanco); border-color: var(--blanco); }
+.mes-dia-libre:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; }
+/* Apagados: no se pueden tocar. Cada uno con su forma (no solo el color) */
+.mes-dia-lleno { color: var(--azul-claro); border: 1.5px dashed var(--azul-claro); opacity: 0.75; }
+.mes-dia-no-atiende { background: var(--diagonales); color: var(--azul-claro); border: 1.5px dashed var(--azul-claro); opacity: 0.75; }
+.mes-dia-fuera { color: var(--azul-claro); opacity: 0.45; }
+.leyenda-mes { margin-bottom: 0; }
+.leyenda-fuera { display: inline-flex; align-items: center; justify-content: center; color: var(--azul-claro); opacity: 0.6; font-size: 0.875rem; }
+
 .calendario-mas { margin: 0 0 8px; text-align: center; }
 .calendario-mas a { display: inline-flex; align-items: center; min-height: var(--alto-tocable); font-weight: 500; }
 
-/* Barra fija de abajo: horario elegido y botón "Solicitar cita" */
-.barra-cita {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
+/* Tarjeta "Tu horario": día y hora elegidos + botón "Agendar cita".
+   Va dentro del calendario, debajo de la leyenda, con su mismo estilo (ya no es fija). */
+.tarjeta-cita {
+  margin: 0 0 8px;
+  padding: 12px 16px 16px;
   background: var(--oscuro);
   color: var(--crema);
+  border-radius: var(--radio);
 }
-.barra-cita-interior {
-  max-width: var(--ancho-max);
-  margin: 0 auto;
-  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
-}
-.barra-cita-texto { margin: 0 0 4px; font-size: 1rem; }
-.barra-cita-texto::first-letter { text-transform: uppercase; }
-.barra-cita-nota { margin: 0 0 8px; color: var(--azul-claro); font-size: 0.875rem; }
-.barra-cita .boton { margin-top: 8px; }
+/* min-height de dos renglones: al elegir una hora el texto cambia, pero la tarjeta
+   mide lo mismo y lo de abajo no se mueve (la página no "salta") */
+.tarjeta-cita-texto { margin: 0 0 4px; min-height: 3em; line-height: 1.5; font-size: 1rem; }
+.tarjeta-cita-texto::first-letter { text-transform: uppercase; }
+.tarjeta-cita-nota { margin: 0 0 8px; color: var(--azul-claro); font-size: 0.875rem; }
+.tarjeta-cita .boton { margin-top: 8px; }
+/* Deshabilitado: más tenue y con cursor normal (además del texto "Elige un día y una hora") */
 .boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-/* Que la barra fija no tape el pie: el pie lleva espacio extra abajo (la barra mide unos 150 px) */
-.con-barra-cita .pie-enlaces { padding-bottom: calc(16px + 170px + env(safe-area-inset-bottom, 0px)); }
 
 /* ===== Mi agenda (horario del especialista) ===== */
 .agenda-fila { display: flex; gap: 8px; }

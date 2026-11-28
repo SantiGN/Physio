@@ -1,0 +1,72 @@
+{% comment %}
+  Cuadro del mes del calendario corto (perfil del especialista).
+  Se abre al tocar el título "Horarios del <día>". Es un <dialog>: con showModal()
+  el foco se queda dentro, Esc lo cierra y lo de atrás no se puede tocar.
+  Se cierra también con la X o tocando fuera (js/calendario.js).
+  Sin JavaScript nunca se abre: el título es un enlace a "Ver más horarios".
+
+  Recibe meses (views.meses_del_calendario). Los estados vienen del servidor:
+    libre       se puede elegir (botón)
+    lleno       atiende, pero sin horas libres (borde punteado, como "Reservado")
+    no-atiende  diagonales, como "No atiende"
+    fuera       fuera de los próximos 28 días (sin fondo ni borde)
+  Los días que no se pueden elegir NO son botones. Cada día dice su estado a los
+  lectores de pantalla; a la vista lo distingue la forma, no solo el color.
+{% endcomment %}
+<dialog class="dialogo-mes" data-dialogo-mes aria-labelledby="dialogo-mes-titulo">
+  <div class="dialogo-mes-caja">
+    <div class="dialogo-mes-cabecera">
+      <h3 class="dialogo-mes-titulo" id="dialogo-mes-titulo">Elige un día</h3>
+      <button type="button" class="boton-flecha" data-cerrar-mes aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="calendario-mes">
+      <button type="button" class="boton-flecha boton-flecha-crema" data-mes-anterior aria-label="Mes anterior">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <p class="calendario-mes-nombre" data-mes-nombre aria-live="polite">{{ meses.0.nombre }}</p>
+      <button type="button" class="boton-flecha boton-flecha-crema" data-mes-siguiente aria-label="Mes siguiente">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+    </div>
+
+    {% for mes in meses %}
+      <table class="mes-cuadricula" data-mes-panel data-nombre="{{ mes.nombre }}"{% if not forloop.first %} hidden{% endif %}>
+        <caption class="solo-lector">{{ mes.nombre }}</caption>
+        <thead>
+          <tr>
+            <th scope="col" abbr="lunes">Lu</th><th scope="col" abbr="martes">Ma</th>
+            <th scope="col" abbr="miércoles">Mi</th><th scope="col" abbr="jueves">Ju</th>
+            <th scope="col" abbr="viernes">Vi</th><th scope="col" abbr="sábado">Sá</th>
+            <th scope="col" abbr="domingo">Do</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for semana in mes.semanas %}
+            <tr>
+              {% for celda in semana %}
+                <td>{% if celda %}{% if celda.estado == 'libre' %}<button type="button" class="mes-dia mes-dia-libre" data-fecha="{{ celda.fecha|date:'Y-m-d' }}" aria-label="{{ celda.etiqueta }}">{{ celda.numero }}</button>{% else %}<span class="mes-dia mes-dia-{{ celda.estado }}" aria-disabled="true"><span aria-hidden="true">{{ celda.numero }}</span><span class="solo-lector">{{ celda.etiqueta }}</span></span>{% endif %}{% endif %}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+
+    <ul class="leyenda leyenda-mes" aria-label="Significado de los colores">
+      <li><span class="leyenda-muestra leyenda-libre" aria-hidden="true"></span>Libre</li>
+      <li><span class="leyenda-muestra leyenda-elegido" aria-hidden="true"></span>Elegido</li>
+      <li><span class="leyenda-muestra leyenda-reservado" aria-hidden="true"></span>Lleno</li>
+      <li><span class="leyenda-muestra leyenda-no-atiende" aria-hidden="true"></span>No atiende</li>
+      <li><span class="leyenda-muestra leyenda-fuera" aria-hidden="true">1</span>Fuera de fechas</li>
+    </ul>
+  </div>
+</dialog>

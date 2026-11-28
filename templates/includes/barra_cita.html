@@ -1,16 +1,18 @@
 {% comment %}
-  Barra fija de abajo: muestra el horario elegido y el botón "Solicitar cita".
+  Tarjeta "Tu horario": muestra el día y la hora elegidos y el botón "Agendar cita".
+  Va DENTRO del calendario, justo debajo de la leyenda (y de "Ver más horarios" en el
+  perfil). Ya no es una barra fija al fondo: no tapa el pie de página.
   La activa js/calendario.js (empieza oculta: sin JavaScript cada hora libre ya es un
   enlace normal que lleva a Confirmar cita, así que todo funciona igual).
+  Mientras no se elija una hora dice "Elige un día y una hora" y el botón está
+  deshabilitado (un enlace sin href no se puede tocar ni enfocar).
   El botón no guarda nada: lleva a "Confirmar cita", que pide sesión y revisa todo
   en el servidor. Sin sesión pasa por Entrar y regresa al mismo horario.
   Uso: {% include 'includes/barra_cita.html' with nota=True texto_boton='Reprogramar cita' %}
-  (texto_boton es opcional: por defecto dice "Solicitar cita".)
+  (texto_boton es opcional: por defecto dice "Agendar cita".)
 {% endcomment %}
-<div class="barra-cita" data-barra-cita hidden>
-  <div class="barra-cita-interior">
-    <p class="barra-cita-texto" data-barra-texto aria-live="polite">Elige un horario</p>
-    {% if nota %}<p class="barra-cita-nota">Cada cita dura una hora</p>{% endif %}
-    <a class="boton boton-secundario" href="#calendario" data-barra-boton aria-disabled="true">{{ texto_boton|default:"Solicitar cita" }}</a>
-  </div>
+<div class="tarjeta-cita" data-barra-cita hidden>
+  <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite">Elige un día y una hora</p>
+  {% if nota %}<p class="tarjeta-cita-nota">Cada cita dura una hora</p>{% endif %}
+  <a class="boton boton-secundario" data-barra-boton role="link" aria-disabled="true">{{ texto_boton|default:"Agendar cita" }}</a>
 </div>

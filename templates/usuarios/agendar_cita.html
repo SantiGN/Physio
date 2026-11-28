@@ -15,7 +15,6 @@
 {% endcomment %}
 
 {% block titulo %}{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %} · {{ perfil.usuario.get_full_name }}{% endblock %}
-{% block clase_body %}{% if tiene_horario %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
