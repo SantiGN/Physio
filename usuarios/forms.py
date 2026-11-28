@@ -11,7 +11,8 @@ from django.utils import timezone
 from .almacen import limpiar_imagen
 from .especialidades import ESPECIALIDADES, OTRA
 from .models import (
-    ComentarioResena, HorarioAtencion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
+    ComentarioResena, HorarioAtencion, Mensaje, PerfilEspecialista, Resena, SolicitudVerificacion,
+    Usuario,
 )
 
 
@@ -515,6 +516,27 @@ class ComentarioResenaForm(forms.ModelForm):
     class Meta:
         model = ComentarioResena
         fields = ['comentario']
+
+
+class MensajeForm(forms.Form):
+    """Caja de texto del chat (RF-09). Un solo campo: el texto.
+
+    Quién escribe y en qué conversación NUNCA vienen del formulario: los pone la
+    vista con request.user y la conversación de la dirección (ya revisada).
+    CharField quita los espacios de los lados (strip): un mensaje vacío o de
+    solo espacios queda vacío y da el error "Escribe un mensaje.".
+    """
+
+    texto = forms.CharField(
+        label='Mensaje', max_length=Mensaje.MAX_TEXTO,
+        # aria-describedby: el lector de pantalla lee el contador "0 / 1000 caracteres"
+        widget=forms.Textarea(attrs={'rows': 2, 'maxlength': Mensaje.MAX_TEXTO,
+                                     'placeholder': 'Escribe un mensaje',
+                                     'aria-describedby': 'contador-mensaje'}),
+        error_messages={
+            'required': 'Escribe un mensaje.',
+            'max_length': f'El mensaje puede tener hasta {Mensaje.MAX_TEXTO} caracteres.',
+        })
 
 
 class CambiarContrasenaForm(PasswordChangeForm):

@@ -15,8 +15,8 @@ from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
 
 from .models import (
-    Cita, ComentarioResena, HorarioAtencion, Incidencia, MotivoOcultar, PerfilEspecialista,
-    Resena, SolicitudVerificacion, Usuario,
+    Cita, ComentarioResena, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
+    PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 
 @admin.register(Usuario)
@@ -52,6 +52,8 @@ class UsuarioAdmin(UserAdmin):
         # ...y con sus reseñas y comentarios (solo se ocultan desde el panel)
         permisos_faltantes.discard(Resena._meta.verbose_name)
         permisos_faltantes.discard(ComentarioResena._meta.verbose_name)
+        # ...y con sus conversaciones del chat (en el panel solo se consultan)
+        permisos_faltantes.discard(Conversacion._meta.verbose_name)
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
@@ -237,6 +239,60 @@ class ComentarioResenaAdmin(OcultarMostrarAdmin):
     list_select_related = ('resena', 'paciente')
     fields = ('resena', 'paciente', 'comentario', 'fecha', 'visible', 'motivo_oculta',
               'oculta_por', 'oculta_en')
+
+# --- Chat (RF-09): el administrador solo CONSULTA, para moderar en silencio ---
+# Nadie crea, edita ni borra conversaciones o mensajes desde aquí (tampoco
+# mensajes sueltos). Consultar NO marca nada como leído ni avisa a nadie: este
+# panel nunca cambia "leído" (eso solo lo hace la pantalla del participante).
+# Los mensajes no tienen pantalla propia: se ven dentro de su conversación.
+
+class MensajeInline(admin.TabularInline):
+    model = Mensaje
+    fields = ('fecha_hora', 'remitente', 'texto', 'leido')
+    readonly_fields = fields
+    ordering = ('fecha_hora', 'pk')
+    extra = 0
+    can_delete = False
+    show_change_link = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Conversacion)
+class ConversacionAdmin(admin.ModelAdmin):
+    list_display = ('pk', 'paciente', 'especialista', 'fecha_creacion', 'total_mensajes')
+    search_fields = ('paciente__username', 'paciente__first_name', 'paciente__last_name',
+                     'especialista__username', 'especialista__first_name',
+                     'especialista__last_name')
+    list_select_related = ('paciente', 'especialista')
+    fields = ('paciente', 'especialista', 'fecha_creacion')
+    readonly_fields = fields
+    inlines = [MensajeInline]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(total=Count('mensajes'))
+
+    @admin.display(description='Mensajes', ordering='total')
+    def total_mensajes(self, obj):
+        return obj.total
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # la página se ve en modo lectura
+
+    def has_delete_permission(self, request, obj=None):
+        # Solo se borran al eliminar la cuenta del paciente o del especialista
+        return False
+
 
 # --- Solicitudes de verificación (RF-05) ---
 

@@ -6,8 +6,8 @@ Cómo está armado:
 - Los datos que todavía no sabemos van entre corchetes, por ejemplo
   [Domicilio]. Se ven en la página a propósito: hay que llenarlos antes de publicar.
 - Los textos describen lo que la app hace HOY. Las funciones que todavía no
-  existen (chat, códigos de descuento, reportar a un usuario) se
-  mencionan como "todavía no disponible".
+  existen (códigos de descuento, reportar a un usuario) se mencionan como
+  "todavía no disponible".
 - Antes de publicar, un abogado debe revisar todo. El detalle de en qué
   artículo se basa cada sección y las preguntas pendientes están en
   docs/legal/REVISION_LEGAL.md.
@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from django.conf import settings
 
 from .agenda import DIAS_CALENDARIO
+from .chat import MAX_MENSAJES_POR_MINUTO
 from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
-from .models import ComentarioResena, Resena
+from .models import ComentarioResena, Mensaje, Resena
 
 ULTIMA_ACTUALIZACION = '27 de noviembre de 2026'
 
@@ -37,6 +38,7 @@ CIUDAD_JURISDICCION = '[Ciudad de jurisdicción]'
 MINUTOS_SESION = settings.SESION_INACTIVIDAD_MINUTOS
 MAX_RESENA = Resena.MAX_COMENTARIO
 MAX_COMENTARIO_RESENA = ComentarioResena.MAX_COMENTARIO
+MAX_MENSAJE = Mensaje.MAX_TEXTO
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,8 @@ CLAUSULAS_TERMINOS = [
     Clausula('Descripción del servicio', (
         'Physio es una plataforma que conecta a pacientes con especialistas en fisioterapia. '
         'Permite buscar especialistas verificados, consultar su perfil, su horario y sus '
-        'reseñas, solicitar, reprogramar y cancelar citas, y calificar las citas completadas.',
+        'reseñas, escribirles por chat, solicitar, reprogramar y cancelar citas, y calificar '
+        'las citas completadas.',
         'Physio no presta atención médica ni servicios de fisioterapia, no diagnostica, no '
         'receta y no es parte de la relación entre el paciente y el especialista. Cada '
         'especialista es el único responsable de la atención, el diagnóstico y el tratamiento '
@@ -89,8 +92,9 @@ CLAUSULAS_TERMINOS = [
         'temporalmente.',
         'Puedes eliminar tu cuenta cuando quieras desde Mi cuenta, escribiendo tu contraseña '
         'para confirmar. La eliminación es inmediata y no se puede deshacer: se borran tu '
-        'cuenta, tu perfil, tu foto, tus documentos de verificación, tu horario, tus citas y '
-        'las reseñas y comentarios ligados a ellas. '
+        'cuenta, tu perfil, tu foto, tus documentos de verificación, tu horario, tus citas, '
+        'las reseñas y comentarios ligados a ellas, y tus conversaciones del chat con sus '
+        'mensajes. '
         'Lo que se conserva después de eliminar la cuenta se explica en la Política de '
         'privacidad.',
         'Physio puede suspender o desactivar una cuenta que incumpla estos términos, conforme '
@@ -140,11 +144,19 @@ CLAUSULAS_TERMINOS = [
         'actualizarán antes de que entre en funcionamiento.',
     )),
     Clausula('Chat y moderación', (
-        'Chat: esta función todavía no está disponible en Physio. Cuando se habilite, escribir '
-        'mensajes requerirá iniciar sesión, los mensajes podrán contener datos de salud y el '
-        'Administrador podrá consultarlos solo para moderar (por ejemplo, para atender un '
-        'reporte). El personal de Soporte no tendrá acceso a los chats. Estos términos y la '
-        'Política de privacidad se actualizarán antes de que entre en funcionamiento.',
+        'Chat: un paciente con sesión iniciada puede escribirle a un especialista verificado '
+        'desde el botón "¡Escríbeme!" de su perfil; después de iniciar sesión regresa a la '
+        'misma página. La conversación empieza con el primer mensaje del paciente y el '
+        'especialista solo puede responder las conversaciones que ya existen. Solo las dos '
+        'personas de la conversación pueden leerla y escribir en ella. Cada mensaje puede '
+        f'tener hasta {MAX_MENSAJE} caracteres y cada persona puede enviar como máximo '
+        f'{MAX_MENSAJES_POR_MINUTO} mensajes por minuto. Si el especialista deja de estar '
+        'verificado, la conversación se sigue viendo, pero no se pueden enviar mensajes nuevos.',
+        'Los mensajes pueden contener datos de salud: comparte solo lo necesario. El chat no '
+        'sustituye la consulta y no es para emergencias. El Administrador de Physio puede '
+        'consultar los chats solo para moderar, por ejemplo para atender un reporte o una '
+        'conducta que incumpla estos términos. Consultarlos no marca los mensajes como leídos '
+        'ni avisa a los participantes. El personal de Soporte no tiene acceso a los chats.',
         'Reportes: cualquier persona, con o sin cuenta, puede reportar un problema desde Ayuda. '
         'Cada reporte recibe un folio. El personal de Soporte lo revisa, lo atiende y, si hace '
         'falta, lo escala al Administrador. Puedes consultar el estado de tu reporte con tu '
@@ -272,6 +284,9 @@ CLAUSULAS_PRIVACIDAD = [
         'escribes, si pediste publicarla sin tu nombre, la fecha y, si se ocultó, el motivo, '
         'quién la ocultó y cuándo. De los comentarios a una reseña: quién lo escribió, el '
         'texto, la fecha y, si se ocultó, el motivo, quién y cuándo.',
+        'Del chat: quiénes participan en cada conversación (el paciente y el especialista), la '
+        'fecha en que empezó y, de cada mensaje, quién lo escribió, el texto, la fecha y hora y '
+        'si la otra persona ya lo leyó.',
         'De los reportes enviados desde Ayuda: correo de contacto, descripción del problema, '
         'hasta tres imágenes, el folio, tu cuenta si enviaste el reporte con sesión iniciada, '
         'y las notas que agregan Soporte y el Administrador al atenderlo. Quien envió el reporte '
@@ -286,8 +301,9 @@ CLAUSULAS_PRIVACIDAD = [
         'La Ley considera sensibles los datos que pueden revelar tu estado de salud. En Physio '
         'pueden ser sensibles: las citas que solicitas con un fisioterapeuta y su historial, lo '
         'que escribas sobre tu salud en un reporte de Ayuda, y tus reseñas y comentarios, que '
-        'son públicos y revelan que fuiste paciente de ese especialista. Cuando exista el chat, '
-        'también podrán serlo los mensajes que escribas.',
+        'son públicos y revelan que fuiste paciente de ese especialista. También pueden serlo '
+        'los mensajes del chat, que solo ven las dos personas de la conversación y, para '
+        'moderar, el Administrador.',
         'Para tratar estos datos necesitamos tu consentimiento expreso y por escrito. Lo das '
         'al registrarte, marcando la casilla "Acepto el tratamiento de mis datos personales '
         'sensibles (de salud) conforme al Aviso de privacidad", que es distinta de la de los '
@@ -301,7 +317,8 @@ CLAUSULAS_PRIVACIDAD = [
         'al iniciar sesión; mostrar el perfil público de los especialistas verificados; '
         'verificar a los especialistas; permitirte solicitar, reprogramar, cancelar y dar '
         'seguimiento a tus citas, y dar a conocer al especialista que elijas tu nombre y los '
-        'datos de la cita; publicar las reseñas y comentarios que escribas y calcular el '
+        'datos de la cita; permitirte conversar por chat con un especialista y entregarle tus '
+        'mensajes; publicar las reseñas y comentarios que escribas y calcular el '
         'promedio de cada especialista; enviarte por correo tu usuario o el enlace para recuperar tu '
         'contraseña cuando lo pidas; atender tus reportes de Ayuda; proteger la plataforma '
         'contra accesos indebidos y abusos; moderar el contenido, y cumplir obligaciones '
@@ -326,10 +343,14 @@ CLAUSULAS_PRIVACIDAD = [
     )),
     Clausula('Con quién compartimos tus datos', (
         'Dentro de Physio, cada quien ve solo lo necesario: el especialista ve el nombre de los '
-        'pacientes que le solicitan cita y los datos de esas citas; el personal de Soporte ve '
+        'pacientes que le solicitan cita y los datos de esas citas, y el nombre y los mensajes '
+        'de los pacientes que le escriben por chat; el paciente ve el nombre del especialista '
+        'con el que conversa; el personal de Soporte ve '
         'los reportes de Ayuda (con su correo de contacto y sus imágenes), pero no los chats ni '
         'los documentos de verificación; el Administrador puede consultar la información de la '
-        'plataforma para verificar especialistas, atender reportes escalados y moderar. Si en '
+        'plataforma para verificar especialistas, atender reportes escalados y moderar, incluidos '
+        'los chats. Consultar un chat no marca los mensajes como leídos ni avisa a los '
+        'participantes. Si en '
         'el futuro existe personal de Marketing, solo tendrá acceso a los códigos de descuento.',
         'Cualquier persona, con o sin cuenta, puede ver el perfil público de un especialista '
         'verificado: nombre, foto, especialidad, ubicación y dirección del consultorio, '
@@ -392,9 +413,13 @@ CLAUSULAS_PRIVACIDAD = [
         'Guardamos tus datos mientras tengas una cuenta en Physio.',
         'Al eliminar tu cuenta se borran de inmediato tu cuenta, tu perfil y tu foto, tus '
         'documentos de verificación y sus archivos, tu horario, tus citas, las reseñas de esas '
-        'citas y tus comentarios. Las citas se borran también para la otra parte: si un '
-        'especialista elimina su cuenta, sus pacientes dejan de ver esas citas y se borran las '
-        'reseñas que recibió; si un paciente elimina su cuenta, se borran sus reseñas.',
+        'citas, tus comentarios y tus conversaciones del chat con todos sus mensajes. Las citas '
+        'y las conversaciones se borran también para la otra parte: si un '
+        'especialista elimina su cuenta, sus pacientes dejan de ver esas citas y esos chats, y '
+        'se borran las reseñas que recibió; si un paciente elimina su cuenta, se borran sus '
+        'reseñas y el especialista deja de ver esos chats.',
+        'Mientras existan las dos cuentas, los mensajes del chat se conservan para que ambas '
+        'personas puedan consultarlos.',
         'Las reseñas y comentarios ocultos por el Administrador se conservan, sin mostrar su '
         'texto, mientras exista la cuenta, para poder atender una solicitud de revisión.',
         'Se conservan después de eliminar la cuenta, sin vínculo con ella: los reportes que '
@@ -411,12 +436,14 @@ CLAUSULAS_PRIVACIDAD = [
         'entre ellas:',
         'Contraseñas guardadas cifradas con un algoritmo diseñado para ser lento de adivinar; '
         'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
-        'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda; cierre '
+        'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, y de mensajes '
+        'por minuto en el chat; cierre '
         f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
         'los formularios contra envíos desde otros sitios.',
-        'Cada pantalla que muestra o cambia una cita, un documento, un perfil, una reseña o un '
-        'reporte revisa que te pertenezca o que tengas permiso para verlo. Los textos de las '
-        'reseñas y comentarios se muestran siempre como texto, sin interpretar código. Los documentos de '
+        'Cada pantalla que muestra o cambia una cita, un chat, un documento, un perfil, una '
+        'reseña o un reporte revisa que te pertenezca o que tengas permiso para verlo. Los '
+        'textos de las reseñas, los comentarios y los mensajes del chat se muestran siempre '
+        'como texto, sin interpretar código. Los documentos de '
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
         'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
         'tiene permiso. Las imágenes de los reportes solo las ven Soporte y el Administrador.',

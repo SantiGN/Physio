@@ -845,7 +845,8 @@ def perfil_especialista(request, pk):
     # Los botones llevan el número del perfil, para que "Regresar" vuelva aquí
     return render(request, 'usuarios/perfil_especialista.html', {
         'perfil': perfil,
-        'url_chat': f"{reverse('chat')}?perfil={perfil.pk}",
+        # Abre (o prepara) la conversación con este especialista (views_chat.py)
+        'url_chat': reverse('chat_especialista', args=[perfil.pk]),
         'url_agendar': reverse('agendar_cita', args=[perfil.pk]),
         'regresar_url': url_regresar_a_busqueda(request.GET),
         **datos_calendario_perfil(perfil),
@@ -1438,35 +1439,6 @@ def buscar_especialistas(request):
         'nombres_sugeridos': nombres_sugeridos(),
         'url_sin_filtros': request.path,  # esta misma página, sin ?q= ni ?ciudad=
     })
-
-
-class ProximamentePerfilView(LoginRequiredMixin, TemplateView):
-    """Página "Próximamente" del chat.
-
-    Recibe ?perfil=<número>. Si es un perfil público, "Regresar" vuelve a él;
-    si no (texto, número inexistente, perfil pendiente...), vuelve al inicio.
-    Solo usamos el NÚMERO y armamos la dirección con reverse(): nunca
-    redirigimos a una URL que escribió el usuario.
-    Pide sesión: sin ella, Django manda a Entrar y luego regresa aquí con ?perfil=.
-    """
-
-    template_name = 'paginas/proximamente.html'
-    titulo = ''
-
-    def url_perfil(self):
-        perfil = perfil_publico_de_parametro(self.request.GET.get('perfil', ''))
-        if perfil is None:
-            return None
-        return reverse('perfil_especialista', args=[perfil.pk])
-
-    def get_context_data(self, **kwargs):
-        contexto = super().get_context_data(**kwargs)
-        if es_especialista(self.request.user):
-            # El especialista entra al Chat desde su menú: regresa a su pantalla de inicio
-            contexto.update(titulo=self.titulo, regresar='mi_perfil')
-        else:
-            contexto.update(titulo=self.titulo, regresar='inicio', regresar_url=self.url_perfil())
-        return contexto
 
 
 def perfil_publico_de_parametro(valor):

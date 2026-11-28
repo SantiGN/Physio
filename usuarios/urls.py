@@ -9,6 +9,7 @@ from django.views.generic import TemplateView
 from . import legal as textos_legales
 from . import views
 from . import views_ayuda
+from . import views_chat
 from .forms import NuevaContrasenaForm
 
 
@@ -121,8 +122,14 @@ urlpatterns = [
     path('especialistas/<int:pk>/foto/', views.foto_perfil, name='foto_perfil'),
     # Agendar cita: calendario del especialista (RF-14). Pública, sin sesión.
     path('especialistas/<int:pk>/agendar/', views.agendar_cita, name='agendar_cita'),
-    # El chat todavía no existe. "Regresar" vuelve al perfil indicado en ?perfil=<número>.
-    path('chat/', views.ProximamentePerfilView.as_view(titulo='Chat'), name='chat'),
+    # Chat (RF-09, views_chat.py). Solo los dos participantes ven una conversación;
+    # los demás, 404. "¡Escríbeme!" del perfil usa chat/especialista/<perfil>/.
+    path('chat/', views_chat.ListaChatView.as_view(), name='chat'),
+    path('chat/especialista/<int:pk>/', views_chat.ChatConEspecialistaView.as_view(),
+         name='chat_especialista'),
+    path('chat/<int:pk>/', views_chat.ConversacionView.as_view(), name='chat_conversacion'),
+    # Lo consulta js/chat.js cada 5 s. NO renueva la sesión (usuarios/middleware.py)
+    path('chat/<int:pk>/nuevos/', views_chat.mensajes_nuevos, name='chat_nuevos'),
     # "Confirmar cita": una hora del calendario (?perfil=&fecha=&hora=, validados en
     # el servidor). El botón "Confirmar cita" manda POST y guarda la cita "solicitada".
     path('citas/solicitar/', views.SolicitarCitaView.as_view(), name='solicitar_cita'),

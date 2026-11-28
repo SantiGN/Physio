@@ -1,0 +1,10 @@
+{% comment %}
+  Un mensaje del chat. Uso: {% include 'chat/burbuja.html' with m=mensaje %}
+  Las mías van a la derecha y en crema; las del otro, a la izquierda y en azul
+  claro. Además del color y el lado, cada burbuja dice quién la escribió ("Tú" o
+  el nombre) y la fecha y hora. js/chat.js arma las nuevas con la misma forma.
+  linebreaksbr escapa el texto y respeta los saltos de línea (nunca el filtro safe).
+{% endcomment %}<li class="chat-burbuja {% if m.remitente_id == user.pk %}chat-burbuja-mia{% else %}chat-burbuja-otro{% endif %}" id="mensaje-{{ m.pk }}">
+  <p class="chat-burbuja-texto">{{ m.texto|linebreaksbr }}</p>
+  <p class="chat-burbuja-pie"><span class="chat-burbuja-autor">{% if m.remitente_id == user.pk %}Tú{% else %}{{ otro.first_name|default:"Usuario" }}{% endif %}</span> · <time datetime="{{ m.fecha_hora|date:'c' }}">{{ m.fecha_hora|date:formato_fecha }}</time></p>
+</li>

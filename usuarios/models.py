@@ -734,6 +734,96 @@ class ComentarioResena(ModeracionMixin):
         return nombre_abreviado(self.paciente)
 
 
+# ===== Chat (RF-09) =====
+
+class Conversacion(models.Model):
+    """Chat entre UN paciente y UN especialista (RF-09).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idConversacion -> id (lo crea Django)   pacienteID     -> paciente
+      especialistaID -> especialista          fechaCreacion  -> fecha_creacion
+    Reglas (las revisa usuarios/chat.py):
+    - Una sola conversación por pareja paciente-especialista (restricción única).
+    - Solo la crea el paciente, con su primer mensaje, y solo con un especialista
+      verificado. El especialista únicamente responde las que ya existen.
+    - Solo los dos participantes la ven. El Administrador la consulta en el
+      panel (solo lectura) para moderar; eso no marca nada como leído.
+    Si se borra la cuenta del paciente o del especialista, se borra con sus mensajes.
+    """
+
+    paciente = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='conversaciones_como_paciente',
+        limit_choices_to={'rol': Usuario.Rol.PACIENTE},
+    )
+    especialista = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='conversaciones_como_especialista',
+        limit_choices_to={'rol': Usuario.Rol.DOCTOR},
+    )
+    fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'conversación'
+        verbose_name_plural = 'conversaciones'
+        ordering = ['-fecha_creacion']
+        constraints = [
+            # Segunda protección, en la propia base de datos: aunque el paciente
+            # mande dos mensajes al mismo tiempo, solo existe UNA conversación.
+            models.UniqueConstraint(
+                fields=['paciente', 'especialista'], name='conversacion_unica_por_pareja'),
+        ]
+
+    def __str__(self):
+        return f'Conversación {self.pk}'
+
+    def participa(self, usuario):
+        """True si el usuario es el paciente o el especialista de esta conversación."""
+        return usuario.pk in (self.paciente_id, self.especialista_id)
+
+    def otro(self, usuario):
+        """La otra persona de la conversación (para el paciente, el especialista)."""
+        return self.especialista if usuario.pk == self.paciente_id else self.paciente
+
+
+class Mensaje(models.Model):
+    """Un mensaje de una conversación (RF-09).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idMensaje -> id (lo crea Django)   conversacionID -> conversacion
+      remitenteID -> remitente           texto          -> texto
+      fechaHora -> fecha_hora            leido          -> leido
+    leido: True cuando el OTRO participante abrió la conversación. Que el
+    Administrador lo consulte en el panel no lo cambia.
+    """
+
+    MAX_TEXTO = 1000
+
+    conversacion = models.ForeignKey(
+        Conversacion, on_delete=models.CASCADE, related_name='mensajes')
+    remitente = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='mensajes_enviados')
+    texto = models.TextField('texto', max_length=MAX_TEXTO)
+    fecha_hora = models.DateTimeField('fecha y hora', auto_now_add=True)
+    leido = models.BooleanField('leído', default=False)
+
+    class Meta:
+        verbose_name = 'mensaje'
+        verbose_name_plural = 'mensajes'
+        ordering = ['fecha_hora', 'pk']
+        indexes = [
+            # "Los mensajes de esta conversación después del número N" (chat.js)
+            models.Index(fields=['conversacion', 'id'], name='mensaje_conversacion_idx'),
+            # El límite por minuto cuenta los mensajes recientes de cada remitente
+            models.Index(fields=['remitente', 'fecha_hora'], name='mensaje_remitente_idx'),
+        ]
+        constraints = [
+            # Segunda protección: nunca se guarda un mensaje vacío
+            models.CheckConstraint(condition=~models.Q(texto=''), name='mensaje_no_vacio'),
+        ]
+
+    def __str__(self):
+        return f'Mensaje {self.pk} de la conversación {self.conversacion_id}'
+
+
 @receiver(post_delete, sender=PerfilEspecialista)
 def borrar_foto_del_disco(sender, instance, **kwargs):
     """Al borrar el perfil (o la cuenta del especialista) también se borra su foto."""

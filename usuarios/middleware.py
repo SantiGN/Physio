@@ -9,6 +9,14 @@ from django.urls import reverse
 # Nombre del dato que guardamos en la sesión: la hora (en segundos) de la última petición.
 CLAVE_ULTIMA_ACTIVIDAD = 'ultima_actividad'
 
+# Rutas (por su nombre en urls.py) que el navegador consulta SOLO, cada cierto
+# tiempo, sin que la persona haga nada. NO renuevan la hora de la sesión: si lo
+# hicieran, la sesión nunca vencería con la pestaña abierta.
+#   sesion_estado: js/sesion.js pregunta cuánto falta.
+#   chat_nuevos:   js/chat.js pregunta si hay mensajes nuevos (cada 5 segundos).
+# Si agregas otra página que se actualice sola (por ejemplo, el calendario), agrega su ruta aquí.
+RUTAS_SIN_RENOVAR = {'sesion_estado', 'chat_nuevos'}
+
 
 def segundos_restantes(request, ahora=None):
     """Segundos que le quedan a la sesión antes de vencer (0 si ya venció).
@@ -39,6 +47,7 @@ class SesionInactivaMiddleware:
     - /sesion/estado/: solo PREGUNTA cuánto falta, así que NO renueva la hora
       (si la renovara, la sesión nunca vencería con la pestaña abierta).
     - /sesion/renovar/: el botón "Seguir conectado"; sí renueva.
+    El chat también consulta solo (/chat/<n>/nuevos/): tampoco renueva (RUTAS_SIN_RENOVAR).
     En ambas, si la sesión ya venció, se cierra igual, pero en vez de redirigir
     dejamos pasar la petición para que la vista responda {"activa": false}.
     """
@@ -61,7 +70,10 @@ class SesionInactivaMiddleware:
         # de token CSRF), no cuenta como actividad. Así otra página no puede
         # mantener viva la sesión mandando peticiones falsas.
         valida = respuesta.status_code < 400
-        if request.user.is_authenticated and valida and request.path != ruta_estado:
+        # resolver_match dice qué ruta de urls.py atendió la petición (Django lo
+        # llena al buscar la vista). Si no hubo ruta (404), es None.
+        nombre_ruta = getattr(request.resolver_match, 'url_name', None)
+        if request.user.is_authenticated and valida and nombre_ruta not in RUTAS_SIN_RENOVAR:
             request.session[CLAVE_ULTIMA_ACTIVIDAD] = time.time()
         return respuesta
 

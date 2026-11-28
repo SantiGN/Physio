@@ -90,7 +90,8 @@ class TerminosDicenLoQueHaceLaAppTests(TestCase):
         self.assertIn('911', self.texto)
 
     def test_funciones_que_aun_no_existen_se_marcan_como_no_disponibles(self):
-        for funcion in ('Chat:', 'Códigos de descuento:'):
+        # El chat ya existe (sus textos se prueban en tests_chat.py)
+        for funcion in ('Códigos de descuento:',):
             with self.subTest(funcion=funcion):
                 inicio = self.texto.index(funcion)
                 self.assertIn('todavía no está disponible', self.texto[inicio:inicio + 120])
