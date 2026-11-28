@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+  Una conversación del chat (RF-09), para pacientes y especialistas.
+  - Burbujas: las mías a la derecha, las del otro a la izquierda (chat/burbuja.html).
+  - Caja de texto con contador (máximo {{ max_texto }}) y botón Enviar: POST con CSRF.
+  - "nueva": el paciente llegó desde "¡Escríbeme!" y todavía no hay conversación.
+    No se crea nada hasta que envía el primer mensaje.
+  - Mensajes nuevos sin recargar: js/chat.js consulta url_nuevos cada 5 segundos
+    mientras la página está visible. Sin JavaScript, recargar muestra los nuevos.
+  De la otra persona solo se muestran su nombre y, al paciente, la especialidad.
+{% endcomment %}
+
+{% block titulo %}Chat con {{ otro.get_full_name }}{% endblock %}
+
+{% block contenido %}
+  {% include 'chat/estilos.html' %}
+  <div class="pantalla-titulo chat-cabecera">
+    <div class="atras">{% include 'includes/regresar.html' with destino='chat' url=regresar_url compacto=True %}</div>
+    <div class="chat-cabecera-datos">
+      <h1 class="chat-titulo">{{ otro.get_full_name|default:"Usuario de Physio" }}</h1>
+      {% if perfil_otro %}
+        <p class="chat-subtitulo">{{ perfil_otro.especialidad }} · <a href="{{ url_perfil }}">Ver perfil</a></p>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if nueva %}
+    <div class="aviso">
+      <p>Escribe tu primer mensaje a {{ otro.first_name }}. La conversación empieza cuando lo envíes.</p>
+      <p>No compartas datos de salud que no sean necesarios.</p>
+    </div>
+  {% else %}
+    <section class="chat" data-chat data-url-nuevos="{{ url_nuevos }}" data-ultimo="{{ ultimo_id }}"
+             data-nombre-otro="{{ otro.first_name|default:'Usuario' }}" aria-label="Mensajes con {{ otro.get_full_name }}">
+      {% if hay_mas %}
+        <p class="nota chat-nota">Se muestran los últimos {{ mensajes_chat|length }} mensajes.</p>
+      {% endif %}
+      {# role="log": los lectores de pantalla leen los mensajes que se agregan al final #}
+      <ol class="chat-mensajes" data-mensajes role="log" aria-live="polite">
+        {% for m in mensajes_chat %}
+          {% include 'chat/burbuja.html' with m=m %}
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+
+  {% if puede_escribir %}
+    <form method="post" action="{{ url_enviar }}" class="chat-formulario" id="escribir" novalidate>
+      {% csrf_token %}
+      {% for error in form.non_field_errors %}<p class="error-campo" role="alert">{{ error }}</p>{% endfor %}
+      <div class="campo chat-campo">
+        <label class="solo-lector" for="{{ form.texto.id_for_label }}">Escribe tu mensaje</label>
+        {{ form.texto }}
+        {% for error in form.texto.errors %}<p class="error-campo" role="alert">{{ error }}</p>{% endfor %}
+        {# El servidor escribe la cuenta; js/chat.js la actualiza al escribir. Sin JavaScript, maxlength limita el texto. #}
+        <p class="chat-contador" id="contador-mensaje" data-campo="{{ form.texto.id_for_label }}">
+          <span data-cuenta>{{ form.texto.value|default:''|length }}</span> / {{ max_texto }}
+          <span class="solo-lector">caracteres</span>
+        </p>
+      </div>
+      <button type="submit" class="boton boton-principal chat-enviar">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        Enviar
+      </button>
+    </form>
+  {% else %}
+    <div class="aviso" role="status"><p>{{ aviso_no_disponible }}</p></div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}<script src="{% static 'js/chat.js' %}" defer></script>{% endblock %}

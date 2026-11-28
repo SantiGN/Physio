@@ -11,7 +11,8 @@ al azar), así cualquier persona del equipo obtiene exactamente lo mismo.
 Excepción: las fechas de las citas se calculan desde hoy (las de ejemplo_ana:
 4 futuras y 2 de ayer o antier; las que respaldan las reseñas: hace 9 a 33 días).
 También crea reseñas (dos ocultas por moderación y una sin nombre) y comentarios
-para varios especialistas verificados.
+para varios especialistas verificados, y 3 conversaciones de chat de ejemplo_ana
+(con Laura, Carlos y Sofía; las fechas de los mensajes se calculan desde ahora).
 Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
@@ -29,7 +30,8 @@ from usuarios.agenda import fecha_hora_mexico, horarios_libres
 from usuarios.citas import paciente_tiene_cita
 from usuarios.especialidades import ESPECIALIDADES
 from usuarios.models import (
-    Cita, ComentarioResena, HorarioAtencion, MotivoOcultar, PerfilEspecialista, Resena, Usuario,
+    Cita, ComentarioResena, Conversacion, HorarioAtencion, Mensaje, MotivoOcultar,
+    PerfilEspecialista, Resena, Usuario,
 )
 
 CONTRASENA_EJEMPLO = 'Physio-Ejemplo-2026'
@@ -385,6 +387,36 @@ COMENTARIOS = [
 # Pacientes que escriben reseñas: sus citas completadas se rehacen cada vez
 AUTORES_RESENAS = sorted({fila[0] for fila in RESENAS})
 
+# ===== Chat de ejemplo (RF-09) =====
+# Conversaciones de ejemplo_ana con especialistas VERIFICADOS. Cada mensaje:
+# (¿lo escribe Ana?, hace cuántos minutos, ¿ya lo leyó el otro?, texto).
+# Algunos quedan sin leer para ver "N sin leer" en la lista de Ana (Laura) y en
+# la de la especialista (Sofía). Las fechas se calculan desde ahora.
+HORA = 60
+DIA = 24 * HORA
+CONVERSACIONES_DE_ANA = {
+    'ejemplo_laura': [
+        (True, 26 * HORA, True, 'Hola, Laura. Me lastimé la rodilla corriendo. '
+                                '¿Atiendes los sábados?'),
+        (False, 25 * HORA, True, 'Hola, Ana. Por ahora solo atiendo entre semana. '
+                                 '¿Te duele al bajar escaleras?'),
+        (True, 25 * HORA - 10, True, 'Sí, un poco. Ya te mandé una solicitud de cita.'),
+        (False, 30, False, 'Perfecto, la reviso hoy. Trae ropa cómoda.'),
+        (False, 28, False, 'Si puedes, también un short.'),
+    ],
+    'ejemplo_carlos': [
+        (True, 3 * DIA, True, 'Buenas tardes. ¿Cuántas sesiones suelen hacer falta '
+                              'para rehabilitar la mano?'),
+        (False, 3 * DIA - 45, True, 'Depende de cada caso. En la primera cita lo valoramos '
+                                    'y te doy un plan.'),
+        (True, 3 * DIA - 50, True, 'Gracias, nos vemos en la cita.'),
+    ],
+    'ejemplo_sofia': [
+        (True, 2 * HORA, False, 'Hola, Sofía. ¿Atiendes a domicilio? Es para mi abuela, '
+                                'vive en Guadalajara.'),
+    ],
+}
+
 
 def hora_de_atencion(especialista, fecha):
     """Primera hora de atención del especialista ese día; si no atiende, a las 10:00."""
@@ -527,6 +559,7 @@ class Command(BaseCommand):
 
             citas = self._citas_de_ana()
             resenas, ocultas, comentarios = self._resenas()
+            conversaciones, mensajes = self._chat_de_ana()
 
         self._resumen(especialistas)
         self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (futuras: solicitada, '
@@ -534,6 +567,33 @@ class Command(BaseCommand):
                           'una confirmada y una completada sin calificar).')
         self.stdout.write(f'Reseñas: {resenas} ({ocultas} ocultas por moderación, una sin '
                           f'nombre), cada una con su cita completada. Comentarios: {comentarios}.')
+        self.stdout.write(f'Chat de ejemplo_ana: {conversaciones} conversaciones con {mensajes} '
+                          'mensajes (Laura, Carlos y Sofía; algunos sin leer).')
+
+    def _chat_de_ana(self):
+        """Borra las conversaciones de ejemplo_ana y las vuelve a crear (así no se duplican).
+
+        Con cada conversación se borran sus mensajes. Devuelve (conversaciones, mensajes).
+        """
+        ana = Usuario.objects.get(username='ejemplo_ana')
+        Conversacion.objects.filter(paciente=ana).delete()
+        ahora = timezone.now()
+        total_mensajes = 0
+        for usuario, mensajes in CONVERSACIONES_DE_ANA.items():
+            especialista = Usuario.objects.get(username=usuario)
+            conversacion = Conversacion.objects.create(paciente=ana, especialista=especialista)
+            for de_ana, minutos, leido, texto in mensajes:
+                mensaje = Mensaje.objects.create(
+                    conversacion=conversacion, remitente=ana if de_ana else especialista,
+                    texto=texto, leido=leido)
+                # auto_now_add pone "ahora"; la cambiamos a hace N minutos
+                Mensaje.objects.filter(pk=mensaje.pk).update(
+                    fecha_hora=ahora - timedelta(minutes=minutos))
+            # La conversación empezó con su primer mensaje
+            primero = ahora - timedelta(minutes=mensajes[0][1])
+            Conversacion.objects.filter(pk=conversacion.pk).update(fecha_creacion=primero)
+            total_mensajes += len(mensajes)
+        return len(CONVERSACIONES_DE_ANA), total_mensajes
 
     def _resenas(self):
         """Crea las citas completadas, sus reseñas y los comentarios de ejemplo.

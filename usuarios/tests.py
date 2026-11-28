@@ -945,16 +945,17 @@ class PerfilPublicoTests(TestCase):
         respuesta = self.client.get(self.url)
         pk = self.perfil.pk
         entrar = reverse('entrar')
-        # next lleva la página Próximamente con ?perfil= codificado (%3F = "?", %3D = "=")
-        self.assertContains(respuesta, f'href="{entrar}?next=/chat/%3Fperfil%3D{pk}"')
+        # next lleva al chat con este especialista (y de ahí regresa después de entrar)
+        self.assertContains(respuesta, f'href="{entrar}?next=/chat/especialista/{pk}/"')
         self.assertContains(respuesta, '¡Escríbeme!')
 
     def test_botones_con_sesion(self):
         paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
         self.client.force_login(paciente)
         respuesta = self.client.get(self.url)
-        self.assertContains(respuesta, f'href="/chat/?perfil={self.perfil.pk}"')
-        self.assertContains(self.client.get(reverse('chat')), 'Próximamente')
+        self.assertContains(respuesta, f'href="/chat/especialista/{self.perfil.pk}/"')
+        # El chat ya existe (sus pruebas están en tests_chat.py)
+        self.assertNotContains(self.client.get(reverse('chat')), 'Próximamente')
 
     def agregar_lunes(self):
         HorarioAtencion.objects.create(especialista=self.doctor, dia_semana=0,
@@ -1024,65 +1025,8 @@ class PerfilPublicoTests(TestCase):
         self.assertContains(respuesta, '&lt;script&gt;')
 
 
-class ProximamenteRegresarAlPerfilTests(TestCase):
-    """"Regresar" en Chat vuelve al perfil de ?perfil=<número>.
-    (Agendar cita tiene sus propias pruebas: AgendarCitaTests y SolicitarCitaTests.)"""
-
-    def setUp(self):
-        self.paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
-        doctor = Usuario.objects.create_user(
-            'luis', 'luis@example.com', CONTRASENA, first_name='Luis', last_name='Pérez',
-            rol=Usuario.Rol.DOCTOR)
-        self.perfil = PerfilEspecialista.objects.create(
-            usuario=doctor, especialidad='Fisioterapia deportiva', ciudad='Guadalajara',
-            estado='Jalisco', direccion='Av. 1',
-            estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO)
-        self.url_perfil = reverse('perfil_especialista', args=[self.perfil.pk])
-
-    def regresar(self, ruta, perfil):
-        """Devuelve a dónde apunta el botón Regresar de la página."""
-        self.client.force_login(self.paciente)
-        respuesta = self.client.get(reverse(ruta), {'perfil': perfil})
-        self.assertEqual(respuesta.status_code, 200)
-        return re.search(r'class="boton-regresar" href="([^"]*)"',
-                         respuesta.content.decode()).group(1)
-
-    def test_regresar_apunta_al_perfil(self):
-        self.assertEqual(self.regresar('chat', self.perfil.pk), self.url_perfil)
-
-    def test_numero_inexistente_regresa_al_inicio(self):
-        self.assertEqual(self.regresar('chat', self.perfil.pk + 999), reverse('inicio'))
-
-    def test_perfil_pendiente_regresa_al_inicio(self):
-        PerfilEspecialista.objects.update(
-            estado_verificacion=PerfilEspecialista.Verificacion.PENDIENTE)
-        self.assertEqual(self.regresar('chat', self.perfil.pk), reverse('inicio'))
-
-    def test_texto_o_url_regresa_al_inicio(self):
-        for valor in ('hola', 'https://malo.example.com', '//malo.example.com',
-                      '-1', '1.5', '²', '9' * 30, ''):
-            with self.subTest(valor=valor):
-                self.assertEqual(self.regresar('chat', valor), reverse('inicio'))
-
-    def test_sin_parametro_regresa_al_inicio(self):
-        self.client.force_login(self.paciente)
-        html = self.client.get(reverse('chat')).content.decode()
-        self.assertIn(f'class="boton-regresar" href="{reverse("inicio")}"', html)
-
-    def test_sin_sesion_entrar_conserva_perfil_y_regresa_al_perfil(self):
-        siguiente = f"{reverse('chat')}?perfil={self.perfil.pk}"
-        # 1. Sin sesión, la página manda a Entrar conservando ?perfil= en next
-        respuesta = self.client.get(siguiente)
-        self.assertRedirects(respuesta, f"{reverse('entrar')}?next=/chat/%3Fperfil%3D{self.perfil.pk}",
-                             fetch_redirect_response=False)
-        # 2. Al entrar, Django lleva a next: la página Próximamente con ?perfil=
-        respuesta = self.client.post(
-            f"{reverse('entrar')}?next=/chat/%3Fperfil%3D{self.perfil.pk}",
-            {'username': 'ana', 'password': CONTRASENA, 'next': siguiente})
-        self.assertRedirects(respuesta, siguiente, fetch_redirect_response=False)
-        # 3. Y ahí Regresar apunta al perfil
-        html = self.client.get(siguiente).content.decode()
-        self.assertIn(f'class="boton-regresar" href="{self.url_perfil}"', html)
+# Las pruebas del "Regresar" de la antigua página Próximamente del chat ya no
+# aplican: el chat existe y sus pruebas están en usuarios/tests_chat.py.
 
 
 class PerfilEspecialistaModeloTests(TestCase):
@@ -2026,13 +1970,14 @@ class EscribirRequiereSesionTests(TestCase):
 
     def test_chat_y_cita_sin_sesion_llevan_a_entrar_con_next(self):
         perfil = crear_especialista('luis', 'Luis', 'Pérez')
-        for ruta in ('chat', 'solicitar_cita'):
-            with self.subTest(ruta=ruta):
-                url = reverse(ruta)
-                respuesta = self.client.get(url, {'perfil': perfil.pk})
-                self.assertRedirects(
-                    respuesta, f"{reverse('entrar')}?next={url}%3Fperfil%3D{perfil.pk}",
-                    fetch_redirect_response=False)
+        url = reverse('solicitar_cita')
+        respuesta = self.client.get(url, {'perfil': perfil.pk})
+        self.assertRedirects(
+            respuesta, f"{reverse('entrar')}?next={url}%3Fperfil%3D{perfil.pk}",
+            fetch_redirect_response=False)
+        url_chat = reverse('chat_especialista', args=[perfil.pk])
+        self.assertRedirects(self.client.get(url_chat), f"{reverse('entrar')}?next={url_chat}",
+                             fetch_redirect_response=False)
 
 
 class CerrarSesionEnMiCuentaTests(TestCase):
@@ -2199,7 +2144,7 @@ class ScriptSesionEnBaseTests(TestCase):
         paginas = {
             'cambiar contraseña': reverse('cambiar_contrasena'),
             'eliminar cuenta': reverse('eliminar_cuenta'),
-            'Próximamente (chat)': reverse('chat'),
+            'chat': reverse('chat'),
             'ayuda': reverse('ayuda'),
             'términos': reverse('terminos'),
             '403': '/prueba/403/',
@@ -2548,7 +2493,7 @@ class PantallaDeInicioDelEspecialistaTests(TestCase):
         self.assertRedirects(self.entrar('luis', siguiente), siguiente)
 
     def test_next_con_parametros_se_respeta(self):
-        siguiente = f"{reverse('chat')}?perfil={self.perfil.pk}"
+        siguiente = f"{reverse('agendar_cita', args=[self.perfil.pk])}?mes=2"
         self.assertRedirects(self.entrar('luis', siguiente), siguiente,
                              fetch_redirect_response=False)
 
@@ -2873,7 +2818,8 @@ class MenuDelPacienteTests(TestCase):
 
 
 class ProximamenteDelEspecialistaTests(TestCase):
-    """Mis promociones y Chat: Próximamente, y Regresar va a Mi perfil."""
+    """Mis promociones: Próximamente, y Regresar va a Mi perfil.
+    (El Chat ya existe: sus pruebas están en tests_chat.py.)"""
 
     def setUp(self):
         self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
@@ -2884,7 +2830,7 @@ class ProximamenteDelEspecialistaTests(TestCase):
                          respuesta.content.decode()).group(1)
 
     def test_paginas_proximamente(self):
-        for ruta, titulo in (('mis_promociones', 'Mis promociones'), ('chat', 'Chat')):
+        for ruta, titulo in (('mis_promociones', 'Mis promociones'),):
             with self.subTest(ruta=ruta):
                 respuesta = self.client.get(reverse(ruta))
                 self.assertEqual(respuesta.status_code, 200)
@@ -2894,7 +2840,7 @@ class ProximamenteDelEspecialistaTests(TestCase):
 
     def test_regresar_no_acepta_direcciones_del_usuario(self):
         for valor in ('https://malo.example.com', '//malo.example.com', str(self.perfil.pk)):
-            for ruta in ('mis_promociones', 'chat'):
+            for ruta in ('mis_promociones',):
                 with self.subTest(ruta=ruta, valor=valor):
                     respuesta = self.client.get(
                         reverse(ruta), {'perfil': valor, 'next': valor, 'desde': valor})
@@ -6222,7 +6168,7 @@ class VistaPreviaPerfilTests(CarpetaTemporalMixin, TestCase):
         self.assertIn('aria-disabled="true">¡Escríbeme!</span>', html)
         self.assertNotIn('/citas/solicitar/', html)
         self.assertNotIn(f'/especialistas/{self.perfil.pk}/agendar/', html)
-        self.assertNotIn(f'/chat/?perfil={self.perfil.pk}', html)  # el del menú no cuenta
+        self.assertNotIn(f'/chat/especialista/{self.perfil.pk}/', html)
 
     def test_regresar_lleva_a_mi_perfil(self):
         self.client.force_login(self.perfil.usuario)

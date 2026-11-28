@@ -3,7 +3,7 @@
 Documento para el abogado que revisará los textos antes de publicar la app.
 
 - **Textos revisados:** `usuarios/legal.py` (se muestran en `/terminos/` y `/privacidad/`).
-- **Fecha de los textos:** 27 de noviembre de 2026 (se agregaron las reseñas y comentarios).
+- **Fecha de los textos:** 27 de noviembre de 2026 (se agregaron las reseñas y comentarios, y después el chat).
 - **Qué es este documento:** por cada sección, en qué artículo se basa, qué hace la app hoy (revisado en el código) y qué falta decidir. **No es una opinión legal.** Lo escribió el equipo de desarrollo para facilitar la revisión.
 
 ## Fuentes oficiales consultadas
@@ -34,9 +34,8 @@ Se cambian en un solo lugar: las constantes `RESPONSABLE`, `DOMICILIO`, `CORREO_
 
 ## Funciones que todavía no existen en la app
 
-El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Las reseñas ya existen** (ver Términos, sección 7). **Los demás no existen hoy en el código:**
+El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Las reseñas y el chat ya existen** (ver Términos, secciones 6 y 7). **Los demás no existen hoy en el código:**
 
-- El chat es una página "Próximamente".
 - `Cita.codigo` es un número sin usar.
 - `Incidencia.usuario_reportado` dice "se usará después".
 - Los roles son paciente, especialista, soporte y administrador.
@@ -78,6 +77,8 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Modelos `Incidencia` e `ImagenIncidencia`:** correo de contacto, descripción, hasta 3 imágenes, reportante, notas.
   - **Modelo `Resena`:** cita (única: una reseña por cita), calificación de 1 a 5, comentario opcional de hasta 500 caracteres, `anonima` ("Publicar sin mi nombre"), fecha, `visible`, y al ocultarla: `motivo_oculta`, `oculta_por` y `oculta_en`.
   - **Modelo `ComentarioResena`:** reseña, paciente, comentario de hasta 300 caracteres, fecha, `visible` y los mismos tres campos de moderación. Uno por paciente por reseña (restricción única).
+  - **Modelo `Conversacion`:** paciente, especialista y fecha de creación. Una sola por pareja (restricción única).
+  - **Modelo `Mensaje`:** conversación, remitente, texto de 1 a 1000 caracteres, fecha y hora, y `leido`.
   - **Seguimiento de reportes:** quien reportó ve el estado (nunca las notas) en "Mis reportes" (con sesión) o con folio + correo (sin sesión, con límite de 5 consultas por hora por IP y el mismo aviso si no coincide).
   - **django-axes:** guarda los intentos de inicio de sesión con IP, navegador y usuario. Por defecto también guarda los accesos correctos.
   - **Caché:** contadores por IP de 1 hora.
@@ -95,7 +96,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 - **En la app:**
   - **Casilla obligatoria nueva** en los dos registros, separada de la de términos: "Acepto el tratamiento de mis datos personales sensibles (de salud) conforme al Aviso de privacidad".
   - **Fecha guardada:** se guarda en `Usuario.datos_sensibles_aceptados_en`. En el admin es de solo lectura.
-  - **Qué datos se tratan como sensibles:** que una persona pida cita con un fisioterapeuta, el historial de citas, el texto libre de las incidencias y las reseñas y comentarios (son públicos y revelan que la persona fue paciente de ese especialista).
+  - **Qué datos se tratan como sensibles:** que una persona pida cita con un fisioterapeuta, el historial de citas, el texto libre de las incidencias, las reseñas y comentarios (son públicos y revelan que la persona fue paciente de ese especialista) y los mensajes del chat (privados, pero pueden describir síntomas o tratamientos).
 - **Pendiente:**
   - **Clave:** ¿una casilla marcada dentro de una cuenta con usuario y contraseña cumple con el "mecanismo de autenticación" del art. 8? ¿O se necesita algo más, como volver a escribir la contraseña o una firma electrónica?
   - ¿Debe pedirse también a los especialistas? Hoy se pide en los dos registros porque comparten formulario. Es fácil quitarla del de especialista.
@@ -140,6 +141,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Soporte:** solo ve el panel de incidencias. Las imágenes las sirve `imagen_incidencia`, solo para Soporte o un `is_staff` con permiso.
   - **Administrador:** usa el panel de Django con permisos.
   - **Perfil público (sin sesión):** solo especialistas verificados y activos. El teléfono aparece solo si `mostrar_telefono` está activo. El correo nunca se muestra.
+  - **Chat:** solo los dos participantes ven la conversación (`usuarios/chat.py`, `conversacion_de`); cualquier otro usuario, incluidos Soporte y un administrador desde la app, recibe 404. El especialista ve el nombre completo del paciente que le escribe. El administrador la consulta en el panel en modo lectura (`ConversacionAdmin`): no puede crear, editar ni borrar mensajes, y consultar no cambia `leido` ni avisa a nadie. El JSON de mensajes nuevos no incluye nombres, correos ni teléfonos.
   - **Reseñas (sin sesión):** el perfil muestra las reseñas y comentarios con nombre e inicial del apellido del autor (`nombre_abreviado` en `usuarios/models.py`), o "Paciente de Physio" si se publicó sin nombre, más fecha y estrellas. De las ocultas solo se muestra "ocultada por moderación" y el motivo. El especialista ve lo mismo que el público. El administrador ve en el panel al autor real y el texto de las ocultas. El buscador muestra el promedio. Ninguna ruta devuelve reseñas en JSON.
   - **Google Fonts:** `base.html` carga Poppins desde Google Fonts, lo que envía la IP del visitante a Google.
   - **Google Maps:** solo se abre si se pulsa "Ver en Maps".
@@ -193,7 +195,8 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - Art. 25: excepciones.
   - Art. 12: periodo mínimo para los datos sensibles.
 - **En la app:**
-  - **Eliminación inmediata:** `EliminarCuentaView` hace `usuario.delete()` al instante. Por CASCADE se borran el perfil, la foto, las solicitudes con sus archivos, el horario y **todas las citas**, también las del otro participante. Con cada cita se borra su reseña y, con la reseña, sus comentarios. Los comentarios del paciente también se borran con su cuenta.
+  - **Eliminación inmediata:** `EliminarCuentaView` hace `usuario.delete()` al instante. Por CASCADE se borran el perfil, la foto, las solicitudes con sus archivos, el horario y **todas las citas**, también las del otro participante. Con cada cita se borra su reseña y, con la reseña, sus comentarios. Los comentarios del paciente también se borran con su cuenta. Las **conversaciones del chat** y todos sus mensajes se borran también para la otra persona.
+  - **Chat:** los mensajes se conservan mientras existan las dos cuentas. No hay un plazo de borrado automático ni el usuario puede borrar un mensaje suelto.
   - **Reseñas ocultas:** se conservan (con `visible = False`, motivo, quién y cuándo) mientras existan la cita y las cuentas. El administrador no las puede borrar desde el panel, solo ocultar o mostrar.
   - **Lo que se conserva (`SET_NULL`):**
     - Incidencias: correo de contacto, descripción, imágenes y notas.
@@ -214,6 +217,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Contraseñas:** PBKDF2.
   - **Inicio de sesión:** django-axes bloquea 15 minutos tras 5 intentos fallidos (usuario + IP).
   - **Límites por IP:** 5 por hora en recuperar contraseña, Olvidé mi usuario e incidencias.
+  - **Chat:** máximo 30 mensajes por minuto por usuario (`MAX_MENSAJES_POR_MINUTO` en `usuarios/chat.py`), revisado dentro de la transacción que guarda el mensaje. El texto siempre se escapa.
   - **Sesión:** se cierra tras 30 minutos sin actividad, con aviso previo.
   - **Formularios:** protección CSRF.
   - **Permisos:** cada objeto se comprueba por dueño o permiso; a los demás se responde 404.
@@ -303,13 +307,19 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 
 ### 6. Chat y moderación
 
-- **En la app:**
-  - **Chat:** no existe.
+- **En la app (`usuarios/chat.py`, `usuarios/views_chat.py`, modelos `Conversacion` y `Mensaje`, RF-09):**
+  - **Quién chatea:** un paciente con un especialista verificado y activo. La conversación se crea con el primer mensaje del paciente; el especialista solo responde las que ya existen. Una conversación por pareja.
+  - **Privacidad:** solo los dos participantes ven y escriben. Cualquier otra persona recibe 404 (también Soporte). Al abrirla, se marcan como leídos los mensajes del otro.
+  - **Límites:** de 1 a 1000 caracteres (vacío o solo espacios no se guarda) y 30 mensajes por minuto por usuario.
+  - **Especialista que deja de estar verificado:** la conversación se sigue viendo, pero no se pueden enviar mensajes nuevos.
+  - **Moderación silenciosa:** el administrador consulta los chats en el panel, solo lectura. No edita ni borra mensajes sueltos, y consultar no marca nada como leído ni avisa a los participantes. Hoy **no se guarda un registro** de qué administrador consultó qué chat (el historial del admin solo anota cambios, y aquí no hay cambios).
   - **Incidencias:** son públicas y con folio. Soporte las atiende y escala al administrador.
   - **Reportar a un usuario:** no existe.
 - **Pendiente:**
-  - Cuando exista el chat: el administrador podrá leer chats con datos de salud. ¿Bajo qué condiciones (solo con un reporte, con registro de quién leyó)?
-  - Habrá que actualizar el aviso.
+  - **Clave:** el administrador puede leer chats con datos de salud sin que los participantes lo sepan. El texto lo limita a "solo para moderar". ¿Bajo qué condiciones debe poder hacerlo (solo con un reporte, con autorización)? ¿Hace falta guardar un registro de quién leyó y cuándo? Es un cambio técnico pequeño si se decide.
+  - ¿La moderación "silenciosa" (sin aviso) es compatible con el deber de información y con la confidencialidad (arts. 15, 18 y 20 LFPDPPP)? Hoy los Términos y la Privacidad avisan de antemano que puede ocurrir.
+  - Plazo de conservación de los mensajes: hoy se guardan mientras existan las dos cuentas. ¿Debe haber un plazo máximo o una forma de que el paciente borre su conversación (cancelación, art. 23)?
+  - ¿Hace falta un aviso dentro del chat recordando que no es para emergencias? Hoy lo dicen los Términos y la pantalla de primer mensaje pide no compartir datos de salud innecesarios.
 
 ### 7. Reseñas y comentarios
 
@@ -376,3 +386,4 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 8. Edad mínima y menores de edad.
 9. Si se publican las menciones a funciones que todavía no existen.
 10. Proveedores (alojamiento, correo, Google Fonts) y sus contratos de encargo.
+11. Condiciones para que el Administrador lea chats con datos de salud y si se debe registrar quién los leyó.
