@@ -34,10 +34,9 @@ Se cambian en un solo lugar: las constantes `RESPONSABLE`, `DOMICILIO`, `CORREO_
 
 ## Funciones que todavía no existen en la app
 
-El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Las reseñas y el chat ya existen** (ver Términos, secciones 6 y 7). **Los demás no existen hoy en el código:**
+El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Las reseñas, el chat y el reporte de usuarios ya existen** (ver Términos, secciones 6 y 7). **Los demás no existen hoy en el código:**
 
 - `Cita.codigo` es un número sin usar.
-- `Incidencia.usuario_reportado` dice "se usará después".
 - Los roles son paciente, especialista, soporte y administrador.
 
 Para no describir como real algo que no existe, los textos los mencionan como **"todavía no disponible"**, con las reglas que aplicarán y el compromiso de actualizar los textos antes de activarlos.
@@ -75,6 +74,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Modelo `HorarioAtencion`.**
   - **Modelo `Cita`:** paciente, especialista, fecha y hora, estado, hora anterior y quién reprogramó.
   - **Modelos `Incidencia` e `ImagenIncidencia`:** correo de contacto, descripción, hasta 3 imágenes, reportante, notas.
+  - **Reportes de usuario (misma tabla `Incidencia`, tipo "reporte de usuario"):** además, `usuario_reportado`, `motivo_reporte` (lista cerrada), `origen_reporte` (perfil o chat) y `conversacion` (si se reportó desde un chat).
   - **Modelo `Resena`:** cita (única: una reseña por cita), calificación de 1 a 5, comentario opcional de hasta 500 caracteres, `anonima` ("Publicar sin mi nombre"), fecha, `visible`, y al ocultarla: `motivo_oculta`, `oculta_por` y `oculta_en`.
   - **Modelo `ComentarioResena`:** reseña, paciente, comentario de hasta 300 caracteres, fecha, `visible` y los mismos tres campos de moderación. Uno por paciente por reseña (restricción única).
   - **Modelo `Conversacion`:** paciente, especialista y fecha de creación. Una sola por pareja (restricción única).
@@ -138,7 +138,8 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - Art. 15, fr. IV: opciones para limitar el uso o la divulgación.
 - **En la app:**
   - **Especialista:** ve el nombre completo del paciente y los datos de la cita (`citas_especialista.html`).
-  - **Soporte:** solo ve el panel de incidencias. Las imágenes las sirve `imagen_incidencia`, solo para Soporte o un `is_staff` con permiso.
+  - **Soporte:** solo ve el panel de incidencias. Las imágenes las sirve `imagen_incidencia`, solo para Soporte o un `is_staff` con permiso. En los reportes de usuario ve quién reporta, a quién (nombre, usuario y tipo de cuenta), el motivo y si viene de un chat, pero **no** el contenido del chat ni un enlace a él.
+  - **Persona reportada:** no recibe aviso. "Mis reportes" solo muestra los reportes que la persona envió, nunca los que hay en su contra.
   - **Administrador:** usa el panel de Django con permisos.
   - **Perfil público (sin sesión):** solo especialistas verificados y activos. El teléfono aparece solo si `mostrar_telefono` está activo. El correo nunca se muestra.
   - **Chat:** solo los dos participantes ven la conversación (`usuarios/chat.py`, `conversacion_de`); cualquier otro usuario, incluidos Soporte y un administrador desde la app, recibe 404. El especialista ve el nombre completo del paciente que le escribe. El administrador la consulta en el panel en modo lectura (`ConversacionAdmin`): no puede crear, editar ni borrar mensajes, y consultar no cambia `leido` ni avisa a nadie. El JSON de mensajes nuevos no incluye nombres, correos ni teléfonos.
@@ -199,7 +200,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Chat:** los mensajes se conservan mientras existan las dos cuentas. No hay un plazo de borrado automático ni el usuario puede borrar un mensaje suelto.
   - **Reseñas ocultas:** se conservan (con `visible = False`, motivo, quién y cuándo) mientras existan la cita y las cuentas. El administrador no las puede borrar desde el panel, solo ocultar o mostrar.
   - **Lo que se conserva (`SET_NULL`):**
-    - Incidencias: correo de contacto, descripción, imágenes y notas.
+    - Incidencias: correo de contacto, descripción, imágenes y notas. También los reportes de usuario: si se borra la cuenta del reportado o la conversación, el reporte se queda sin esa referencia.
     - Registros de axes, que guardan el usuario como texto.
     - `LogEntry` del admin.
   - **Sin periodo de bloqueo:** la app no implementa ninguno.
@@ -217,6 +218,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Contraseñas:** PBKDF2.
   - **Inicio de sesión:** django-axes bloquea 15 minutos tras 5 intentos fallidos (usuario + IP).
   - **Límites por IP:** 5 por hora en recuperar contraseña, Olvidé mi usuario e incidencias.
+  - **Reportes de usuario:** máximo 5 por persona al día (hora de México) y uno abierto a la vez por pareja (`usuarios/reportes.py`), revisado dentro de la transacción que guarda el reporte.
   - **Chat:** máximo 30 mensajes por minuto por usuario (`MAX_MENSAJES_POR_MINUTO` en `usuarios/chat.py`), revisado dentro de la transacción que guarda el mensaje. El texto siempre se escapa.
   - **Sesión:** se cierra tras 30 minutos sin actividad, con aviso previo.
   - **Formularios:** protección CSRF.
@@ -314,8 +316,16 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Especialista que deja de estar verificado:** la conversación se sigue viendo, pero no se pueden enviar mensajes nuevos.
   - **Moderación silenciosa:** el administrador consulta los chats en el panel, solo lectura. No edita ni borra mensajes sueltos, y consultar no marca nada como leído ni avisa a los participantes. Hoy **no se guarda un registro** de qué administrador consultó qué chat (el historial del admin solo anota cambios, y aquí no hay cambios).
   - **Incidencias:** son públicas y con folio. Soporte las atiende y escala al administrador.
-  - **Reportar a un usuario:** no existe.
+  - **Reportar a un usuario (RF-18, `usuarios/reportes.py`, `usuarios/views_reportes.py`):**
+    - Con sesión, desde el menú de tres puntos del perfil público de un especialista o desde el botón "!" de una conversación (se reporta a la otra persona). Nadie puede reportarse a sí mismo.
+    - Motivo de una lista cerrada (acoso u ofensas, comportamiento inapropiado, información falsa en el perfil, spam o estafa, otro) y descripción obligatoria de hasta 500 caracteres. Se guarda como `Incidencia` de tipo "reporte de usuario" con folio.
+    - Límites: 5 reportes por persona al día y uno abierto (no resuelto) a la vez por la misma pareja.
+    - La persona reportada no recibe aviso ni ve el reporte.
+    - Desde un chat, la incidencia guarda la conversación. Soporte solo ve que viene de un chat; si necesita revisarla, la escala. El administrador la ve en el panel interno con un enlace a la conversación (consulta silenciosa, solo lectura).
 - **Pendiente:**
+  - **Reportes:** ¿se debe avisar a la persona reportada cuando se tome una medida en su contra (suspensión, retirar contenido) y darle forma de responder? Hoy no recibe ningún aviso.
+  - ¿El correo de la cuenta de quien reporta (que Soporte ve para responder) debe ocultarse? Hoy Soporte lo ve igual que en cualquier incidencia.
+  - Plazo de conservación de los reportes de usuario: hoy no se borran nunca, ni siquiera si se elimina la cuenta del reportado (quedan sin esa referencia).
   - **Clave:** el administrador puede leer chats con datos de salud sin que los participantes lo sepan. El texto lo limita a "solo para moderar". ¿Bajo qué condiciones debe poder hacerlo (solo con un reporte, con autorización)? ¿Hace falta guardar un registro de quién leyó y cuándo? Es un cambio técnico pequeño si se decide.
   - ¿La moderación "silenciosa" (sin aviso) es compatible con el deber de información y con la confidencialidad (arts. 15, 18 y 20 LFPDPPP)? Hoy los Términos y la Privacidad avisan de antemano que puede ocurrir.
   - Plazo de conservación de los mensajes: hoy se guardan mientras existan las dos cuentas. ¿Debe haber un plazo máximo o una forma de que el paciente borre su conversación (cancelación, art. 23)?

@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Confirmación de "Reportar usuario" (RF-18). Se muestra una sola vez: el folio
+  sale de la sesión (views_reportes.reporte_enviado).
+  "Regresar" vuelve al chat o al perfil desde donde se reportó; la dirección la
+  arma la vista con una lista cerrada (url_regreso), nunca viene del usuario.
+  Mismo estilo que la confirmación de Ayuda (ícono, caja del folio).
+{% endcomment %}
+
+{% block titulo %}Recibimos tu reporte{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  <div class="pantalla-titulo">
+    <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=url_regresar compacto=True %}</div>
+  </div>
+
+  <div class="enviada-icono" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+  </div>
+  <h1 class="enviada-titulo">Recibimos tu reporte</h1>
+
+  <div class="ayuda-folio" role="status">
+    <p>Folio</p>
+    <p class="ayuda-folio-numero">{{ folio }}</p>
+  </div>
+
+  <p class="ayuda-texto">Lo revisaremos y, si hace falta, tomaremos medidas. La otra persona no sabrá que la reportaste.</p>
+  <p class="ayuda-texto">Guarda el folio: con él puedes consultar el estado de tu reporte en Mis reportes.</p>
+
+  <div class="acciones">
+    <a class="boton boton-principal" href="{{ url_regresar }}">{{ texto_regresar }}</a>
+    <a class="boton boton-secundario" href="{% url 'mis_reportes' %}">Ver mis reportes</a>
+  </div>
+{% endblock %}

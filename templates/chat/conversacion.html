@@ -24,6 +24,15 @@
         <p class="chat-subtitulo">{{ perfil_otro.especialidad }} · <a href="{{ url_perfil }}">Ver perfil</a></p>
       {% endif %}
     </div>
+    {# Botón "!" para reportar a la otra persona (RF-18). El texto "Reportar" es para lectores de pantalla. #}
+    {% if url_reportar %}
+      {% include 'reportes/estilos.html' %}
+      <a class="boton-icono boton-reportar" href="{{ url_reportar }}">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="M12 19.5v.5"/></svg>
+        <span class="solo-lector">Reportar a {{ otro.get_full_name }}</span>
+      </a>
+    {% endif %}
   </div>
 
   {% if nueva %}

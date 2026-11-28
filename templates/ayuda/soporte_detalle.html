@@ -16,7 +16,12 @@
 
   <dl class="soporte-datos">
     <div><dt>Estado</dt><dd>{% include 'ayuda/estado.html' with incidencia=incidencia %}</dd></div>
-    <div><dt>Tipo</dt><dd>{{ incidencia.get_tipo_display }}</dd></div>
+    <div><dt>Tipo</dt><dd>{% if incidencia.tipo == 'reporte_usuario' %}<span class="etiqueta-reporte">Reporte de usuario</span>{% else %}{{ incidencia.get_tipo_display }}{% endif %}</dd></div>
+    {% if incidencia.tipo == 'reporte_usuario' %}
+      <div><dt>Usuario reportado</dt><dd>{% include 'ayuda/usuario_reportado.html' with usuario=incidencia.usuario_reportado %}</dd></div>
+      <div><dt>Motivo</dt><dd>{{ incidencia.get_motivo_reporte_display|default:"Sin motivo" }}</dd></div>
+      <div><dt>Reportado desde</dt><dd>{{ incidencia.get_origen_reporte_display|default:"Sin dato" }}</dd></div>
+    {% endif %}
     <div><dt>Fecha</dt><dd>{{ incidencia.fecha_creacion|date:"j \d\e F \d\e Y, G:i" }}</dd></div>
     <div><dt>Correo para responder</dt><dd>{{ incidencia.correo_contacto }}</dd></div>
     <div><dt>Con sesión</dt><dd>{% if incidencia.reportante %}Sí ({{ incidencia.reportante.username }}){% else %}No{% endif %}</dd></div>
@@ -25,6 +30,16 @@
       <div><dt>Cerrada</dt><dd>{{ incidencia.fecha_cierre|date:"j \d\e F \d\e Y, G:i" }}</dd></div>
     {% endif %}
   </dl>
+
+  {% comment %}
+    Reporte desde un chat: Soporte NO ve los mensajes (CLAUDE.md). Solo sabe que viene
+    de un chat; si hace falta revisarlo, la escala y el Administrador lo consulta.
+  {% endcomment %}
+  {% if incidencia.origen_reporte == 'chat' %}
+    <div class="aviso" role="note">
+      <p><strong>Viene de un chat.</strong> Soporte no tiene acceso a los mensajes. Si necesitas que se revise la conversación, escala esta incidencia al administrador.</p>
+    </div>
+  {% endif %}
 
   <h2 class="subtitulo">Descripción</h2>
   <p class="soporte-texto">{{ incidencia.descripcion|linebreaksbr }}</p>

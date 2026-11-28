@@ -1,0 +1,5 @@
+{% comment %}
+  Quién es el usuario reportado, para Soporte: nombre, usuario y tipo de cuenta.
+  Uso: {% include 'ayuda/usuario_reportado.html' with usuario=incidencia.usuario_reportado %}
+  Si la cuenta ya se eliminó, lo dice (el reporte se conserva).
+{% endcomment %}{% if usuario %}{{ usuario.get_full_name|default:usuario.username }} ({{ usuario.username }}, {{ usuario.get_rol_display|lower }}){% else %}Cuenta eliminada{% endif %}

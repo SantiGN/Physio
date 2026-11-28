@@ -2,8 +2,12 @@
 
 {% comment %}
   Panel de Soporte: lista de incidencias (solo rol soporte).
-  Filtro por estado con ?estado= (lista cerrada). Muestra folio, tipo, estado,
-  fecha y quién la atiende; el correo y la descripción se ven en el detalle.
+  Filtros por estado (?estado=) y por tipo (?tipo=), los dos de listas cerradas;
+  las direcciones las arma la vista (views_ayuda.url_panel).
+  Muestra folio, tipo, estado, fecha y quién la atiende; el correo y la
+  descripción se ven en el detalle.
+  Reportes de usuario (RF-18): etiqueta "Reporte de usuario", a quién se reporta,
+  el motivo y si viene de un chat. NUNCA el contenido del chat.
 {% endcomment %}
 
 {% block titulo %}Incidencias{% endblock %}
@@ -13,9 +17,13 @@
   <h1>Incidencias</h1>
 
   <nav class="soporte-filtros" aria-label="Filtrar por estado">
-    {% for valor, texto in filtros %}
-      <a class="soporte-filtro" href="{% url 'panel_soporte' %}{% if valor %}?estado={{ valor }}{% endif %}"
-         {% if valor == estado %}aria-current="page"{% endif %}>{{ texto }}</a>
+    {% for texto, url, actual in filtros %}
+      <a class="soporte-filtro" href="{{ url }}"{% if actual %} aria-current="page"{% endif %}>{{ texto }}</a>
+    {% endfor %}
+  </nav>
+  <nav class="soporte-filtros" aria-label="Filtrar por tipo">
+    {% for texto, url, actual in filtros_tipo %}
+      <a class="soporte-filtro" href="{{ url }}"{% if actual %} aria-current="page"{% endif %}>{{ texto }}</a>
     {% endfor %}
   </nav>
 
@@ -23,12 +31,18 @@
     {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de incidencias' %}
     <ul class="soporte-lista">
       {% for incidencia in pagina.object_list %}
-        <li class="soporte-tarjeta">
+        <li class="soporte-tarjeta{% if incidencia.tipo == 'reporte_usuario' %} soporte-tarjeta-reporte{% endif %}">
           <p class="soporte-tarjeta-cabecera">
             <a class="soporte-folio" href="{% url 'detalle_incidencia' incidencia.pk %}">{{ incidencia.folio }}</a>
             {% include 'ayuda/estado.html' with incidencia=incidencia %}
           </p>
-          <p>{{ incidencia.get_tipo_display }}</p>
+          {% if incidencia.tipo == 'reporte_usuario' %}
+            <p><span class="etiqueta-reporte">Reporte de usuario</span></p>
+            <p>Reportado: {% include 'ayuda/usuario_reportado.html' with usuario=incidencia.usuario_reportado %}</p>
+            <p>Motivo: {{ incidencia.get_motivo_reporte_display|default:"Sin motivo" }}{% if incidencia.origen_reporte %} · Desde: {{ incidencia.get_origen_reporte_display|lower }}{% endif %}</p>
+          {% else %}
+            <p>{{ incidencia.get_tipo_display }}</p>
+          {% endif %}
           <p class="soporte-dato">{{ incidencia.fecha_creacion|date:"j \d\e F \d\e Y, G:i" }}</p>
           <p class="soporte-dato">
             {% if incidencia.atendida_por %}Atiende: {{ incidencia.atendida_por.username }}{% else %}Sin atender{% endif %}
@@ -37,6 +51,6 @@
       {% endfor %}
     </ul>
   {% else %}
-    <div class="aviso"><p>No hay incidencias{% if estado %} con este estado{% endif %}.</p></div>
+    <div class="aviso"><p>No hay incidencias{% if estado or tipo %} con estos filtros{% endif %}.</p></div>
   {% endif %}
 {% endblock %}

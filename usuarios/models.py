@@ -857,6 +857,9 @@ class Incidencia(models.Model):
       fechaCierre    -> fecha_cierre
     Agregados en esta rama (anotarlos en la Fase 3): nota (historial de notas de
     Soporte y del administrador) y el modelo ImagenIncidencia (hasta 3 imágenes).
+    Agregados para "Reportar usuario" (RF-18, anotarlos en la Fase 3): motivo_reporte,
+    origen_reporte y conversacion. Solo se llenan en las de tipo "reporte de usuario"
+    (ver usuarios/reportes.py).
 
     Flujo del estado:
       abierta -> en atención -> resuelta        (lo hace Soporte)
@@ -878,6 +881,19 @@ class Incidencia(models.Model):
         ESCALADA = 'escalada', 'Escalada'
         RESUELTA = 'resuelta', 'Resuelta'
 
+    class MotivoReporte(models.TextChoices):
+        """Lista cerrada de motivos para reportar a un usuario (RF-18)."""
+        ACOSO = 'acoso', 'Acoso u ofensas'
+        INAPROPIADO = 'inapropiado', 'Comportamiento inapropiado'
+        PERFIL_FALSO = 'perfil_falso', 'Información falsa en el perfil'
+        SPAM = 'spam', 'Spam o estafa'
+        OTRO = 'otro', 'Otro'
+
+    class OrigenReporte(models.TextChoices):
+        """Desde dónde se reportó al usuario."""
+        CHAT = 'chat', 'Chat'
+        PERFIL = 'perfil', 'Perfil público'
+
     # Estados en los que Soporte todavía puede hacer algo con ella
     ESTADOS_PARA_SOPORTE = (Estado.ABIERTA, Estado.EN_ATENCION)
     MAX_DESCRIPCION = 500
@@ -891,10 +907,23 @@ class Incidencia(models.Model):
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='incidencias_reportadas', verbose_name='reportante')
     correo_contacto = models.EmailField('correo de contacto')
-    # Se usará después, con la función de reportar a un usuario.
+    # A quién se reporta (solo en las de tipo "reporte de usuario"). La persona
+    # reportada no recibe aviso ni ve la incidencia.
     usuario_reportado = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='incidencias_en_contra', verbose_name='usuario reportado')
+    motivo_reporte = models.CharField(
+        'motivo del reporte', max_length=20, choices=MotivoReporte.choices, blank=True,
+        editable=False)
+    origen_reporte = models.CharField(
+        'reportado desde', max_length=10, choices=OrigenReporte.choices, blank=True,
+        editable=False)
+    # Si se reportó desde un chat: esa conversación, para que el ADMINISTRADOR la
+    # revise en su consulta silenciosa (Soporte nunca ve el contenido del chat).
+    # Si la conversación se borra (al eliminar una cuenta), el reporte se queda.
+    conversacion = models.ForeignKey(
+        Conversacion, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='reportes', verbose_name='conversación reportada')
     # Vacío hasta que Soporte (o el administrador) la toma.
     atendida_por = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
@@ -911,7 +940,11 @@ class Incidencia(models.Model):
         verbose_name = 'incidencia'
         verbose_name_plural = 'incidencias'
         ordering = ['-fecha_creacion']
-        indexes = [models.Index(fields=['estado'], name='incidencia_estado_idx')]
+        indexes = [
+            models.Index(fields=['estado'], name='incidencia_estado_idx'),
+            # El panel de Soporte filtra por tipo ("Reportes de usuario")
+            models.Index(fields=['tipo'], name='incidencia_tipo_idx'),
+        ]
 
     def __str__(self):
         return self.folio or 'Incidencia nueva'
