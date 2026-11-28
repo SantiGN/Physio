@@ -8,6 +8,7 @@ Configuración sensible en .env (python-decouple). Nunca leer, mostrar ni subir 
 - Idioma del código y de la interfaz: español (es-mx), zona America/Mexico_City.
 - Modelo de usuario propio: usuarios.Usuario (roles: paciente, doctor, soporte, admin).
 - No trabajar en main: una rama por función (feature/nombre) y Pull Request.
+- Antes de crear una rama, cambia a main y haz pull. Antes de pedir commit para un PR, trae lo último de main a la rama (git pull origin main), resuelve conflictos y corre todas las pruebas. Después de cada pull, recuerda correr python manage.py migrate.
 - Si cambias un modelo, genera la migración y súbela en el mismo commit.
 - No subir media/ (fotos de cédulas y títulos son datos sensibles).
 - Explica cada cambio de forma sencilla: el equipo es principiante.
