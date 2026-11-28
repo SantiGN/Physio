@@ -111,6 +111,30 @@ class IncidenciaForm(forms.ModelForm):
         return [limpiar_imagen(archivo) for archivo in archivos]
 
 
+class ReporteUsuarioForm(forms.Form):
+    """Reportar a un usuario (RF-18): motivo de una lista cerrada y descripción.
+
+    Solo esos dos campos. A quién se reporta, quién reporta y la conversación
+    NUNCA vienen del formulario: los pone la vista (con la dirección ya revisada
+    y request.user). Un motivo que no está en la lista da error.
+    """
+
+    motivo = forms.ChoiceField(
+        label='Motivo', choices=Incidencia.MotivoReporte.choices, widget=forms.RadioSelect,
+        error_messages={'required': 'Elige el motivo del reporte.',
+                        'invalid_choice': 'Elige un motivo de la lista.'})
+    descripcion = forms.CharField(
+        label='¿Qué pasó?', max_length=Incidencia.MAX_DESCRIPCION,
+        widget=forms.Textarea(attrs={
+            'rows': 6, 'maxlength': Incidencia.MAX_DESCRIPCION,
+            'placeholder': 'Cuéntanos qué pasó y cuándo.',
+            'aria-describedby': 'contador-descripcion'}),
+        error_messages={
+            'required': 'Cuéntanos qué pasó.',
+            'max_length': f'Escribe hasta {Incidencia.MAX_DESCRIPCION} caracteres.',
+        })
+
+
 class OlvideUsuarioForm(forms.Form):
     email = forms.EmailField(
         label='Correo electrónico',

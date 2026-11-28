@@ -205,6 +205,8 @@ class ConversacionView(PantallaConversacionMixin):
             'aviso_no_disponible': chat.AVISO_NO_DISPONIBLE,
             'url_enviar': self.request.path,
             'url_nuevos': reverse('chat_nuevos', args=[conversacion.pk]),
+            # Botón "!" de la cabecera: reportar a la otra persona (views_reportes.py)
+            'url_reportar': reverse('reportar_chat', args=[conversacion.pk]),
             'regresar_url': reverse('chat'),
         }
 

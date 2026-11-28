@@ -6,8 +6,7 @@ Cómo está armado:
 - Los datos que todavía no sabemos van entre corchetes, por ejemplo
   [Domicilio]. Se ven en la página a propósito: hay que llenarlos antes de publicar.
 - Los textos describen lo que la app hace HOY. Las funciones que todavía no
-  existen (códigos de descuento, reportar a un usuario) se mencionan como
-  "todavía no disponible".
+  existen (códigos de descuento) se mencionan como "todavía no disponible".
 - Antes de publicar, un abogado debe revisar todo. El detalle de en qué
   artículo se basa cada sección y las preguntas pendientes están en
   docs/legal/REVISION_LEGAL.md.
@@ -23,7 +22,8 @@ from django.conf import settings
 from .agenda import DIAS_CALENDARIO
 from .chat import MAX_MENSAJES_POR_MINUTO
 from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
-from .models import ComentarioResena, Mensaje, Resena
+from .models import ComentarioResena, Incidencia, Mensaje, Resena
+from .reportes import MAX_REPORTES_POR_DIA
 
 ULTIMA_ACTUALIZACION = '27 de noviembre de 2026'
 
@@ -39,6 +39,7 @@ MINUTOS_SESION = settings.SESION_INACTIVIDAD_MINUTOS
 MAX_RESENA = Resena.MAX_COMENTARIO
 MAX_COMENTARIO_RESENA = ComentarioResena.MAX_COMENTARIO
 MAX_MENSAJE = Mensaje.MAX_TEXTO
+MAX_DESCRIPCION_REPORTE = Incidencia.MAX_DESCRIPCION
 
 
 @dataclass(frozen=True)
@@ -160,8 +161,20 @@ CLAUSULAS_TERMINOS = [
         'Reportes: cualquier persona, con o sin cuenta, puede reportar un problema desde Ayuda. '
         'Cada reporte recibe un folio. El personal de Soporte lo revisa, lo atiende y, si hace '
         'falta, lo escala al Administrador. Puedes consultar el estado de tu reporte con tu '
-        'cuenta o, sin cuenta, con el folio y el correo que diste. La opción de reportar directamente a un usuario '
-        'todavía no está disponible; mientras tanto, usa el formulario de Ayuda.',
+        'cuenta o, sin cuenta, con el folio y el correo que diste.',
+        'Reportar a un usuario: con sesión iniciada puedes reportar a un especialista desde el '
+        'menú de su perfil, o a la otra persona de un chat desde la conversación; después de '
+        'iniciar sesión regresas a la misma página. Eliges un motivo de la lista (acoso u '
+        'ofensas, comportamiento inapropiado, información falsa en el perfil, spam o estafa, u '
+        f'otro) y describes lo que pasó en hasta {MAX_DESCRIPCION_REPORTE} caracteres. El '
+        'reporte recibe un folio y lo atiende Soporte, que puede escalarlo al Administrador. '
+        'Nadie puede reportarse a sí mismo. Puedes enviar como máximo '
+        f'{MAX_REPORTES_POR_DIA} reportes al día y solo un reporte abierto a la vez sobre la '
+        'misma persona.',
+        'La persona reportada no recibe ningún aviso ni puede saber quién la reportó. Si '
+        'reportas desde un chat, el reporte queda ligado a esa conversación para que el '
+        'Administrador pueda revisarla; el personal de Soporte no ve los mensajes. Reportar de '
+        'mala fe o para molestar a otra persona incumple estos términos.',
         'Moderación: si un contenido o una conducta incumple estos términos, Physio puede '
         'retirar el contenido, rechazar o regresar a pendiente la verificación de un '
         'especialista, y suspender o desactivar la cuenta.',
@@ -291,6 +304,9 @@ CLAUSULAS_PRIVACIDAD = [
         'hasta tres imágenes, el folio, tu cuenta si enviaste el reporte con sesión iniciada, '
         'y las notas que agregan Soporte y el Administrador al atenderlo. Quien envió el reporte '
         'puede ver su estado (no las notas internas) con su cuenta o con el folio y el correo.',
+        'De los reportes a un usuario, además: quién reporta, a quién se reporta, el motivo, '
+        'desde dónde se reportó (perfil o chat) y, si fue desde un chat, a qué conversación se '
+        'refiere.',
         'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
         'sesión, contadores temporales por dirección IP para limitar intentos, y las cookies '
         'necesarias para mantener tu sesión y proteger los formularios. Physio no usa cookies '
@@ -346,11 +362,13 @@ CLAUSULAS_PRIVACIDAD = [
         'pacientes que le solicitan cita y los datos de esas citas, y el nombre y los mensajes '
         'de los pacientes que le escriben por chat; el paciente ve el nombre del especialista '
         'con el que conversa; el personal de Soporte ve '
-        'los reportes de Ayuda (con su correo de contacto y sus imágenes), pero no los chats ni '
+        'los reportes de Ayuda (con su correo de contacto y sus imágenes) y, en los reportes a '
+        'un usuario, quién reporta, a quién y el motivo, pero no los chats ni '
         'los documentos de verificación; el Administrador puede consultar la información de la '
         'plataforma para verificar especialistas, atender reportes escalados y moderar, incluidos '
         'los chats. Consultar un chat no marca los mensajes como leídos ni avisa a los '
-        'participantes. Si en '
+        'participantes. La persona reportada no ve los reportes en su contra ni quién los '
+        'envió. Si en '
         'el futuro existe personal de Marketing, solo tendrá acceso a los códigos de descuento.',
         'Cualquier persona, con o sin cuenta, puede ver el perfil público de un especialista '
         'verificado: nombre, foto, especialidad, ubicación y dirección del consultorio, '
@@ -423,7 +441,8 @@ CLAUSULAS_PRIVACIDAD = [
         'Las reseñas y comentarios ocultos por el Administrador se conservan, sin mostrar su '
         'texto, mientras exista la cuenta, para poder atender una solicitud de revisión.',
         'Se conservan después de eliminar la cuenta, sin vínculo con ella: los reportes que '
-        'hayas enviado desde Ayuda (con su correo de contacto, descripción e imágenes), los '
+        'hayas enviado desde Ayuda o contra un usuario (con su correo de contacto, descripción '
+        'e imágenes), los reportes en tu contra (sin tu cuenta ligada), los '
         'registros técnicos de inicio de sesión y el historial de cambios del panel de '
         'administración. Los contadores temporales por dirección IP se borran solos en una '
         'hora.',
@@ -436,8 +455,8 @@ CLAUSULAS_PRIVACIDAD = [
         'entre ellas:',
         'Contraseñas guardadas cifradas con un algoritmo diseñado para ser lento de adivinar; '
         'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
-        'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, y de mensajes '
-        'por minuto en el chat; cierre '
+        'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, de mensajes '
+        'por minuto en el chat y de reportes a usuarios por día; cierre '
         f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
         'los formularios contra envíos desde otros sitios.',
         'Cada pantalla que muestra o cambia una cita, un chat, un documento, un perfil, una '

@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+  Reportar a un usuario (RF-18). Solo con sesión (views_reportes.py).
+  - Motivo: botones de opción de una lista cerrada (funcionan sin JavaScript).
+  - Descripción obligatoria, máximo {{ max_descripcion }} caracteres. El contador lo
+    escribe el servidor y js/ayuda.js lo actualiza al escribir.
+  - POST con token CSRF. A quién se reporta lo pone el servidor, no el formulario.
+  - Al enviar se muestra el folio (pantalla de confirmación de Ayuda).
+  De la persona reportada solo se muestra su nombre.
+{% endcomment %}
+
+{% block titulo %}Reportar usuario{% endblock %}
+
+{% block contenido %}
+  {% include 'ayuda/estilos.html' %}
+  {% include 'reportes/estilos.html' %}
+  <div class="pantalla-titulo">
+    <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=url_regresar compacto=True %}</div>
+    <h1>Reportar a {{ reportado.get_full_name|default:"este usuario" }}</h1>
+  </div>
+
+  <div class="aviso">
+    <p>Soporte revisará tu reporte. {{ reportado.first_name|default:"Esta persona" }} no recibirá ningún aviso ni sabrá quién lo envió.</p>
+    {% if desde_chat %}
+      <p>Como lo reportas desde el chat, el Administrador podrá revisar esta conversación para atenderlo. Soporte no ve los mensajes.</p>
+    {% endif %}
+  </div>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+
+    <fieldset class="reporte-motivos"{% if form.motivo.errors %} aria-describedby="motivo-error"{% endif %}>
+      <legend>{{ form.motivo.label }}</legend>
+      {% for opcion in form.motivo %}
+        <label class="reporte-motivo" for="{{ opcion.id_for_label }}">
+          <input type="radio" name="{{ opcion.data.name }}" id="{{ opcion.id_for_label }}"
+                 value="{{ opcion.data.value }}"{% if opcion.data.selected %} checked{% endif %}>
+          <span>{{ opcion.choice_label }}</span>
+        </label>
+      {% endfor %}
+      {% for error in form.motivo.errors %}<p class="error-campo" id="motivo-error">{{ error }}</p>{% endfor %}
+    </fieldset>
+
+    {% with campo=form.descripcion %}
+    <div class="campo">
+      <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+      {{ campo }}
+      <p class="ayuda-contador" id="contador-descripcion" data-campo="{{ campo.id_for_label }}">
+        <span data-cuenta>{{ campo.value|default:''|length }}</span> / {{ max_descripcion }}
+        <span class="solo-lector">caracteres</span>
+      </p>
+      {% for error in campo.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+    </div>
+    {% endwith %}
+
+    <p class="nota">No incluyas contraseñas ni datos médicos.</p>
+
+    <div class="acciones">
+      <button type="submit" class="boton boton-principal">Enviar reporte</button>
+      <a class="boton boton-secundario" href="{{ url_regresar }}">Cancelar</a>
+    </div>
+  </form>
+{% endblock %}
+
+{% block scripts %}<script src="{% static 'js/ayuda.js' %}" defer></script>{% endblock %}

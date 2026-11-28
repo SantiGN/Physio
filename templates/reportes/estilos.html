@@ -1,0 +1,5 @@
+{% load static %}{% comment %}
+  Estilos de "Reportar usuario" (formulario, botón "!" del chat y menú "⋯" del perfil).
+  Se carga desde el contenido porque base.html todavía no tiene un bloque para
+  estilos extra en el <head> (igual que ayuda/estilos.html y chat/estilos.html).
+{% endcomment %}<link rel="stylesheet" href="{% static 'css/reportes.css' %}">

@@ -847,6 +847,8 @@ def perfil_especialista(request, pk):
         'perfil': perfil,
         # Abre (o prepara) la conversación con este especialista (views_chat.py)
         'url_chat': reverse('chat_especialista', args=[perfil.pk]),
+        # Menú de tres puntos > Reportar (views_reportes.py). Sin sesión pide entrar.
+        'url_reportar': reverse('reportar_especialista', args=[perfil.pk]),
         'url_agendar': reverse('agendar_cita', args=[perfil.pk]),
         'regresar_url': url_regresar_a_busqueda(request.GET),
         **datos_calendario_perfil(perfil),

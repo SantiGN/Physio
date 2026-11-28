@@ -10,6 +10,7 @@ from . import legal as textos_legales
 from . import views
 from . import views_ayuda
 from . import views_chat
+from . import views_reportes
 from .forms import NuevaContrasenaForm
 
 
@@ -130,6 +131,13 @@ urlpatterns = [
     path('chat/<int:pk>/', views_chat.ConversacionView.as_view(), name='chat_conversacion'),
     # Lo consulta js/chat.js cada 5 s. NO renueva la sesión (usuarios/middleware.py)
     path('chat/<int:pk>/nuevos/', views_chat.mensajes_nuevos, name='chat_nuevos'),
+    # Reportar a un usuario (RF-18, views_reportes.py). Con sesión; entra como
+    # incidencia "Reporte de usuario" al panel de Soporte.
+    path('reportar/especialista/<int:pk>/', views_reportes.ReportarEspecialistaView.as_view(),
+         name='reportar_especialista'),
+    path('reportar/chat/<int:pk>/', views_reportes.ReportarChatView.as_view(),
+         name='reportar_chat'),
+    path('reportar/enviado/', views_reportes.reporte_enviado, name='reporte_enviado'),
     # "Confirmar cita": una hora del calendario (?perfil=&fecha=&hora=, validados en
     # el servidor). El botón "Confirmar cita" manda POST y guarda la cita "solicitada".
     path('citas/solicitar/', views.SolicitarCitaView.as_view(), name='solicitar_cita'),

@@ -27,6 +27,7 @@ from django.db import transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
@@ -270,10 +271,23 @@ class SoporteRequeridoMixin(LoginRequiredMixin):
 
 # Pestañas de la lista: valor de ?estado= -> texto. '' = todas.
 FILTROS_SOPORTE = [('', 'Todas')] + [(valor, texto) for valor, texto in Incidencia.Estado.choices]
+# Filtro por tipo: valor de ?tipo= -> texto. '' = todos. "Reporte de usuario" (RF-18)
+# muestra solo los reportes contra un usuario.
+FILTROS_TIPO = [('', 'Todos los tipos')] + list(Incidencia.Tipo.choices)
+
+
+def url_panel(estado, tipo):
+    """/soporte/?estado=...&tipo=... solo con los filtros elegidos (valores de las listas)."""
+    datos = {clave: valor for clave, valor in (('estado', estado), ('tipo', tipo)) if valor}
+    return reverse('panel_soporte') + (f'?{urlencode(datos)}' if datos else '')
 
 
 class PanelSoporteView(SoporteRequeridoMixin, TemplateView):
-    """Lista de incidencias, de la más nueva a la más vieja, 20 por página."""
+    """Lista de incidencias, de la más nueva a la más vieja, 20 por página.
+
+    Se filtra por estado (?estado=) y por tipo (?tipo=). Los dos filtros se
+    combinan. Un valor que no está en la lista se ignora.
+    """
 
     template_name = 'ayuda/soporte_lista.html'
     por_pagina = 20
@@ -283,14 +297,23 @@ class PanelSoporteView(SoporteRequeridoMixin, TemplateView):
         estado = self.request.GET.get('estado', '')
         if estado not in Incidencia.Estado.values:
             estado = ''  # valor desconocido: se muestran todas
-        incidencias = Incidencia.objects.select_related('atendida_por')
+        tipo = self.request.GET.get('tipo', '')
+        if tipo not in Incidencia.Tipo.values:
+            tipo = ''
+        incidencias = Incidencia.objects.select_related('atendida_por', 'usuario_reportado')
         if estado:
             incidencias = incidencias.filter(estado=estado)
+        if tipo:
+            incidencias = incidencias.filter(tipo=tipo)
         pagina = Paginator(incidencias, self.por_pagina).get_page(self.request.GET.get('pagina'))
         contexto.update(
-            filtros=FILTROS_SOPORTE, estado=estado, pagina=pagina,
-            # Para que Anterior/Siguiente conserven el filtro (solo valores de la lista cerrada)
-            filtros_url=urlencode({'estado': estado}) if estado else '',
+            filtros=[(texto, url_panel(valor, tipo), valor == estado)
+                     for valor, texto in FILTROS_SOPORTE],
+            filtros_tipo=[(texto, url_panel(estado, valor), valor == tipo)
+                          for valor, texto in FILTROS_TIPO],
+            estado=estado, tipo=tipo, pagina=pagina,
+            # Para que Anterior/Siguiente conserven los filtros (solo valores de las listas)
+            filtros_url=urlencode({k: v for k, v in (('estado', estado), ('tipo', tipo)) if v}),
         )
         return contexto
 
@@ -311,7 +334,8 @@ class DetalleIncidenciaView(SoporteRequeridoMixin, View):
 
     def get(self, request, pk):
         incidencia = get_object_or_404(
-            Incidencia.objects.select_related('reportante', 'atendida_por'), pk=pk)
+            Incidencia.objects.select_related('reportante', 'atendida_por', 'usuario_reportado'),
+            pk=pk)
         return self.mostrar(incidencia)
 
 

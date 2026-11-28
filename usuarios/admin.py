@@ -681,20 +681,36 @@ class IncidenciaAdmin(admin.ModelAdmin):
     """
 
     form = IncidenciaAdminForm
-    list_display = ('folio', 'tipo', 'estado', 'correo_contacto', 'fecha_creacion',
-                    'atendida_por')
-    list_filter = (EstadoIncidenciaFilter, 'tipo')
-    search_fields = ('folio', 'correo_contacto')
-    list_select_related = ('atendida_por',)
+    list_display = ('folio', 'tipo', 'estado', 'usuario_reportado', 'motivo_reporte',
+                    'correo_contacto', 'fecha_creacion', 'atendida_por')
+    list_filter = (EstadoIncidenciaFilter, 'tipo', 'motivo_reporte')
+    search_fields = ('folio', 'correo_contacto', 'usuario_reportado__username')
+    list_select_related = ('atendida_por', 'usuario_reportado')
     fields = ('folio', 'tipo', 'estado', 'agregar_nota', 'descripcion', 'imagenes',
-              'correo_contacto', 'reportante', 'usuario_reportado', 'atendida_por',
+              'correo_contacto', 'reportante', 'usuario_reportado', 'motivo_reporte',
+              'origen_reporte', 'conversacion_reportada', 'atendida_por',
               'historial', 'fecha_creacion', 'fecha_cierre')
     readonly_fields = ('folio', 'tipo', 'descripcion', 'imagenes', 'correo_contacto',
-                       'reportante', 'usuario_reportado', 'atendida_por', 'historial',
+                       'reportante', 'usuario_reportado', 'motivo_reporte', 'origen_reporte',
+                       'conversacion_reportada', 'atendida_por', 'historial',
                        'fecha_creacion', 'fecha_cierre')
 
     def has_add_permission(self, request):
         return False
+
+    @admin.display(description='Conversación reportada')
+    def conversacion_reportada(self, obj):
+        """Reporte desde un chat (RF-18): enlace a la conversación en modo lectura.
+
+        Solo aquí, en el panel interno: Soporte nunca ve el chat. Abrirla es la
+        consulta silenciosa del Administrador (no marca nada como leído).
+        """
+        if obj.conversacion_id is None:
+            if obj.origen_reporte == Incidencia.OrigenReporte.CHAT:
+                return 'La conversación ya no existe (se eliminó una de las cuentas).'
+            return 'No viene de un chat.'
+        url = reverse('admin:usuarios_conversacion_change', args=[obj.conversacion_id])
+        return format_html('<a href="{}">Ver la conversación {}</a>', url, obj.conversacion_id)
 
     @admin.display(description='Imágenes')
     def imagenes(self, obj):

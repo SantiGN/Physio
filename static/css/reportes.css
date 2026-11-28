@@ -1,0 +1,76 @@
+/*
+ * Reportar usuario (RF-18): formulario, botón "!" del chat y menú "⋯" del perfil.
+ * Archivo propio para no tocar estilos.css ni chat.css. Usa los colores de :root.
+ */
+
+/* ===== Formulario: motivos (botones de opción) ===== */
+.reporte-motivos { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.reporte-motivos legend { margin-bottom: 8px; padding: 0; font-weight: 500; }
+.reporte-motivo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--alto-tocable);
+  padding: 8px 14px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  cursor: pointer;
+}
+.reporte-motivo input { width: 20px; height: 20px; margin: 0; accent-color: var(--oscuro); flex-shrink: 0; }
+/* Elegido: borde grueso además del círculo marcado (no solo color) */
+.reporte-motivo:has(input:checked) { border: 3px solid var(--oscuro); font-weight: 600; }
+.reporte-motivo:focus-within { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+
+/* ===== Botón cuadrado crema (igual que la flecha de Regresar compacta) ===== */
+.boton-icono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--alto-tocable);
+  height: var(--alto-tocable);
+  flex-shrink: 0;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 0;
+  border-radius: var(--radio);
+  cursor: pointer;
+  list-style: none;
+}
+.boton-icono:active { transform: translateY(1px); }
+.boton-icono:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+
+/* Botón "!" en la cabecera del chat: a la derecha */
+.chat-cabecera .boton-reportar { margin-left: auto; }
+
+/* ===== Menú "⋯" del perfil público (details/summary: funciona sin JavaScript) ===== */
+.pantalla-titulo .menu-perfil { margin-left: auto; }
+.menu-perfil { position: relative; }
+.menu-perfil summary::-webkit-details-marker { display: none; }
+.menu-perfil-opciones {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  min-width: 160px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--crema);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+}
+.menu-perfil-opciones a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--alto-tocable);
+  padding: 0 12px;
+  color: var(--oscuro);
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.menu-perfil-opciones a:hover { text-decoration: underline; }
+.menu-perfil-opciones a:focus-visible { outline: 3px solid var(--oscuro); outline-offset: -3px; }
