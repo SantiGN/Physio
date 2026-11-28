@@ -11,7 +11,6 @@
 {% endcomment %}
 
 {% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
-{% block clase_body %}{% if tiene_horario and not es_vista_previa %}con-barra-cita{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
@@ -117,7 +116,22 @@
                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
                aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
-        <h3 class="calendario-corto-titulo" data-dia-titulo aria-live="polite">Horarios del {{ dia_inicial.fecha|date:"l j"|lower }}</h3>
+        {% comment %}
+          El título abre el cuadro del mes (includes/calendario_mes.html). Sin JavaScript
+          es un enlace a "Ver más horarios". En la vista previa no hay a dónde ir: solo texto.
+        {% endcomment %}
+        <h3 class="calendario-corto-titulo">
+          {% if es_vista_previa %}
+            <span data-dia-titulo aria-live="polite">Horarios del {{ dia_inicial.fecha|date:"l j"|lower }}</span>
+          {% else %}
+            <a class="calendario-corto-abrir" href="{{ url_agendar }}" data-abrir-mes aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                   aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+              <span data-dia-titulo aria-live="polite">Horarios del {{ dia_inicial.fecha|date:"l j"|lower }}</span>
+            </a>
+          {% endif %}
+        </h3>
         <button type="button" class="boton-flecha" data-dia-siguiente hidden aria-label="Día siguiente">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
@@ -133,7 +147,7 @@
         </button>
         <div class="calendario-paneles">
           {% for dia in calendario %}
-            <div class="calendario-corto-dia" data-dia-panel
+            <div class="calendario-corto-dia" data-dia-panel data-fecha="{{ dia.fecha|date:'Y-m-d' }}"
                  data-titulo="Horarios del {{ dia.fecha|date:'l j'|lower }}"{% if not dia.es_inicial %} hidden{% endif %}>
               {% if dia.horas %}
                 <ul class="calendario-franja">
@@ -160,11 +174,12 @@
         <p class="calendario-mas"><span aria-disabled="true">Ver más horarios</span></p>
       {% else %}
         <p class="calendario-mas"><a href="{{ url_agendar }}">Ver más horarios</a></p>
+        {# Tarjeta con el horario elegido y el botón, debajo de "Ver más horarios" #}
+        {% include 'includes/barra_cita.html' %}
+        {% include 'includes/calendario_mes.html' %}
       {% endif %}
     {% endif %}
   </section>
-
-  {% if tiene_horario and not es_vista_previa %}{% include 'includes/barra_cita.html' %}{% endif %}
 
   {% endwith %}
 {% endblock %}

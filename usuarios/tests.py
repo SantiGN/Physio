@@ -973,7 +973,10 @@ class PerfilPublicoTests(TestCase):
                 # Ver más horarios lleva al calendario completo, que se ve sin sesión
                 self.assertContains(
                     respuesta, f'href="/especialistas/{pk}/agendar/">Ver más horarios</a>')
-                self.assertNotContains(respuesta, '>Agendar cita</a>')
+                # No hay un enlace "Agendar cita" a otra página (el botón de la
+                # tarjeta del calendario sí se llama así, pero empieza sin href)
+                self.assertNotContains(
+                    respuesta, f'href="/especialistas/{pk}/agendar/">Agendar cita</a>')
 
     def test_calendario_corto_con_leyenda_y_barra_de_abajo(self):
         self.agregar_lunes()
@@ -982,7 +985,7 @@ class PerfilPublicoTests(TestCase):
         with mock.patch('usuarios.agenda.ahora_local', return_value=lunes):
             respuesta = self.client.get(self.url)
         for texto in ('id="calendario"', 'Calendario disponible', 'js/calendario.js',
-                      'data-barra-cita', 'Solicitar cita', 'Horarios del lunes 23',
+                      'data-barra-cita', 'Agendar cita', 'Horarios del lunes 23',
                       'Libre', 'Elegido', 'Reservado', 'No atiende'):
             self.assertContains(respuesta, texto)
         html = respuesta.content.decode()
@@ -6448,11 +6451,12 @@ class CalendarioCuatroEstadosTests(CitasBase):
                        'leyenda-no-atiende'):
             self.assertIn(estado, self.html)
 
-    def test_barra_de_abajo_con_solicitar_cita(self):
+    def test_tarjeta_con_agendar_cita(self):
+        # Más detalle en usuarios/tests_calendario.py
         self.assertIn('data-barra-cita', self.html)
-        self.assertIn('Solicitar cita', self.html)
+        self.assertIn('>Agendar cita</a>', self.html)
+        self.assertNotIn('Solicitar cita', self.html)
         self.assertIn('Cada cita dura una hora', self.html)
-        self.assertIn('con-barra-cita', self.html)  # la barra no tapa el final de la página
 
     def test_sin_emojis_en_la_pagina(self):
         self.assertIsNone(re.search('[\U0001F300-\U0001FAFF☀-➿⭐]', self.html))
