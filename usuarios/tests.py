@@ -4217,7 +4217,9 @@ class AgendarCitaTests(TestCase):
     def test_tiene_el_calendario(self, _ahora):
         respuesta = self.client.get(self.url)
         self.assertContains(respuesta, 'id="calendario"')
-        self.assertContains(respuesta, 'data-calendario-dias')
+        # Sin fila de días: todos los días ya se ven en lista (fix/calendario-completo)
+        self.assertNotContains(respuesta, 'data-calendario-dias')
+        self.assertContains(respuesta, 'class="calendario-seccion"')
         self.assertContains(respuesta, 'class="boton-hora"')
         self.assertContains(respuesta, 'js/calendario.js')
 
@@ -6338,9 +6340,8 @@ class CalendarioCuatroEstadosTests(CitasBase):
         martes = self.seccion('dia-2026-11-24')
         self.assertIn('<p class="dia-no-atiende">No atiende</p>', martes)
         self.assertNotIn('boton-hora', martes)
-        # En la fila de días va con diagonales y el aviso para lectores de pantalla
-        self.assertRegex(self.html,
-                         r'class="calendario-dia dia-sin-atencion"\s+href="#dia-2026-11-24"')
+        # Ya no hay fila de días arriba: el "No atiende" se ve en la lista (con diagonales)
+        self.assertNotIn('dia-sin-atencion', self.html)
 
     def test_estan_los_28_dias_y_los_dias_con_horario_no_dicen_no_atiende(self):
         self.assertEqual(self.html.count('class="calendario-seccion"'), 28)

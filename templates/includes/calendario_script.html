@@ -1,0 +1,7 @@
+{% load static %}{% comment %}
+  Etiqueta de js/calendario.js con versión (?v=). La usan Agendar cita, Reprogramar
+  del especialista y el perfil del especialista.
+  Cuando cambies calendario.js o calendario.css, sube el número aquí y en
+  includes/calendario.html (los dos iguales): así el navegador descarga el archivo
+  nuevo en vez de usar una copia vieja guardada.
+{% endcomment %}<script src="{% static 'js/calendario.js' %}?v=3"></script>

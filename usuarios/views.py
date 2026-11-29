@@ -971,8 +971,7 @@ def url_solicitar_cita(perfil_pk, fecha, hora):
 def armar_calendario(especialista, url_hora, sin_contar=None, hora_propia=None):
     """Calendario de cuatro estados: un diccionario por cada uno de los 28 días.
 
-        {'fecha': date, 'id': 'dia-2026-11-30', 'atiende': True,
-         'mes': 'Noviembre 2026', 'libres': 3,
+        {'fecha': date, 'id': 'dia-2026-11-30', 'atiende': True, 'libres': 3,
          'horas': [{'hora': time, 'estado': 'libre' | 'reservado',
                     'url': '/citas/solicitar/?...', 'etiqueta': 'lunes 30 de noviembre · 9:00'}]}
 
@@ -993,7 +992,6 @@ def armar_calendario(especialista, url_hora, sin_contar=None, hora_propia=None):
             'fecha': fecha,
             'id': f'dia-{fecha.isoformat()}',
             'atiende': atiende,
-            'mes': date_format(fecha, 'F Y').capitalize(),
             'horas': [],
             'libres': 0,
         }

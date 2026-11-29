@@ -862,7 +862,7 @@ a.barra-usuario:hover { text-decoration: underline; }
   html { scroll-behavior: smooth; }
 }
 
-/* Mes y flechas (Agendar cita) */
+/* Mes y flechas (cuadro del mes del perfil) */
 .calendario-mes {
   display: flex;
   align-items: center;
@@ -889,43 +889,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .boton-flecha-crema:not(:disabled) { background: var(--crema); color: var(--oscuro); border-color: var(--crema); }
 .boton-flecha:disabled { opacity: 0.6; cursor: default; }
-
-/* Carrusel de días: una fila que se desliza de lado con el dedo */
-.calendario-dias {
-  position: relative; /* encierra los textos .solo-lector (absolutos); si no, ensanchan toda la página */
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 4px 2px 8px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-}
-.calendario-dia {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 72px;
-  min-height: 80px;
-  padding: 6px 4px;
-  background: var(--azul-claro);
-  color: var(--oscuro);
-  border: 2px solid transparent;
-  border-radius: var(--radio);
-  font-size: 0.9375rem;
-  line-height: 1.2;
-  text-decoration: none;
-  scroll-snap-align: start;
-}
-.calendario-dia strong { font-size: 1.5rem; font-weight: 600; }
-.calendario-dia.es-dia-elegido { background: var(--oscuro); color: var(--blanco); border-color: var(--blanco); }
-.calendario-dia.dia-sin-atencion {
-  background: var(--diagonales);
-  color: var(--azul-claro);
-  border: 1.5px dashed var(--azul-claro);
-}
-.calendario-dia.dia-sin-atencion.es-dia-elegido { background: var(--oscuro); color: var(--blanco); border: 2px solid var(--blanco); }
-.calendario-dia:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; }
 
 /* Leyenda de los cuatro estados */
 .leyenda {
@@ -1110,6 +1073,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .tarjeta-cita .boton { margin-top: 8px; }
 /* Deshabilitado: más tenue y con cursor normal (además del texto "Elige un día y una hora") */
 .boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+/* La tarjeta pegada arriba del calendario completo está en css/calendario.css */
 
 /* ===== Mi agenda (horario del especialista) ===== */
 .agenda-fila { display: flex; gap: 8px; }

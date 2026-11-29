@@ -1,10 +1,11 @@
 // Calendario de Agendar cita y del perfil público. Mejora la página; NO consulta al servidor.
-// Sin este archivo todo funciona: los días son enlaces que bajan a su sección y cada
-// hora libre es un enlace a "Confirmar cita". Con este archivo se agrega:
+// Sin este archivo todo funciona: cada hora libre es un enlace a "Confirmar cita".
+// Con este archivo se agrega:
 //   - Elegir una hora (estado "Elegido") y la tarjeta debajo de la leyenda con el botón
-//     "Agendar cita". Elegir NO mueve la página (nada de scrollIntoView en vertical).
-//   - Agendar cita: flechas para mover la fila de días y el nombre del mes.
-//   - Perfil: un día a la vez, con flechas para cambiar de día y para mover las horas.
+//     "Agendar cita". Elegir NO mueve la página (nada de scrollIntoView ni scrollTo).
+//     En el calendario completo la tarjeta se queda pegada arriba con CSS (sticky).
+//   - Perfil: un día a la vez, con flechas para cambiar de día y para mover las horas,
+//     y el cuadro del mes.
 (function () {
   var raiz = document.querySelector('[data-calendario]');
   if (!raiz) return;
@@ -71,63 +72,8 @@
     botonBarra.href = enlace.href; // el servidor vuelve a revisar esta hora
     botonBarra.removeAttribute('aria-disabled');
     botonBarra.removeAttribute('role');
-    // En Agendar cita, el día de la hora elegida queda marcado en la fila de días
-    var seccion = enlace.closest ? enlace.closest('.calendario-seccion') : null;
-    if (seccion) marcarDia(seccion.id);
-  }
-
-  // ===== Agendar cita: fila de días =====
-  var filaDias = raiz.querySelector('[data-calendario-dias]');
-  var nombreMes = raiz.querySelector('[data-mes]');
-  var chips = filaDias ? lista('.calendario-dia', filaDias) : [];
-
-  function marcarDia(id) {
-    chips.forEach(function (chip) {
-      var es = chip.getAttribute('href') === '#' + id;
-      chip.classList.toggle('es-dia-elegido', es);
-      if (es) {
-        chip.setAttribute('aria-current', 'date');
-        if (nombreMes) nombreMes.textContent = chip.getAttribute('data-mes') || '';
-        mostrarChip(chip);
-      } else {
-        chip.removeAttribute('aria-current');
-      }
-    });
-  }
-
-  // Hace visible el día dentro de SU fila moviéndola de lado. Antes se usaba
-  // scrollIntoView, que también movía la página hacia arriba al elegir una hora.
-  function mostrarChip(chip) {
-    if (!filaDias) return;
-    // Posición del día medida desde el inicio de la fila (sin importar cuánto se haya movido)
-    var inicio = chip.getBoundingClientRect().left - filaDias.getBoundingClientRect().left
-      + filaDias.scrollLeft;
-    var fin = inicio + chip.offsetWidth;
-    if (inicio < filaDias.scrollLeft) {
-      filaDias.scrollLeft = inicio;
-    } else if (fin > filaDias.scrollLeft + filaDias.clientWidth) {
-      filaDias.scrollLeft = fin - filaDias.clientWidth;
-    }
-  }
-
-  if (filaDias) {
-    chips.forEach(function (chip) {
-      chip.addEventListener('click', function () {
-        marcarDia(chip.getAttribute('href').slice(1));
-      });
-    });
-    var diasAnterior = raiz.querySelector('[data-dias-anterior]');
-    var diasSiguiente = raiz.querySelector('[data-dias-siguiente]');
-    if (diasAnterior && diasSiguiente) {
-      activar(diasAnterior);
-      activar(diasSiguiente);
-      diasAnterior.addEventListener('click', function () { desplazar(filaDias, -1); });
-      diasSiguiente.addEventListener('click', function () { desplazar(filaDias, 1); });
-      filaDias.addEventListener('scroll', function () {
-        revisarExtremos(filaDias, diasAnterior, diasSiguiente);
-      });
-      revisarExtremos(filaDias, diasAnterior, diasSiguiente);
-    }
+    // Nada más: no se mueve la página ni ninguna fila. En el calendario completo la
+    // tarjeta ya está a la vista (se queda pegada arriba con CSS, position: sticky).
   }
 
   // ===== Perfil: un día a la vez =====

@@ -8,6 +8,10 @@ Ahora es una tarjeta dentro de "Calendario disponible", debajo de la leyenda
   - el texto del botón: "Agendar cita" o "Reprogramar cita";
   - que el JS no mueva la página al elegir una hora;
   - que el servidor siga revisando la hora elegida (no confiamos en el navegador).
+
+fix/calendario-completo: en la página completa (Agendar cita y Reprogramar) ya no
+hay mes con flechas ni fila de días, la leyenda va una sola vez arriba y la tarjeta
+se queda pegada arriba al bajar (position: sticky). El perfil no cambia.
 """
 import re
 from datetime import date
@@ -21,18 +25,20 @@ from .models import Cita, HorarioAtencion
 from .tests import CitasBase, ReprogramarBase, crear_cita, en_mexico
 
 CSS = Path(settings.BASE_DIR, 'static', 'css', 'estilos.css')
+CSS_CALENDARIO = Path(settings.BASE_DIR, 'static', 'css', 'calendario.css')
 JS = Path(settings.BASE_DIR, 'static', 'js', 'calendario.js')
+PLANTILLAS = Path(settings.BASE_DIR, 'templates')
 
 
 def tarjeta_de(html):
     """El HTML de la tarjeta (desde data-barra-cita hasta su </div>)."""
-    inicio = html.index('<div class="tarjeta-cita" data-barra-cita')
+    inicio = re.search(r'<div class="tarjeta-cita[^"]*" data-barra-cita', html).start()
     return html[inicio:html.index('</div>', inicio) + len('</div>')]
 
 
-def regla_css(selector):
+def regla_css(selector, archivo=CSS):
     """Texto de la regla CSS de un selector exacto (vacío si no existe)."""
-    encontrada = re.search(r'(?m)^' + re.escape(selector) + r'\s*\{([^}]*)\}', CSS.read_text('utf-8'))
+    encontrada = re.search(r'(?m)^' + re.escape(selector) + r'\s*\{([^}]*)\}', archivo.read_text('utf-8'))
     return encontrada.group(1) if encontrada else ''
 
 
@@ -80,6 +86,38 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         html = self.client.get(self.url_agendar).content.decode()
         self.assertNotIn('data-barra-cita', html)
 
+    def test_es_la_tarjeta_que_se_queda_pegada_arriba(self):
+        self.assertIn('class="tarjeta-cita tarjeta-cita-fija" data-barra-cita', self.html)
+        self.assertIn('class="calendario calendario-completo"', self.html)
+
+    def test_ya_no_hay_mes_con_flechas_ni_fila_de_dias(self):
+        # En esta página todos los días ya se ven en lista: eran redundantes
+        for texto in ('data-calendario-dias', 'class="calendario-dia', 'data-dias-anterior',
+                      'data-dias-siguiente', 'class="calendario-mes"', 'calendario-mes-nombre',
+                      'Diciembre 2026', 'Noviembre 2026'):
+            with self.subTest(texto=texto):
+                self.assertNotIn(texto, self.html)
+        # Los 28 días siguen en la lista
+        self.assertEqual(self.html.count('class="calendario-seccion"'), 28)
+
+    def test_cada_dia_dice_su_mes(self):
+        # Sin el encabezado del mes, cada título lleva el mes (la lista cruza de mes)
+        for dia, titulo in (('dia-2026-11-23', 'lunes 23 de noviembre'),
+                            ('dia-2026-11-30', 'lunes 30 de noviembre'),
+                            ('dia-2026-12-07', 'lunes 7 de diciembre'),
+                            ('dia-2026-12-20', 'domingo 20 de diciembre')):
+            with self.subTest(dia=dia):
+                self.assertIn(f'<h3 class="calendario-fecha" id="{dia}-titulo">{titulo}</h3>',
+                              self.html)
+        # El CSS pone en mayúscula solo la primera letra: "Lunes 7 de diciembre"
+        self.assertIn('text-transform: uppercase', regla_css('.calendario-fecha::first-letter'))
+
+    def test_leyenda_una_sola_vez_arriba_de_la_lista(self):
+        self.assertEqual(self.html.count('class="leyenda"'), 1)
+        self.assertLess(self.html.index('class="leyenda"'), self.html.index('data-barra-cita'))
+        self.assertLess(self.html.index('data-barra-cita'),
+                        self.html.index('class="calendario-seccion"'))
+
 
 class TarjetaEnPerfilTests(TarjetaBase):
     def setUp(self):
@@ -98,6 +136,14 @@ class TarjetaEnPerfilTests(TarjetaBase):
         self.assertTarjetaInicial(self.html, 'Agendar cita')
         self.assertNotIn('con-barra-cita', self.html)
 
+    def test_el_perfil_no_cambia_su_tarjeta_no_se_queda_pegada(self):
+        self.assertIn('class="tarjeta-cita" data-barra-cita', self.html)
+        self.assertNotIn('tarjeta-cita-fija', self.html)
+        self.assertNotIn('calendario-completo', self.html)
+        # Sigue con "Horarios del <día>", el cuadro del mes y "Ver más horarios"
+        for texto in ('Horarios del lunes 23', '<dialog', 'Ver más horarios'):
+            self.assertIn(texto, self.html)
+
 
 class TarjetaEnReprogramarTests(TarjetaBase, ReprogramarBase):
     def test_paciente_ve_reprogramar_cita(self):
@@ -105,6 +151,7 @@ class TarjetaEnReprogramarTests(TarjetaBase, ReprogramarBase):
         self.client.force_login(self.ana)
         html = self.client.get(reverse('reprogramar_cita', args=[cita.pk])).content.decode()
         self.assertTarjetaInicial(html, 'Reprogramar cita')
+        self.assertMismaPaginaCompleta(html)
 
     def test_especialista_ve_reprogramar_cita(self):
         cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
@@ -112,6 +159,13 @@ class TarjetaEnReprogramarTests(TarjetaBase, ReprogramarBase):
         html = self.client.get(
             reverse('reprogramar_cita_especialista', args=[cita.pk])).content.decode()
         self.assertTarjetaInicial(html, 'Reprogramar cita')
+        self.assertMismaPaginaCompleta(html)
+
+    def assertMismaPaginaCompleta(self, html):
+        """Reprogramar usa el mismo calendario completo: tarjeta pegada y sin fila de días."""
+        self.assertIn('tarjeta-cita-fija', html)
+        self.assertNotIn('data-calendario-dias', html)
+        self.assertEqual(html.count('class="leyenda"'), 1)
 
     def test_otro_especialista_recibe_404(self):
         cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00')
@@ -139,11 +193,137 @@ class EstilosYScriptTests(CitasBase):
         # scrollIntoView movía la página hacia arriba al elegir una hora
         self.assertNotIn('scrollIntoView(', JS.read_text('utf-8'))
 
+    def test_elegir_no_mueve_nada(self):
+        # Antes, al elegir, se movía la fila de días hasta el día elegido. Ya no hay fila
+        # y la página no se desplaza sola (ni de lado ni hacia la tarjeta).
+        codigo = JS.read_text('utf-8')
+        # (scrollLeft = 0 sí se queda: el perfil regresa su franja al inicio al cambiar de día)
+        for texto in ('scrollTo(', 'scrollTop =', 'marcarDia', 'mostrarChip',
+                      'data-calendario-dias', 'data-dias-anterior'):
+            with self.subTest(texto=texto):
+                self.assertNotIn(texto, codigo)
+        css = CSS.read_text('utf-8')
+        self.assertNotIn('.calendario-dias', css)
+        self.assertNotIn('.calendario-dia ', css)
+
+    def test_la_tarjeta_del_calendario_completo_se_queda_pegada_arriba(self):
+        regla = regla_css('.tarjeta-cita-fija', CSS_CALENDARIO)
+        self.assertIn('position: sticky', regla)
+        self.assertIn('top: 8px', regla)  # en el teléfono la barra de arriba no es fija
+        # Debajo de la barra (30) y de las pestañas (29): nunca tapa el menú
+        self.assertIn('z-index: 20', regla)
+        css = CSS_CALENDARIO.read_text('utf-8')
+        # En escritorio va debajo de la barra fija y de las pestañas
+        self.assertIn('.tarjeta-cita-fija { top: 56px;', css)
+        self.assertIn('body:has(.barra-rol):not(.barra-menu-oculto) .tarjeta-cita-fija { top: 109px; }', css)
+
+    def test_las_reglas_de_la_tarjeta_fija_estan_en_un_solo_archivo(self):
+        # Si quedaran también en estilos.css, una copia vieja de ese archivo podría pisarlas
+        self.assertNotIn('tarjeta-cita-fija', CSS.read_text('utf-8'))
+        self.assertNotIn('calendario-completo', CSS.read_text('utf-8'))
+
+    def test_ningun_contenedor_rompe_el_sticky(self):
+        # Sticky deja de funcionar si html, body, main o la sección tienen overflow
+        # (hidden, auto, scroll, clip) o transform. Se revisan sus reglas en los dos CSS.
+        for archivo in (CSS, CSS_CALENDARIO):
+            for selector in ('html', 'body', 'main', '.contenedor', '.calendario',
+                             '.calendario-completo'):
+                with self.subTest(archivo=archivo.name, selector=selector):
+                    regla = regla_css(selector, archivo)
+                    self.assertNotRegex(regla, r'overflow(-x|-y)?\s*:\s*(hidden|auto|scroll|clip)')
+                    self.assertNotIn('transform', regla)
+                    self.assertNotIn('contain:', regla)
+
+    def test_deja_espacio_al_final_para_no_tapar_la_ultima_fila(self):
+        css = CSS_CALENDARIO.read_text('utf-8')
+        self.assertIn('.calendario-completo:has(.tarjeta-cita-fija:not([hidden]))::after', css)
+        self.assertIn('height: var(--alto-tarjeta-cita)', css)
+        # Y con el teclado la hora enfocada no queda debajo de la tarjeta
+        self.assertIn('scroll-margin-top: calc(var(--alto-tarjeta-cita)', css)
+
     def test_al_elegir_quita_el_estado_deshabilitado(self):
         codigo = JS.read_text('utf-8')
         self.assertIn("botonBarra.removeAttribute('aria-disabled')", codigo)
         self.assertIn('botonBarra.href = enlace.href', codigo)
         self.assertIn('evento.preventDefault(); // no sale de la página', codigo)
+
+
+class SinComentariosVisiblesTests(TarjetaBase, ReprogramarBase):
+    """Un comentario {# #} de varias líneas no es comentario para Django: sale como texto.
+
+    Pasó en el calendario completo: se veía "{# Con el mes, ... #}" encima de cada día.
+    Los comentarios largos van con {% comment %}...{% endcomment %}.
+    """
+
+    def assertSinComentarios(self, html):
+        self.assertNotIn('{#', html)
+        self.assertNotIn('#}', html)
+
+    def test_ninguna_pagina_del_calendario_muestra_comentarios(self):
+        cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+        paginas = [('agendar sin sesión', None, self.url_agendar),
+                   ('perfil', None, reverse('perfil_especialista', args=[self.luis.pk])),
+                   ('agendar con sesión', self.ana, self.url_agendar),
+                   ('reprogramar paciente', self.ana, reverse('reprogramar_cita', args=[cita.pk])),
+                   ('reprogramar especialista', self.luis.usuario,
+                    reverse('reprogramar_cita_especialista', args=[cita.pk])),
+                   ('vista previa', self.luis.usuario, reverse('vista_previa_perfil'))]
+        for nombre, usuario, url in paginas:
+            with self.subTest(pagina=nombre):
+                if usuario:
+                    self.client.force_login(usuario)
+                respuesta = self.client.get(url)
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertSinComentarios(respuesta.content.decode())
+
+    def test_ninguna_plantilla_tiene_comentarios_de_varias_lineas(self):
+        carpeta = Path(settings.BASE_DIR, 'templates')
+        for plantilla in carpeta.rglob('*.html'):
+            texto = plantilla.read_text('utf-8')
+            for encontrado in re.finditer(r'\{#((?:(?!#\}).)*)', texto, re.S):
+                with self.subTest(plantilla=str(plantilla.relative_to(carpeta))):
+                    self.assertNotIn('\n', encontrado.group(1),
+                                     'Usa {% comment %} para comentarios de varias líneas')
+
+
+class VersionDeArchivosTests(TarjetaBase, ReprogramarBase):
+    """calendario.css y calendario.js llevan ?v= para que el navegador no use copias viejas."""
+
+    def version(self, plantilla, archivo):
+        texto = (PLANTILLAS / 'includes' / plantilla).read_text('utf-8')
+        encontrada = re.search(re.escape(archivo) + r"' %\}\?v=(\d+)", texto)
+        self.assertIsNotNone(encontrada, f'{plantilla} debe cargar {archivo} con ?v=')
+        return encontrada.group(1)
+
+    def test_las_dos_versiones_son_iguales(self):
+        self.assertEqual(self.version('calendario.html', 'css/calendario.css'),
+                         self.version('calendario_script.html', 'js/calendario.js'))
+
+    def test_las_paginas_cargan_los_archivos_con_version(self):
+        v = self.version('calendario.html', 'css/calendario.css')
+        cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+        css = f'<link rel="stylesheet" href="/static/css/calendario.css?v={v}">'
+        js = f'<script src="/static/js/calendario.js?v={v}"></script>'
+        paginas = [('agendar sin sesión', None, self.url_agendar, True),
+                   ('agendar con sesión', self.ana, self.url_agendar, True),
+                   ('reprogramar paciente', self.ana, reverse('reprogramar_cita', args=[cita.pk]), True),
+                   ('reprogramar especialista', self.luis.usuario,
+                    reverse('reprogramar_cita_especialista', args=[cita.pk]), True),
+                   # El perfil no tiene la tarjeta fija: solo el JS con versión
+                   ('perfil', None, reverse('perfil_especialista', args=[self.luis.pk]), False)]
+        for nombre, usuario, url, con_css in paginas:
+            with self.subTest(pagina=nombre):
+                if usuario:
+                    self.client.force_login(usuario)
+                html = self.client.get(url).content.decode()
+                self.assertIn(js, html)
+                self.assertNotIn('js/calendario.js"', html)  # ninguna etiqueta sin versión
+                if con_css:
+                    self.assertEqual(html.count(css), 1)
+                    # El CSS va antes que la tarjeta
+                    self.assertLess(html.index(css), html.index('data-barra-cita'))
+                else:
+                    self.assertNotIn('calendario.css', html)
 
 
 class ValidacionEnServidorTests(CitasBase):
