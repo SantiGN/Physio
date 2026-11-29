@@ -67,6 +67,8 @@ MIDDLEWARE = [
     'usuarios.middleware.SesionInactivaMiddleware',  # cierra la sesión por inactividad (RNF-12)
     # El administrador solo usa el panel interno: las páginas de la app lo mandan ahí
     'usuarios.middleware.AdministradorAlPanelMiddleware',
+    # Marca la página del panel que llega después de guardar ("Regresar" no vuelve al formulario)
+    'usuarios.middleware.PanelRecienEnviadoMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'axes.middleware.AxesMiddleware',  # siempre al final

@@ -135,3 +135,41 @@ class AdministradorAlPanelMiddleware:
         if ruta.namespace == 'admin' or ruta.url_name in RUTAS_PERMITIDAS_ADMIN:
             return None  # sigue normal
         return redirect('admin:index')
+
+# Dato de la sesión: el último envío del panel (guardar, una acción...) terminó
+# en una redirección. Lo usa la página a la que se llega (PanelRecienEnviadoMiddleware).
+CLAVE_PANEL_RECIEN_ENVIADO = 'panel_recien_enviado'
+
+
+class PanelRecienEnviadoMiddleware:
+    """Marca la página del panel a la que se llega justo DESPUÉS de guardar o de una
+    acción (aprobar, rechazar, ocultar...).
+
+    Cómo funciona:
+    1. Un POST del panel que termina en redirección (se guardó bien) deja una nota
+       en la sesión.
+    2. La siguiente página del panel que se abre (GET) la recoge y la borra:
+       request.panel_recien_enviado vale True solo en esa página.
+    templates/admin/base_site.html la pasa al botón "Regresar" (data-recien-enviado)
+    y js/panel-regresar.js usa entonces el enlace de respaldo por niveles, en vez del
+    "atrás" del navegador, que devolvería al formulario recién enviado.
+    Si el formulario tiene errores, Django responde 200 (no redirige) y no se anota nada.
+    Debe ir DESPUÉS de SessionMiddleware y AuthenticationMiddleware.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        en_panel = request.path.startswith(reverse('admin:index'))
+        request.panel_recien_enviado = False
+        if en_panel and request.method == 'GET':
+            request.panel_recien_enviado = bool(
+                request.session.pop(CLAVE_PANEL_RECIEN_ENVIADO, False))
+
+        respuesta = self.get_response(request)
+
+        if (en_panel and request.method == 'POST' and 300 <= respuesta.status_code < 400
+                and request.user.is_authenticated):
+            request.session[CLAVE_PANEL_RECIEN_ENVIADO] = True
+        return respuesta

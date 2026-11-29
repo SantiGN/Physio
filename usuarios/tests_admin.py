@@ -6,8 +6,10 @@ Correr solo estas: python manage.py test usuarios.tests_admin --noinput
 import re
 from html import unescape
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.test import TestCase, override_settings
@@ -622,18 +624,23 @@ class RegresarPanelBase(AdminBase):
         self.detalle_solicitud = reverse('admin:usuarios_solicitudverificacion_change',
                                          args=[self.solicitud.pk])
 
-    def regresar(self, url, origen=None, **extra):
-        """La dirección del botón "Regresar" de `url` (None si no hay botón).
+    def boton(self, url, origen=None):
+        """La etiqueta <a> del botón "Regresar" de `url` (None si no hay botón).
 
-        origen: la página anterior (lo que el navegador manda en el encabezado Referer).
+        origen: la página anterior (encabezado Referer). El servidor ya no lo usa:
+        el "atrás" lo decide js/panel-regresar.js con document.referrer.
         """
-        if origen is not None:
-            extra['HTTP_REFERER'] = origen
+        extra = {'HTTP_REFERER': origen} if origen is not None else {}
         respuesta = self.client.get(url, **extra)
         self.assertEqual(respuesta.status_code, 200)
-        encontrado = re.search(r'<p class="panel-regresar"><a class="button" href="([^"]*)">',
+        encontrado = re.search(r'<p class="panel-regresar">(<a class="button" [^>]*>)',
                                respuesta.content.decode())
-        return unescape(encontrado.group(1)) if encontrado else None
+        return encontrado.group(1) if encontrado else None
+
+    def regresar(self, url, origen=None):
+        """El enlace de RESPALDO del botón "Regresar" de `url` (None si no hay botón)."""
+        boton = self.boton(url, origen)
+        return unescape(re.search(r'href="([^"]*)"', boton).group(1)) if boton else None
 
 
 class BotonRegresarTests(RegresarPanelBase):
@@ -661,68 +668,137 @@ class BotonRegresarTests(RegresarPanelBase):
             with self.subTest(url=url):
                 self.assertIsNotNone(self.regresar(url))
 
-    def test_del_detalle_a_la_lista_filtrada_de_donde_vino(self):
-        origen = f'http://testserver{self.lista_solicitudes}?estado=pendiente&q=luis&p=2'
-        self.assertEqual(self.regresar(self.detalle_solicitud, origen),
-                         f'{self.lista_solicitudes}?estado=pendiente&q=luis&p=2')
+    def test_datos_para_el_javascript(self):
+        """El JS solo usa "atrás" si la página anterior empieza con data-panel y no
+        es entrar o salir del panel (data-excluir)."""
+        boton = self.boton(self.detalle_incidencia)
+        self.assertIn('data-panel-regresar', boton)
+        self.assertIn(f'data-panel="{self.panel}"', boton)
+        self.assertIn(f'data-excluir="{reverse("admin:login")} {reverse("admin:logout")}"', boton)
+        self.assertNotIn('data-recien-enviado', boton)
 
-    def test_conserva_pestanas_y_orden_de_la_lista(self):
-        origen = f'{self.lista_incidencias}?estado=todas&tipo__exact=fallo&o=-7'
-        self.assertEqual(self.regresar(self.detalle_incidencia, origen), origen)
+    def test_carga_el_javascript_en_el_panel(self):
+        contenido = self.client.get(self.detalle_incidencia).content.decode()
+        self.assertEqual(contenido.count('/static/js/panel-regresar.js'), 1)
+        # La app no lo carga (solo el panel)
+        self.client.force_login(self.paciente)
+        self.assertNotIn('panel-regresar.js', self.client.get(reverse('mi_cuenta')).content.decode())
 
-    def test_de_la_lista_a_la_portada_si_vino_del_recuadro_pendientes(self):
-        url = pendientes.pendientes()[0]['url']  # Solicitudes de verificación
-        self.assertEqual(self.regresar(url, f'http://testserver{self.panel}'), self.panel)
+    def test_el_javascript_revisa_que_la_pagina_anterior_sea_del_panel(self):
+        js = (Path(settings.BASE_DIR) / 'static' / 'js' / 'panel-regresar.js').read_text('utf-8')
+        for parte in ('history.back()', 'document.referrer', 'window.location.origin',
+                      "getAttribute('data-panel')", "getAttribute('data-excluir')",
+                      "hasAttribute('data-recien-enviado')", 'history.replaceState',
+                      'evento.preventDefault()'):
+            with self.subTest(parte=parte):
+                self.assertIn(parte, js)
+        self.assertNotIn('localStorage', js)
 
-    def test_de_una_lista_a_otra_lista(self):
-        origen = f'{self.lista_incidencias}?estado=escalada'
-        self.assertEqual(self.regresar(reverse('admin:usuarios_resena_changelist'), origen),
-                         origen)
+    # --- Respaldo por niveles (sin JavaScript o sin página anterior del panel) ---
 
-    def test_sin_origen_desde_el_detalle_va_a_la_lista_con_sus_filtros(self):
-        filtros = urlencode({'_changelist_filters': 'estado=escalada&tipo__exact=fallo'})
+    def test_respaldo_del_detalle_a_su_lista_con_filtros(self):
+        filtros = urlencode({'_changelist_filters': 'estado=escalada&tipo__exact=fallo&p=2'})
         self.assertEqual(self.regresar(f'{self.detalle_incidencia}?{filtros}'),
-                         f'{self.lista_incidencias}?estado=escalada&tipo__exact=fallo')
+                         f'{self.lista_incidencias}?estado=escalada&tipo__exact=fallo&p=2')
         self.assertEqual(self.regresar(self.detalle_incidencia), self.lista_incidencias)
 
-    def test_sin_origen_desde_la_lista_va_a_la_portada(self):
-        self.assertEqual(self.regresar(self.lista_incidencias), self.panel)
-        self.assertEqual(self.regresar(reverse('admin:password_change')), self.panel)
+    def test_respaldo_de_las_paginas_de_un_registro_a_su_lista(self):
+        filtros = urlencode({'_changelist_filters': 'estado=pendiente'})
+        for url in (reverse('admin:usuarios_incidencia_history', args=[self.incidencia.pk]),
+                    reverse('admin:usuarios_solicitudverificacion_rechazar',
+                            args=[self.solicitud.pk])):
+            with self.subTest(url=url):
+                lista = (self.lista_incidencias if 'incidencia' in url
+                         else self.lista_solicitudes)
+                self.assertEqual(self.regresar(f'{url}?{filtros}'), f'{lista}?estado=pendiente')
 
-    def test_la_misma_pagina_no_cuenta(self):
-        """Después de "Guardar y seguir editando" el origen es la misma página."""
-        self.assertEqual(self.regresar(self.detalle_incidencia, self.detalle_incidencia),
-                         self.lista_incidencias)
-        self.assertEqual(self.regresar(self.lista_incidencias,
-                                       f'{self.lista_incidencias}?estado=resuelta'), self.panel)
+    def test_respaldo_de_la_lista_a_la_portada(self):
+        for url in (self.lista_incidencias, f'{self.lista_solicitudes}?estado=aprobada&p=2',
+                    pendientes.pendientes()[0]['url']):
+            with self.subTest(url=url):
+                self.assertEqual(self.regresar(url), self.panel)
 
-    def test_desde_la_lista_no_regresa_al_detalle(self):
-        """Después de guardar, Django manda a la lista y el origen es el detalle:
-        "Regresar" no debe volver a ese detalle."""
-        self.assertEqual(self.regresar(f'{self.lista_incidencias}?estado=escalada',
-                                       self.detalle_incidencia), self.panel)
+    def test_respaldo_de_otras_paginas_a_la_portada(self):
+        for url in (reverse('admin:password_change'), reverse('admin:app_list', args=['usuarios'])):
+            with self.subTest(url=url):
+                self.assertEqual(self.regresar(url), self.panel)
 
-    def test_nunca_a_otro_sitio(self):
-        malos = ['https://otro-sitio.example' + self.lista_incidencias,
-                 '//otro-sitio.example' + self.lista_incidencias,
-                 'javascript:alert(1)', r'\\otro-sitio.example\panel-interno', 'no es una url']
-        for malo in malos:
-            with self.subTest(origen=malo):
-                self.assertEqual(self.regresar(self.detalle_incidencia, malo),
+    def test_el_respaldo_no_depende_de_la_pagina_anterior(self):
+        """Lo decide el servidor por niveles: ni otro sitio ni la app pueden cambiarlo."""
+        origenes = ['https://otro-sitio.example' + self.lista_incidencias,
+                    '//otro-sitio.example/', 'javascript:alert(1)', reverse('mi_cuenta'),
+                    f'{self.lista_incidencias}?estado=resuelta']
+        for origen in origenes:
+            with self.subTest(origen=origen):
+                self.assertEqual(self.regresar(self.detalle_incidencia, origen),
                                  self.lista_incidencias)
-
-    def test_nunca_a_paginas_de_la_app(self):
-        for malo in (reverse('mi_cuenta'), reverse('inicio'), '/chat/',
-                     f'{self.panel}../mi-cuenta/', reverse('admin:logout'),
-                     reverse('admin:login')):
-            with self.subTest(origen=malo):
-                self.assertEqual(self.regresar(self.detalle_incidencia, malo),
-                                 self.lista_incidencias)
+                self.assertEqual(self.regresar(self.lista_incidencias, origen), self.panel)
 
     def test_el_enlace_va_escapado(self):
-        origen = f'{self.lista_incidencias}?q="><script>alert(1)</script>'
-        contenido = self.client.get(self.detalle_incidencia, HTTP_REFERER=origen).content.decode()
+        filtros = urlencode({'_changelist_filters': 'q="><script>alert(1)</script>'})
+        contenido = self.client.get(f'{self.detalle_incidencia}?{filtros}').content.decode()
         self.assertNotIn('<script>alert(1)', contenido)
+        self.assertTrue(self.regresar(f'{self.detalle_incidencia}?{filtros}').startswith(
+            self.lista_incidencias + '?'))
+
+
+class RecienEnviadoTests(RegresarPanelBase):
+    """Después de guardar o de una acción, "Regresar" no vuelve al formulario enviado:
+    la página a la que se llega lleva data-recien-enviado (el JS usa el respaldo)."""
+
+    def recien_enviado(self, url):
+        boton = self.boton(url)
+        return boton is not None and 'data-recien-enviado' in boton
+
+    def test_despues_de_guardar(self):
+        filtros = 'estado=escalada'
+        url = f'{self.detalle_incidencia}?{urlencode({"_changelist_filters": filtros})}'
+        respuesta = self.client.post(url, {'estado': Incidencia.Estado.RESUELTA,
+                                           '_save': 'Guardar'})
+        lista = f'{self.lista_incidencias}?{filtros}'
+        self.assertRedirects(respuesta, lista, fetch_redirect_response=False)
+        self.assertTrue(self.recien_enviado(lista))
+        # Solo esa página: la siguiente ya usa "atrás" normal
+        self.assertFalse(self.recien_enviado(lista))
+        self.assertFalse(self.recien_enviado(self.detalle_incidencia))
+
+    def test_guardar_y_seguir_editando_usa_el_respaldo_a_la_lista(self):
+        filtros = urlencode({'_changelist_filters': 'estado=escalada'})
+        url = f'{self.detalle_incidencia}?{filtros}'
+        respuesta = self.client.post(url, {'estado': Incidencia.Estado.RESUELTA,
+                                           '_continue': 'Guardar y continuar editando'})
+        self.assertEqual(respuesta.status_code, 302)
+        boton = self.boton(respuesta['Location'])
+        self.assertIn('data-recien-enviado', boton)
+        self.assertIn(f'href="{escape(self.lista_incidencias + "?estado=escalada")}"', boton)
+
+    def test_despues_de_una_accion_de_la_lista(self):
+        lista = f"{reverse('admin:usuarios_resena_changelist')}?visible__exact=1"
+        self.client.post(lista, {'action': f'ocultar_{MotivoOcultar.values[0]}',
+                                 ACTION_CHECKBOX_NAME: [self.resena.pk]})
+        self.assertTrue(self.recien_enviado(lista))
+
+    def test_despues_de_aprobar_desde_el_detalle(self):
+        url = reverse('admin:usuarios_solicitudverificacion_aprobar', args=[self.solicitud.pk])
+        respuesta = self.client.post(url)
+        self.assertTrue(self.recien_enviado(respuesta['Location']))
+
+    def test_un_formulario_con_errores_no_cuenta(self):
+        """Si no se guardó (Django responde 200 con los errores), no se anota nada."""
+        url = reverse('admin:usuarios_solicitudverificacion_rechazar', args=[self.solicitud.pk])
+        self.assertEqual(self.client.post(url, {'motivo': ''}).status_code, 200)
+        self.assertFalse(self.recien_enviado(self.lista_incidencias))
+
+    def test_sin_envio_no_se_marca(self):
+        self.client.get(self.lista_incidencias)
+        self.assertFalse(self.recien_enviado(self.detalle_incidencia))
+
+    def test_un_envio_de_la_app_no_marca_el_panel(self):
+        self.client.force_login(self.paciente)
+        self.client.post(reverse('mi_cuenta'), {'email': 'ana@correo-privado.example',
+                                                'first_name': 'Ana', 'last_name': 'Prueba'})
+        self.client.force_login(self.admin)
+        self.assertFalse(self.recien_enviado(self.lista_incidencias))
 
 
 class FiltrosDespuesDeGuardarTests(RegresarPanelBase):
