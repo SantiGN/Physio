@@ -9,6 +9,7 @@
   <p class="cita-nombre">{{ cita.especialista.get_full_name }}</p>
   <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
   {% include 'includes/estado_cita.html' with cita=cita %}
+  {% include 'includes/codigo_cita.html' with cita=cita %}
   {% if cita.reprogramada_por == 'especialista' and cita.fecha_hora_anterior %}
     <p class="cita-nota">Reprogramada por el especialista (antes: {{ cita.fecha_hora_anterior|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora_anterior|time:"G:i" }})</p>
   {% endif %}

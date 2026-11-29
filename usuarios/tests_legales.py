@@ -31,7 +31,7 @@ class PaginasLegalesTests(TestCase):
                 respuesta = self.client.get(reverse(ruta))
                 self.assertNotContains(respuesta, 'Texto legal por redactar')
                 self.assertNotContains(respuesta, 'Fecha por definir')
-                self.assertContains(respuesta, 'Última actualización: 27 de noviembre de 2026')
+                self.assertContains(respuesta, 'Última actualización: 28 de noviembre de 2026')
 
     def test_se_conservan_los_12_titulos_y_cada_uno_tiene_texto(self):
         for clausulas in (legal.CLAUSULAS_TERMINOS, legal.CLAUSULAS_PRIVACIDAD):
@@ -89,12 +89,10 @@ class TerminosDicenLoQueHaceLaAppTests(TestCase):
         self.assertIn('no cobra', self.texto)
         self.assertIn('911', self.texto)
 
-    def test_funciones_que_aun_no_existen_se_marcan_como_no_disponibles(self):
-        # El chat ya existe (sus textos se prueban en tests_chat.py)
-        for funcion in ('Códigos de descuento:',):
-            with self.subTest(funcion=funcion):
-                inicio = self.texto.index(funcion)
-                self.assertIn('todavía no está disponible', self.texto[inicio:inicio + 120])
+    def test_ya_no_hay_funciones_marcadas_como_no_disponibles(self):
+        # El chat y los códigos de descuento ya existen (sus textos se prueban en
+        # tests_chat.py y tests_promociones.py)
+        self.assertNotIn('todavía no está disponible', self.texto)
 
     def test_ley_aplicable_y_jurisdiccion(self):
         self.assertIn('Ley aplicable y jurisdicción', self.texto)
@@ -113,7 +111,7 @@ class PrivacidadDiceLoQueHaceLaAppTests(TestCase):
     def test_accesos_por_rol(self):
         self.assertIn('Soporte no tiene acceso', self.texto)
         self.assertIn('no los chats ni los documentos de verificación', self.texto)
-        self.assertIn('Marketing, solo tendrá acceso a los códigos de descuento', self.texto)
+        self.assertIn('Marketing solo tiene acceso a los códigos de descuento', self.texto)
 
     def test_revocacion_y_eliminacion_inmediata(self):
         self.assertIn('revocar en cualquier momento', self.texto)

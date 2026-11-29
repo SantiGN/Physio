@@ -1,0 +1,99 @@
+/*
+ * Promociones (RF-19, RF-20): panel de Marketing y "Mis promociones".
+ * Archivo propio para no tocar estilos.css. Usa los colores de :root.
+ * Las tarjetas reusan .citas y .cita de estilos.css.
+ */
+
+/* El código, más visible que el resto del texto */
+.codigo-nombre { font-weight: 600; letter-spacing: 1px; }
+.codigo-dato { font-size: 0.875rem; }
+
+/* Estado con texto Y estilo de borde distinto (no solo color):
+   propuesto = guiones, aceptado = línea continua gruesa, rechazado = puntos */
+.estado-codigo {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 2px solid var(--oscuro);
+  border-radius: 999px;
+  background: var(--blanco);
+  color: var(--oscuro);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.estado-codigo-propuesto { border-style: dashed; background: var(--azul-claro); }
+.estado-codigo-aceptado { border-color: #14532D; background: #DCFCE7; color: #14532D; }
+.estado-codigo-rechazado { border-style: dotted; border-color: #7F1D1D; background: #FEE2E2; color: #7F1D1D; }
+/* contrapropuesta = doble línea */
+.estado-codigo-contrapropuesta { border-style: double; border-width: 4px; background: var(--crema); }
+
+/* ===== Pestañas con conteo: Propuestos (2) ... (bajan de renglón si no caben) ===== */
+.pestanas-codigos { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+/* Al llegar por #codigos: un poco de aire arriba (en escritorio, html ya deja
+   espacio para la barra fija con scroll-padding-top) */
+#codigos { scroll-margin-top: 12px; }
+.pestana-codigo {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--alto-tocable);
+  padding: 0 12px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+/* Pestaña actual: borde grueso, negritas y subrayado (no solo color) */
+.pestana-codigo[aria-current="page"] {
+  background: var(--blanco);
+  border: 3px solid var(--oscuro);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.pestana-codigo:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
+
+/* ===== Negociación ===== */
+.codigo-negociacion {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  background: var(--blanco);
+  border-left: 4px solid var(--oscuro);
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+.codigo-cambios { margin: 4px 0; padding-left: 20px; font-size: 0.875rem; }
+.codigo-historial { margin-top: 8px; }
+.codigo-historial summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--alto-tocable);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.codigo-historial summary:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+.codigo-pasos { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.codigo-paso p { margin: 0 0 2px; }
+
+/* Resumen del código aplicado en "Confirmar cita" */
+.codigo-aplicado { border-left: 4px solid #14532D; }
+
+/* Vigencia de un código aceptado: "Vigente", "Empieza el...", "Vencido" (texto) */
+.vigencia-codigo { font-size: 0.875rem; font-weight: 600; }
+
+/* Formulario "Nuevo código" dentro de una tarjeta azul claro: controles en blanco */
+.marketing-form .campo label { color: var(--oscuro); }
+.marketing-form .campo input:not([type="checkbox"]),
+.marketing-form .campo select { background: var(--blanco); border: 1px solid var(--azul-medio); }
+.marketing-form .ayuda { color: var(--oscuro); }
+.marketing-form .error-campo { background: var(--blanco); }
+.marketing-form .campo input:focus-visible,
+.marketing-form .campo select:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
+
+/* Vigencia: "desde" y "hasta" en la misma fila; en pantallas muy angostas, una abajo de otra */
+.marketing-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 340px) {
+  .marketing-fechas { grid-template-columns: 1fr; }
+}

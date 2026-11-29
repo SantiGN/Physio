@@ -14,8 +14,9 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
 
+from .promociones import contar_usos
 from .models import (
-    Cita, ComentarioResena, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
+    Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
     PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 
@@ -54,6 +55,9 @@ class UsuarioAdmin(UserAdmin):
         permisos_faltantes.discard(ComentarioResena._meta.verbose_name)
         # ...y con sus conversaciones del chat (en el panel solo se consultan)
         permisos_faltantes.discard(Conversacion._meta.verbose_name)
+        # ...y con los códigos de descuento del especialista (en el panel solo se consultan)
+        permisos_faltantes.discard(CodigoDescuento._meta.verbose_name)
+        permisos_faltantes.discard(PropuestaCodigo._meta.verbose_name)  # su historial
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
@@ -106,6 +110,70 @@ class CitaAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         # Solo se borran al eliminar la cuenta del paciente o del especialista
+        return False
+
+
+class PropuestaCodigoInline(admin.TabularInline):
+    """Historial de la negociación de un código, dentro de su página. Solo lectura:
+    nadie agrega, cambia ni borra pasos desde aquí (solo se agregan en la app)."""
+
+    model = PropuestaCodigo
+    fields = ('fecha', 'tipo', 'autor', 'beneficio', 'dirigido_a', 'vigencia_inicio',
+              'vigencia_fin', 'cambios', 'nota')
+    readonly_fields = fields
+    ordering = ('fecha', 'pk')
+    extra = 0
+    can_delete = False
+    show_change_link = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CodigoDescuento)
+class CodigoDescuentoAdmin(admin.ModelAdmin):
+    """Códigos de descuento (RF-19, RF-20), solo para consultar.
+
+    Los crea Marketing desde /marketing/ y los acepta o rechaza el especialista
+    desde "Mis promociones". Se borran solo al eliminar la cuenta del especialista.
+    El historial de la negociación sale abajo, también en solo lectura
+    (PropuestaCodigoInline): el administrador lo consulta para moderar.
+    """
+
+    inlines = [PropuestaCodigoInline]
+
+    list_display = ('codigo', 'especialista', 'estado', 'vigencia_inicio', 'vigencia_fin',
+                    'creado_por', 'usos')
+    list_filter = ('estado',)
+    search_fields = ('codigo', 'especialista__username', 'especialista__first_name',
+                     'especialista__last_name')
+    list_select_related = ('especialista', 'creado_por')
+    fields = ('codigo', 'beneficio', 'dirigido_a', 'especialista', 'vigencia_inicio',
+              'vigencia_fin',
+              'estado', 'creado_por', 'fecha_creacion', 'fecha_respuesta')
+    readonly_fields = fields
+
+    def get_queryset(self, request):
+        # Solo citas solicitadas, confirmadas o completadas (igual que en la app)
+        return super().get_queryset(request).annotate(numero_usos=contar_usos())
+
+    @admin.display(description='usos', ordering='numero_usos')
+    def usos(self, obj):
+        return obj.numero_usos
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False
 
 

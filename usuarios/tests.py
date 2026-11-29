@@ -1171,7 +1171,8 @@ class DatosEjemploTests(TestCase):
             'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
             'fecha_nacimiento', 'estado_verificacion'))
         self.correr()
-        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 56)
+        # 50 especialistas, 6 pacientes y ejemplo_marketing
+        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 57)
         self.assertEqual(PerfilEspecialista.objects.count(), 50)
         despues = list(PerfilEspecialista.objects.order_by('usuario__username').values(
             'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
@@ -2817,38 +2818,7 @@ class MenuDelPacienteTests(TestCase):
                 self.assertIn(usuario.first_name, html.split('barra-usuario')[1][:120])
 
 
-class ProximamenteDelEspecialistaTests(TestCase):
-    """Mis promociones: Próximamente, y Regresar va a Mi perfil.
-    (El Chat ya existe: sus pruebas están en tests_chat.py.)"""
-
-    def setUp(self):
-        self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
-        self.client.force_login(self.perfil.usuario)
-
-    def regresar(self, respuesta):
-        return re.search(r'class="boton-regresar" href="([^"]*)"',
-                         respuesta.content.decode()).group(1)
-
-    def test_paginas_proximamente(self):
-        for ruta, titulo in (('mis_promociones', 'Mis promociones'),):
-            with self.subTest(ruta=ruta):
-                respuesta = self.client.get(reverse(ruta))
-                self.assertEqual(respuesta.status_code, 200)
-                self.assertContains(respuesta, 'Próximamente')
-                self.assertContains(respuesta, f'<h1>{titulo}</h1>')
-                self.assertEqual(self.regresar(respuesta), reverse('mi_perfil'))
-
-    def test_regresar_no_acepta_direcciones_del_usuario(self):
-        for valor in ('https://malo.example.com', '//malo.example.com', str(self.perfil.pk)):
-            for ruta in ('mis_promociones',):
-                with self.subTest(ruta=ruta, valor=valor):
-                    respuesta = self.client.get(
-                        reverse(ruta), {'perfil': valor, 'next': valor, 'desde': valor})
-                    self.assertEqual(self.regresar(respuesta), reverse('mi_perfil'))
-
-    def test_rutas(self):
-        self.assertEqual(reverse('mi_agenda'), '/mi-agenda/')
-        self.assertEqual(reverse('mis_promociones'), '/mis-promociones/')
+# "Mis promociones" ya no es Próximamente: sus pruebas están en tests_promociones.py.
 
 
 # ===== Documentos de verificación (RF-04 y RF-05) =====

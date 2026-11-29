@@ -1,0 +1,26 @@
+{% comment %}
+  Historial de la negociación de un código (PropuestaCodigo). Lo ven solo el
+  especialista dueño y la cuenta de Marketing que lo creó.
+  <details> lo abre y lo cierra sin JavaScript. Todo el texto se escapa.
+{% endcomment %}{% with pasos=codigo.propuestas.all %}{% if pasos %}
+<details class="codigo-historial">
+  <summary>Historial de la negociación ({{ pasos|length }})</summary>
+  <ol class="codigo-pasos">
+    {% for paso in pasos %}
+      <li class="codigo-paso">
+        <p><strong>{{ paso.get_tipo_display }}</strong></p>
+        <p class="codigo-dato">{{ paso.fecha|date:"j \d\e F \d\e Y, G:i"|lower }} · {% if paso.autor %}{{ paso.autor.get_full_name|default:"Usuario" }} ({{ paso.autor.get_rol_display }}){% else %}Cuenta eliminada{% endif %}</p>
+        {% if paso.tipo == 'creado' %}
+          <p class="codigo-dato">{{ paso.beneficio }}{% if paso.dirigido_a %} · Dirigido a: {{ paso.dirigido_a }}{% endif %} · Del {{ paso.vigencia_inicio|date:"j \d\e F \d\e Y"|lower }} al {{ paso.vigencia_fin|date:"j \d\e F \d\e Y"|lower }}</p>
+        {% endif %}
+        {% if paso.cambios %}
+          <ul class="codigo-cambios">
+            {% for linea in paso.cambios.splitlines %}<li>{{ linea }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+        {% if paso.nota %}<p class="codigo-dato">Nota: {{ paso.nota }}</p>{% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+</details>
+{% endif %}{% endwith %}

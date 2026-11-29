@@ -9,6 +9,8 @@ Reglas:
 - Dos pacientes que confirman al mismo tiempo: solo uno se queda con la hora.
 - Límites por paciente: 1 cita futura con el mismo especialista y 3 solicitudes
   pendientes en total (revisar_limites).
+- Código de descuento opcional: solo se guarda si vale para esa cita (reglas en
+  usuarios/promociones.py).
 
 Cómo evitamos las citas dobles (dos protecciones):
 1. Una transacción que "aparta" (select_for_update) las cuentas del especialista
@@ -25,6 +27,7 @@ from django.utils.formats import date_format
 
 from . import agenda
 from .models import Cita, Usuario, formato_hora
+from .promociones import codigo_valido
 
 
 class HorarioNoDisponible(Exception):
@@ -87,11 +90,14 @@ def paciente_tiene_cita(paciente, inicio, sin_contar=None):
     return citas.exists()
 
 
-def agendar(paciente, perfil, fecha, hora):
+def agendar(paciente, perfil, fecha, hora, codigo=''):
     """Guarda la cita como "solicitada" y la devuelve.
 
-    Lanza HorarioNoDisponible, PacienteOcupado o LimiteDeCitas si no se puede
-    (y no guarda nada).
+    codigo: texto del código de descuento que escribió el paciente ('' = sin código).
+    Se revisa otra vez aquí, dentro de la transacción (promociones.codigo_valido),
+    aunque la vista ya lo haya revisado.
+    Lanza HorarioNoDisponible, PacienteOcupado, LimiteDeCitas o
+    promociones.CodigoNoValido si no se puede (y no guarda nada).
     """
     inicio = agenda.fecha_hora_mexico(fecha, hora)
     try:
@@ -107,8 +113,10 @@ def agendar(paciente, perfil, fecha, hora):
             # Con la cuenta del paciente apartada, dos envíos al mismo tiempo
             # (doble clic, dos pestañas) no pueden pasarse del límite juntos.
             revisar_limites(paciente, perfil.usuario)
+            descuento = codigo_valido(codigo, perfil.usuario, fecha) if codigo else None
             return Cita.objects.create(
-                paciente=paciente, especialista=perfil.usuario, fecha_hora=inicio)
+                paciente=paciente, especialista=perfil.usuario, fecha_hora=inicio,
+                codigo=descuento)
     except IntegrityError:
         # La base de datos rechazó una cita doble (protección 2)
         raise HorarioNoDisponible
@@ -183,10 +191,25 @@ def revisar_reprogramar(cita, fecha, hora, por):
     return inicio
 
 
+def codigo_fuera_de_vigencia(cita, fecha):
+    """El código de la cita si la fecha nueva queda fuera de su vigencia; si no, None.
+
+    Lo usa la pantalla de confirmar el cambio (para avisar antes) y reprogramar()
+    (para quitarlo). El primer y el último día de la vigencia cuentan.
+    """
+    codigo = cita.codigo
+    if codigo is None or codigo.vigente(fecha):
+        return None
+    return codigo
+
+
 def reprogramar(cita, fecha, hora, por):
     """Cambia la fecha y hora de la cita y la devuelve actualizada.
 
     por: Cita.ReprogramadaPor.PACIENTE o .ESPECIALISTA.
+    Código de descuento: si la fecha nueva queda fuera de su vigencia, se quita de
+    la cita. La cita devuelta trae `codigo_quitado` (el código que se quitó, o None)
+    para que la vista lo avise.
     Lanza CitaNoReprogramable, MismoHorario, HorarioNoDisponible, PacienteOcupado
     o LimiteDeCitas si no se puede (y no guarda nada).
     Usa las mismas dos protecciones que agendar(): cuentas apartadas dentro de
@@ -201,14 +224,18 @@ def reprogramar(cita, fecha, hora, por):
             # Leemos la cita otra vez, apartada: si el otro lado la canceló o la
             # cambió hace un instante, aquí ya vemos el cambio.
             actual = (Cita.objects.select_for_update()
-                      .select_related('paciente', 'especialista').get(pk=cita.pk))
+                      .select_related('paciente', 'especialista', 'codigo').get(pk=cita.pk))
             inicio = revisar_reprogramar(actual, fecha, hora, por)
+            codigo_quitado = codigo_fuera_de_vigencia(actual, fecha)
             actual.fecha_hora_anterior = actual.fecha_hora
             actual.fecha_hora = inicio
             actual.estado = nuevo_estado
             actual.reprogramada_por = por
+            if codigo_quitado:
+                actual.codigo = None
             actual.save(update_fields=[
-                'fecha_hora_anterior', 'fecha_hora', 'estado', 'reprogramada_por'])
+                'fecha_hora_anterior', 'fecha_hora', 'estado', 'reprogramada_por', 'codigo'])
     except IntegrityError:
         raise HorarioNoDisponible
+    actual.codigo_quitado = codigo_quitado
     return actual

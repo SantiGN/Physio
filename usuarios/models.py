@@ -53,6 +53,9 @@ class Usuario(AbstractUser):
         DOCTOR = 'doctor', 'Especialista'
         SOPORTE = 'soporte', 'Soporte'
         ADMIN = 'admin', 'Administrador'
+        # Crea códigos de descuento (RF-19). Solo ve sus códigos y cuántas veces se
+        # usaron: nunca chats, citas, pacientes ni documentos. Lo asigna el administrador.
+        MARKETING = 'marketing', 'Marketing'
 
     rol = models.CharField(max_length=10, choices=Rol.choices, default=Rol.PACIENTE)
 
@@ -382,13 +385,213 @@ class HorarioAtencion(models.Model):
                 f'{self.get_dia_semana_display().lower()}: {otro.rango_texto}.')
 
 
+class CodigoDescuento(models.Model):
+    """Código de descuento que Marketing propone a un especialista (RF-19, RF-20).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idCodigo       -> id (lo crea Django)   codigo         -> codigo
+      beneficio      -> beneficio             vigenciaInicio -> vigencia_inicio
+      vigenciaFin    -> vigencia_fin          estado         -> estado
+      especialistaID -> especialista          creadoPorID    -> creado_por
+      fechaCreacion  -> fecha_creacion
+    Agregados en esta rama (anotarlos en la Fase 3): fecha_respuesta (cuándo se
+    aceptó o rechazó), dirigido_a (a quién va la promoción, opcional), el estado
+    "contrapropuesta" y la tabla PropuestaCodigo (historial de la negociación).
+    Reglas (ver usuarios/promociones.py):
+    - Lo crea Marketing para un especialista verificado. Nace "propuesto".
+    - Propuesto: el especialista lo acepta, lo rechaza o propone cambios
+      (pasa a "contrapropuesta").
+    - Contrapropuesta: Marketing la acepta (queda aceptado con esos cambios), la
+      rechaza o envía otra propuesta (vuelve a "propuesto").
+    - Aceptado y rechazado son finales: ya no se negocian.
+    - beneficio, dirigido_a y la vigencia son SIEMPRE la última propuesta sobre la
+      mesa (de Marketing o del especialista). Lo anterior queda en el historial.
+    - Un paciente lo usa al confirmar una cita SOLO si es de ese especialista,
+      está aceptado, ya empezó su vigencia y la fecha de la cita cabe en ella.
+    - La app no cobra: el beneficio es un texto que el especialista aplica en la consulta.
+    El código se guarda siempre en MAYÚSCULAS y sin espacios (único en la tabla).
+    Si se borra la cuenta del especialista, se borran sus códigos.
+    """
+
+    class Estado(models.TextChoices):
+        PROPUESTO = 'propuesto', 'Propuesto'
+        CONTRAPROPUESTA = 'contrapropuesta', 'Contrapropuesta'
+        ACEPTADO = 'aceptado', 'Aceptado'
+        RECHAZADO = 'rechazado', 'Rechazado'
+
+    LARGO_MIN = 6
+    LARGO_MAX = 20
+    MAX_BENEFICIO = 150
+    MAX_DIRIGIDO = 80
+
+    codigo = models.CharField('código', max_length=LARGO_MAX, unique=True)
+    beneficio = models.CharField('beneficio', max_length=MAX_BENEFICIO)
+    # Opcional: "Primera consulta", "Adultos mayores"...
+    dirigido_a = models.CharField('dirigido a', max_length=MAX_DIRIGIDO, blank=True)
+    vigencia_inicio = models.DateField('vigente desde')
+    vigencia_fin = models.DateField('vigente hasta')
+    estado = models.CharField(
+        'estado', max_length=15, choices=Estado.choices, default=Estado.PROPUESTO)
+    especialista = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='codigos_descuento',
+        limit_choices_to={'rol': Usuario.Rol.DOCTOR},
+    )
+    # Quién de Marketing lo creó. Si se borra esa cuenta, el código se queda.
+    creado_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='codigos_creados', verbose_name='creado por',
+    )
+    fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
+    fecha_respuesta = models.DateTimeField('fecha de respuesta', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'código de descuento'
+        verbose_name_plural = 'códigos de descuento'
+        ordering = ['-fecha_creacion', '-pk']
+        indexes = [
+            # "Mis promociones" busca los códigos de un especialista por estado
+            models.Index(fields=['especialista', 'estado'], name='codigo_especialista_idx'),
+        ]
+        constraints = [
+            # Segunda protección, en la propia base de datos: el fin no va antes del inicio
+            models.CheckConstraint(
+                condition=models.Q(vigencia_fin__gte=models.F('vigencia_inicio')),
+                name='codigo_vigencia_ordenada',
+            ),
+        ]
+
+    def __str__(self):
+        return self.codigo
+
+    def vencido(self, hoy):
+        """True si su vigencia ya terminó (el último día cuenta como vigente)."""
+        return self.vigencia_fin < hoy
+
+    def vigente(self, hoy):
+        return self.vigencia_inicio <= hoy <= self.vigencia_fin
+
+    def puede_responderse(self, hoy):
+        """El ESPECIALISTA responde (acepta, rechaza o propone cambios) solo un
+        código propuesto que no ha vencido."""
+        return self.estado == self.Estado.PROPUESTO and not self.vencido(hoy)
+
+    def marketing_puede_responder(self, hoy):
+        """MARKETING responde solo una contrapropuesta que no ha vencido."""
+        return self.estado == self.Estado.CONTRAPROPUESTA and not self.vencido(hoy)
+
+    def terminos(self):
+        """Lo que se negocia: {'beneficio', 'dirigido_a', 'vigencia_inicio', 'vigencia_fin'}."""
+        return {campo: getattr(self, campo) for campo in CAMPOS_NEGOCIABLES}
+
+    @property
+    def cambio_pendiente(self):
+        """Mientras se negocia: el último paso si fue una contrapropuesta o una nueva
+        propuesta (con lo que cambió y la nota), para mostrarlo arriba. Si no, None.
+
+        Usa self.propuestas.all(): si la vista hizo prefetch_related('propuestas'),
+        no consulta la base otra vez.
+        """
+        if self.estado not in (self.Estado.PROPUESTO, self.Estado.CONTRAPROPUESTA):
+            return None
+        pasos = list(self.propuestas.all())
+        if pasos and pasos[-1].tipo in (PropuestaCodigo.Tipo.CONTRAPROPUESTA,
+                                        PropuestaCodigo.Tipo.NUEVA_PROPUESTA):
+            return pasos[-1]
+        return None
+
+    def responder(self, aceptar, hoy, autor=None):
+        """responderCodigo de la Fase 3: el especialista acepta (True) o rechaza (False).
+
+        select_for_update "aparta" la fila: si el especialista pulsa dos veces o
+        en dos pestañas, la segunda espera y ve que ya no está propuesto.
+        Anota el paso en el historial. Devuelve False (sin cambiar nada) si ya no
+        se podía responder.
+        """
+        with transaction.atomic():
+            actual = CodigoDescuento.objects.select_for_update().get(pk=self.pk)
+            if not actual.puede_responderse(hoy):
+                return False
+            actual.cerrar(aceptar, autor)
+        self.estado, self.fecha_respuesta = actual.estado, actual.fecha_respuesta
+        return True
+
+    def cerrar(self, aceptar, autor):
+        """Deja el código aceptado o rechazado (final) y lo anota en el historial.
+        Va DENTRO de una transacción, con la fila ya apartada."""
+        self.estado = self.Estado.ACEPTADO if aceptar else self.Estado.RECHAZADO
+        self.fecha_respuesta = timezone.now()
+        self.save(update_fields=['estado', 'fecha_respuesta'])
+        PropuestaCodigo.anotar(
+            self, PropuestaCodigo.Tipo.ACEPTADO if aceptar else PropuestaCodigo.Tipo.RECHAZADO,
+            autor)
+
+
+# Campos que se pueden negociar en una contrapropuesta o una nueva propuesta
+CAMPOS_NEGOCIABLES = ('beneficio', 'dirigido_a', 'vigencia_inicio', 'vigencia_fin')
+
+
+class PropuestaCodigo(models.Model):
+    """Historial de la negociación de un código (un renglón por paso).
+
+    Tabla nueva de esta rama (anotarla en la Fase 3). Campos:
+      codigo -> el código           autor  -> quién dio el paso (Marketing o el especialista)
+      tipo   -> qué paso fue        fecha  -> cuándo
+      beneficio, dirigido_a, vigencia_inicio, vigencia_fin -> los términos en ese paso
+      cambios -> qué cambió respecto a la propuesta anterior (texto que arma el servidor)
+      nota    -> lo que escribió la persona (opcional, máximo 300)
+    En la app solo lo ven el especialista dueño y la cuenta de Marketing que creó el
+    código; el administrador lo consulta en el panel, en solo lectura.
+    Nadie lo edita: solo se agregan renglones (promociones.py).
+    Si se borra el código (al eliminar la cuenta del especialista), se borra su historial.
+    """
+
+    class Tipo(models.TextChoices):
+        CREADO = 'creado', 'Propuesta inicial de Marketing'
+        CONTRAPROPUESTA = 'contrapropuesta', 'Contrapropuesta del especialista'
+        NUEVA_PROPUESTA = 'nueva_propuesta', 'Nueva propuesta de Marketing'
+        ACEPTADO = 'aceptado', 'Aceptado'
+        RECHAZADO = 'rechazado', 'Rechazado'
+
+    MAX_NOTA = 300
+
+    codigo = models.ForeignKey(
+        CodigoDescuento, on_delete=models.CASCADE, related_name='propuestas')
+    # Si se borra la cuenta de quien lo escribió, el paso se queda sin autor
+    autor = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        verbose_name='autor')
+    tipo = models.CharField('tipo', max_length=20, choices=Tipo.choices)
+    beneficio = models.CharField('beneficio', max_length=CodigoDescuento.MAX_BENEFICIO)
+    dirigido_a = models.CharField(
+        'dirigido a', max_length=CodigoDescuento.MAX_DIRIGIDO, blank=True)
+    vigencia_inicio = models.DateField('vigente desde')
+    vigencia_fin = models.DateField('vigente hasta')
+    cambios = models.TextField('qué cambió', blank=True)
+    nota = models.TextField('nota', max_length=MAX_NOTA, blank=True)
+    fecha = models.DateTimeField('fecha', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'paso de la negociación'
+        verbose_name_plural = 'historial de negociación'
+        ordering = ['fecha', 'pk']
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} ({self.codigo_id})'
+
+    @classmethod
+    def anotar(cls, codigo, tipo, autor, cambios='', nota=''):
+        """Agrega un paso con los términos que el código tiene AHORA."""
+        return cls.objects.create(codigo=codigo, tipo=tipo, autor=autor, cambios=cambios,
+                                  nota=nota, **codigo.terminos())
+
+
 class Cita(models.Model):
     """Cita de un paciente con un especialista (RF-08, RF-15, CU-09, CU-10, CU-17).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
       idCita        -> id (lo crea Django)   pacienteID     -> paciente
       especialistaID -> especialista         fechaHora      -> fecha_hora
-      estado        -> estado                codigoID       -> codigo (sin usar todavía)
+      estado        -> estado                codigoID       -> codigo
       fechaCreacion -> fecha_creacion
     Reglas:
     - Cada cita dura una hora (DURACION_CITA, aquí abajo).
@@ -431,10 +634,12 @@ class Cita(models.Model):
     fecha_hora = models.DateTimeField('fecha y hora')
     estado = models.CharField(
         'estado', max_length=10, choices=Estado.choices, default=Estado.SOLICITADA)
-    # codigoID: el código de descuento todavía no existe. Cuando exista el modelo,
-    # este campo se cambiará por una ForeignKey (la columna se sigue llamando codigo_id).
-    codigo = models.PositiveIntegerField(
-        'código de descuento', null=True, blank=True, editable=False, db_column='codigo_id')
+    # Código de descuento que el paciente escribió al confirmar (opcional, RF-20).
+    # Solo lo pone citas.agendar() después de revisarlo. La columna sigue
+    # llamándose codigo_id. Si el código se borra, la cita se queda sin él.
+    codigo = models.ForeignKey(
+        CodigoDescuento, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='citas', verbose_name='código de descuento')
     fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
     # Solo se llenan al reprogramar (vacíos si nunca se cambió la hora).
     # Si se reprograma dos veces, guarda la hora inmediatamente anterior.

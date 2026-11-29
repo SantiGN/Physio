@@ -5,6 +5,8 @@
   Muestra "Antes" y "Ahora". "Confirmar cambio" manda POST (con token CSRF) y el
   servidor vuelve a revisar todo. "Cancelar" no cambia nada y regresa a la lista.
   Solo nombres: nunca correo, usuario ni teléfono.
+  Si la cita tiene un código de descuento y la fecha nueva queda fuera de su
+  vigencia, avisa ANTES de confirmar que el código se quitará (codigo_fuera).
 {% endcomment %}
 
 {% block titulo %}Reprogramar cita{% endblock %}
@@ -33,6 +35,13 @@
       <p>La cita quedará <strong>confirmada</strong> en la nueva hora.</p>
     {% endif %}
   </div>
+
+  {% if codigo_fuera %}
+    <div class="aviso" role="alert" id="aviso-codigo">
+      <p><strong>Se quitará el código de descuento {{ codigo_fuera.codigo }}.</strong> La nueva fecha queda fuera de su vigencia (del {{ codigo_fuera.vigencia_inicio|date:"j \d\e F \d\e Y"|lower }} al {{ codigo_fuera.vigencia_fin|date:"j \d\e F \d\e Y"|lower }}), así que el beneficio "{{ codigo_fuera.beneficio }}" ya no aplicará.</p>
+      <p>Si quieres conservarlo, cancela y elige una fecha dentro de la vigencia.</p>
+    </div>
+  {% endif %}
 
   <div class="acciones">
     <form method="post" action="{{ url_confirmar }}">

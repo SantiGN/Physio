@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  "Proponer cambios" (especialista, sobre un código propuesto) y "Enviar otra
+  propuesta" (Marketing, sobre una contrapropuesta). La vista ya revisó que el
+  código sea de esta persona y que se pueda negociar.
+  El formulario empieza con los términos actuales; hay que cambiar al menos uno.
+  POST con token CSRF. Todo el texto se escapa.
+{% endcomment %}
+
+{% block titulo %}{{ titulo }}{% endblock %}
+
+{% block contenido %}
+  {% include 'promociones/estilos.html' %}
+  <h1>{{ titulo }}</h1>
+  <p class="nota">Código {{ codigo.codigo }}. Cambia lo que quieras proponer; la otra parte podrá aceptarlo, rechazarlo o enviar otra propuesta.</p>
+
+  <section class="perfil-tarjeta" aria-labelledby="actual-titulo">
+    <h2 class="perfil-titulo" id="actual-titulo">Propuesta actual</h2>
+    <p>{{ codigo.beneficio }}</p>
+    {% if codigo.dirigido_a %}<p class="codigo-dato"><strong>Dirigido a:</strong> {{ codigo.dirigido_a }}</p>{% endif %}
+    {% include 'promociones/vigencia.html' with codigo=codigo %}
+  </section>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    {% include 'includes/campo.html' with campo=form.beneficio %}
+    {% include 'includes/campo.html' with campo=form.dirigido_a %}
+    <div class="marketing-fechas">
+      {% include 'includes/campo.html' with campo=form.vigencia_inicio %}
+      {% include 'includes/campo.html' with campo=form.vigencia_fin %}
+    </div>
+    {% include 'includes/campo.html' with campo=form.nota %}
+    <div class="acciones">
+      <button type="submit" class="boton boton-principal">Enviar propuesta</button>
+      <a class="boton boton-secundario" href="{{ url_cancelar }}">Cancelar</a>
+    </div>
+  </form>
+{% endblock %}

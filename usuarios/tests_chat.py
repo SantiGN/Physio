@@ -253,13 +253,16 @@ class QuienPuedeChatearTests(ChatBase):
         mensaje = conversacion.mensajes.get()
         self.assertEqual(mensaje.texto, 'Hola, Marta')
         self.assertEqual(mensaje.remitente, self.beto)
+        # ?desde=perfil-N: llegó por "¡Escríbeme!", así Regresar vuelve al perfil
         self.assertRedirects(
             respuesta, reverse('chat_conversacion', args=[conversacion.pk])
-            + f'#mensaje-{mensaje.pk}', fetch_redirect_response=False)
+            + f'?desde=perfil-{self.marta.pk}#mensaje-{mensaje.pk}',
+            fetch_redirect_response=False)
 
     def test_si_ya_existe_el_boton_lleva_a_la_misma_conversacion(self):
         self.client.force_login(self.ana)
-        self.assertRedirects(self.client.get(self.url_con(self.luis)), self.url,
+        self.assertRedirects(self.client.get(self.url_con(self.luis)),
+                             f'{self.url}?desde=perfil-{self.luis.pk}',
                              fetch_redirect_response=False)
         # Y un POST ahí agrega el mensaje a esa misma (nunca hay dos por pareja)
         self.client.post(self.url_con(self.luis), {'texto': 'Otra vez yo'})
@@ -683,3 +686,93 @@ class TextosLegalesDelChatTests(TestCase):
         for ruta in ('terminos', 'privacidad'):
             with self.subTest(ruta=ruta):
                 self.assertContains(self.client.get(reverse(ruta)), 'chat')
+
+
+# ===== Regresar de una conversación (?desde=) =====
+
+def href_regresar(respuesta):
+    """La dirección del botón Regresar de la conversación."""
+    return respuesta.context['regresar_url']
+
+
+class RegresarDeLaConversacionTests(ChatBase):
+    """Desde "¡Escríbeme!" del perfil, Regresar vuelve a ese perfil; desde la lista
+    del chat (o con cualquier otro ?desde=), a /chat/."""
+
+    def setUp(self):
+        super().setUp()
+        self.url_perfil = reverse('perfil_especialista', args=[self.luis.pk])
+        self.desde = f'perfil-{self.luis.pk}'
+
+    def ver(self, desde=None, usuario=None):
+        self.client.force_login(usuario or self.ana)
+        return self.client.get(self.url, {'desde': desde} if desde is not None else {})
+
+    def test_desde_el_perfil_regresa_al_perfil(self):
+        # El botón del perfil lleva a la conversación con ?desde=perfil-N...
+        self.client.force_login(self.ana)
+        respuesta = self.client.get(self.url_con(self.luis), follow=True)
+        self.assertEqual(respuesta.redirect_chain[-1][0], f'{self.url}?desde={self.desde}')
+        # ...y ahí Regresar vuelve al perfil (el HTML lo trae en el botón)
+        self.assertEqual(href_regresar(respuesta), self.url_perfil)
+        self.assertContains(respuesta, f'class="boton-regresar" href="{self.url_perfil}"')
+
+    def test_desde_la_lista_del_chat_regresa_a_la_lista(self):
+        self.client.force_login(self.ana)
+        lista = self.client.get(reverse('chat')).content.decode()
+        self.assertIn(f'href="{self.url}"', lista)  # la lista no agrega ?desde=
+        self.assertEqual(href_regresar(self.ver()), reverse('chat'))
+
+    def test_al_enviar_un_mensaje_conserva_el_regreso(self):
+        respuesta = self.ver(self.desde)
+        self.assertContains(respuesta, f'action="{self.url}?desde={self.desde}"')
+        respuesta = self.client.post(f'{self.url}?desde={self.desde}', {'texto': 'Hola otra vez'})
+        mensaje = Mensaje.objects.get(texto='Hola otra vez')
+        self.assertRedirects(respuesta, f'{self.url}?desde={self.desde}#mensaje-{mensaje.pk}',
+                             fetch_redirect_response=False)
+        # Sin ?desde=, el formulario y la redirección tampoco lo agregan
+        self.assertContains(self.ver(), f'action="{self.url}"')
+
+    def test_primer_mensaje_desde_el_perfil_conserva_el_regreso(self):
+        self.client.force_login(self.beto)
+        respuesta = self.client.post(self.url_con(self.marta), {'texto': 'Hola, Marta'},
+                                     follow=True)
+        self.assertEqual(href_regresar(respuesta),
+                         reverse('perfil_especialista', args=[self.marta.pk]))
+
+    def test_valores_que_no_estan_en_la_lista_regresan_al_chat(self):
+        otro_doctor = crear_especialista('otro_fisio', 'Otro', 'Doctor')
+        malos = ['', 'perfil', 'perfil-', f'perfil-{self.luis.pk}x', f'x-perfil-{self.luis.pk}',
+                 'perfil-99999', 'perfil-1234567890', 'perfil-²', 'perfil-٣',
+                 f'perfil-{otro_doctor.pk}',            # público, pero de OTRO especialista
+                 f'perfil-{self.marta.pk}',
+                 'https://malo.example/', '//malo.example', '/especialistas/1/',
+                 'javascript:alert(1)', f' perfil-{self.luis.pk}', f'perfil-{self.luis.pk}\n']
+        for malo in malos:
+            with self.subTest(desde=malo):
+                respuesta = self.ver(malo)
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual(href_regresar(respuesta), reverse('chat'))
+                self.assertEqual(respuesta.context['desde'], '')
+                self.assertNotContains(respuesta, 'malo.example')
+                self.assertNotContains(respuesta, 'javascript:')
+                self.assertContains(respuesta, f'action="{self.url}"')
+
+    def test_si_el_perfil_deja_de_ser_publico_regresa_al_chat(self):
+        for cambio in ({'estado_verificacion': PerfilEspecialista.Verificacion.PENDIENTE},
+                       {'estado_verificacion': PerfilEspecialista.Verificacion.RECHAZADO}):
+            with self.subTest(cambio=cambio):
+                PerfilEspecialista.objects.filter(pk=self.luis.pk).update(**cambio)
+                self.assertEqual(href_regresar(self.ver(self.desde)), reverse('chat'))
+        PerfilEspecialista.objects.filter(pk=self.luis.pk).update(estado_verificacion=VERIFICADO)
+        Usuario.objects.filter(pk=self.luis.usuario.pk).update(is_active=False)
+        self.assertEqual(href_regresar(self.ver(self.desde)), reverse('chat'))
+
+    def test_el_especialista_siempre_regresa_a_su_lista(self):
+        respuesta = self.ver(self.desde, usuario=self.luis.usuario)
+        self.assertEqual(href_regresar(respuesta), reverse('chat'))
+
+    def test_desde_no_abre_conversaciones_ajenas(self):
+        for nombre, usuario in self.ajenos().items():
+            with self.subTest(usuario=nombre):
+                self.assertIn(self.ver(self.desde, usuario=usuario).status_code, (403, 404))
