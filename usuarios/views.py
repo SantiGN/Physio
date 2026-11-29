@@ -31,14 +31,15 @@ from .agenda import (
 )
 from .citas import (
     CitaNoReprogramable, HorarioNoDisponible, LimiteDeCitas, MismoHorario, PacienteOcupado,
-    agendar, paciente_tiene_cita, reprogramar, revisar_limites, revisar_reprogramar,
-    texto_de_cita,
+    agendar, codigo_fuera_de_vigencia, paciente_tiene_cita, reprogramar, revisar_limites,
+    revisar_reprogramar, texto_de_cita,
 )
 from .especialidades import ESPECIALIDADES
 from .ip import obtener_ip
 from .almacen import almacen_documentos
 from .forms import (
     CambiarContrasenaForm,
+    CodigoCitaForm,
     ComentarioResenaForm,
     DocumentosVerificacionForm,
     FotoPerfilForm,
@@ -53,6 +54,7 @@ from .forms import (
     ResenaForm,
 )
 from .middleware import segundos_restantes
+from .promociones import CodigoNoValido, DemasiadosIntentos, revisar_codigo
 from .models import (
     Cita, ComentarioResena, HorarioAtencion, PerfilEspecialista, Resena, SolicitudVerificacion,
     Usuario, formatear_ubicacion, formato_hora, normalizar_texto,
@@ -106,7 +108,8 @@ def inicio_segun_rol(usuario):
     """Pantalla de inicio de cada persona (la misma a la que llega al entrar).
 
     Sin sesión: Entrar. Especialista: "Mi perfil y verificación".
-    Soporte: su panel de incidencias. Los demás: el inicio (el buscador).
+    Soporte: su panel de incidencias. Marketing: su panel de códigos.
+    Los demás: el inicio (el buscador).
     """
     if not usuario.is_authenticated:
         return reverse('entrar')
@@ -114,6 +117,8 @@ def inicio_segun_rol(usuario):
         return reverse('mi_perfil')
     if usuario.rol == Usuario.Rol.SOPORTE:
         return reverse('panel_soporte')
+    if usuario.rol == Usuario.Rol.MARKETING:
+        return reverse('panel_marketing')
     return reverse('inicio')
 
 
@@ -807,22 +812,6 @@ def eliminar_horario(request, pk):
     return redirect(url_dia_agenda(horario.dia_semana))
 
 
-class ProximamenteEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
-    """"Mis promociones" todavía no existe.
-
-    "Regresar" siempre lleva a "Mi perfil y verificación" (un nombre de ruta fijo,
-    nunca una dirección que venga del usuario).
-    """
-
-    template_name = 'paginas/proximamente.html'
-    titulo = ''
-
-    def get_context_data(self, **kwargs):
-        contexto = super().get_context_data(**kwargs)
-        contexto.update(titulo=self.titulo, regresar='mi_perfil')
-        return contexto
-
-
 # ===== Perfil público del especialista (RF-06) =====
 
 def perfiles_publicos():
@@ -1490,9 +1479,24 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
       que sea un horario libre REAL de ese especialista (próximos 28 días, que no
       haya pasado y sin otra cita). Al guardar, la revisión se repite dentro de
       una transacción (ver usuarios/citas.py).
+    - Código de descuento (opcional, RF-20): si no vale, se vuelve a mostrar esta
+      pantalla con el aviso y no se guarda nada. Cada código no válido cuenta para el
+      límite de intentos (usuarios/promociones.py).
     """
 
     template_name = 'usuarios/confirmar_cita.html'
+
+    def pantalla(self, perfil, fecha, hora, form, status=200, codigo_aplicado=None):
+        """La pantalla "Confirmar cita" con el resumen y el formulario.
+        codigo_aplicado: el código que pasó "Aplicar código" (para mostrar su beneficio)."""
+        respuesta = self.render_to_response(self.get_context_data(
+            perfil=perfil, fecha=fecha, hora=hora, form=form, codigo_aplicado=codigo_aplicado,
+            # Los campos ocultos del formulario (los mismos formatos que en la dirección)
+            fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
+            url_agendar=reverse('agendar_cita', args=[perfil.pk]),
+        ))
+        respuesta.status_code = status
+        return respuesta
 
     def leer_horario(self, datos):
         """(perfil, fecha, hora) de la dirección o del formulario. Perfil inválido: 404.
@@ -1535,12 +1539,7 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
             messages.error(request, str(limite))
             return redirect(url_agendar)
 
-        return self.render_to_response(self.get_context_data(
-            perfil=perfil, fecha=fecha, hora=hora,
-            # Los campos ocultos del formulario (los mismos formatos que en la dirección)
-            fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
-            url_agendar=url_agendar,
-        ))
+        return self.pantalla(perfil, fecha, hora, CodigoCitaForm())
 
     def post(self, request, *args, **kwargs):
         perfil, fecha, hora = self.leer_horario(request.POST)
@@ -1549,10 +1548,32 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
         if not es_paciente(request.user):
             messages.info(request, AVISO_SOLO_PACIENTES)
             return redirect(url_agendar)
+        form = CodigoCitaForm(request.POST)
+        form.is_valid()  # siempre es válido: el campo es opcional y solo se limpia
+        codigo = form.cleaned_data.get('codigo', '')
+        # Botón "Aplicar código": solo revisa el código y muestra su beneficio y a
+        # quién va dirigido. No guarda la cita (eso lo hace "Confirmar cita").
+        solo_aplicar = request.POST.get('accion') == 'aplicar'
         try:
             if fecha is None or hora is None:
                 raise HorarioNoDisponible
-            agendar(request.user, perfil, fecha, hora)
+            if solo_aplicar and not codigo:
+                form.add_error('codigo', 'Escribe un código para aplicarlo.')
+                return self.pantalla(perfil, fecha, hora, form)
+            if codigo:
+                # Revisa el código y cuenta el intento si no vale (límite por cuenta)
+                descuento = revisar_codigo(request.user, codigo, perfil.usuario, fecha)
+                if solo_aplicar:
+                    # El campo muestra el código limpio (sin espacios y en mayúsculas)
+                    return self.pantalla(perfil, fecha, hora, CodigoCitaForm({'codigo': codigo}),
+                                         codigo_aplicado=descuento)
+            cita = agendar(request.user, perfil, fecha, hora, codigo=codigo)
+        except DemasiadosIntentos as error:
+            form.add_error('codigo', str(error))
+            return self.pantalla(perfil, fecha, hora, form, status=429)
+        except CodigoNoValido as error:
+            form.add_error('codigo', str(error))
+            return self.pantalla(perfil, fecha, hora, form)
         except HorarioNoDisponible:
             messages.error(request, 'Ese horario ya no está disponible, elige otro.')
             return redirect(url_agendar)
@@ -1563,8 +1584,13 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
             messages.error(request, str(limite))
             return redirect(url_agendar)
 
-        messages.success(request, 'Solicitud enviada. Te avisaremos cuando el '
-                                  'especialista la confirme.')
+        if cita.codigo:
+            messages.success(request, f'Solicitud enviada con el código {cita.codigo.codigo} '
+                                      f'({cita.codigo.beneficio}). Te avisaremos cuando el '
+                                      'especialista la confirme.')
+        else:
+            messages.success(request, 'Solicitud enviada. Te avisaremos cuando el '
+                                      'especialista la confirme.')
         return redirect('mis_citas')
 
 
@@ -1590,7 +1616,7 @@ class MisCitasView(PacienteRequeridoMixin, TemplateView):
         ahora = agenda.ahora_local()
         # select_related('resena'): trae la reseña de cada cita (si tiene) en la misma consulta
         citas = list(Cita.objects.filter(paciente=self.request.user)
-                     .select_related('especialista', 'resena').order_by('fecha_hora'))
+                     .select_related('especialista', 'resena', 'codigo').order_by('fecha_hora'))
 
         # "Elegir otro horario" (rechazadas) y "Reprogramar" (futuras solicitadas o
         # confirmadas) llevan al calendario del especialista. Las direcciones se ARMAN
@@ -1714,7 +1740,8 @@ class CitasEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
         ahora = agenda.ahora_local()
-        mias = Cita.objects.filter(especialista=self.request.user).select_related('paciente')
+        mias = (Cita.objects.filter(especialista=self.request.user)
+                .select_related('paciente', 'codigo'))
         citas = list(mias.filter(fecha_hora__gt=ahora).order_by('fecha_hora'))
         contexto.update(
             solicitudes=[c for c in citas if c.estado == Cita.Estado.SOLICITADA],
@@ -1781,6 +1808,8 @@ AVISO_NO_REPROGRAMABLE = 'Esta cita ya no se puede reprogramar: ya pasó o ya no
 AVISO_MISMO_HORARIO = 'Esa ya es la hora de la cita. Elige otra.'
 AVISO_ESPECIALISTA_NO_PUBLICO = ('Este especialista ya no recibe citas. '
                                  'Si lo necesitas, puedes cancelar tu cita.')
+AVISO_CODIGO_QUITADO = ('Se quitó el código de descuento {codigo} de la cita: la nueva '
+                        'fecha queda fuera de su vigencia.')
 
 
 class ReprogramarMixin(LoginRequiredMixin):
@@ -1815,7 +1844,7 @@ class ReprogramarMixin(LoginRequiredMixin):
 
     def cita_del_usuario(self):
         return get_object_or_404(
-            Cita.objects.select_related('paciente', 'especialista'),
+            Cita.objects.select_related('paciente', 'especialista', 'codigo'),
             pk=self.kwargs['pk'], **{self.campo_dueno: self.request.user})
 
     def datos_extra(self, cita):
@@ -1865,7 +1894,9 @@ class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
     """GET:  muestra "Antes" y "Ahora" (si la hora nueva pasa todas las reglas).
     POST: botón "Confirmar cambio" (con token CSRF): reprograma dentro de una transacción.
     La fecha y la hora nuevas se leen con formato estricto y se revisan en el servidor
-    las dos veces; nunca confiamos en lo que llega."""
+    las dos veces; nunca confiamos en lo que llega.
+    Código de descuento: si la fecha nueva queda fuera de su vigencia, el GET avisa
+    que se quitará (así la persona decide antes de confirmar) y el POST lo quita."""
 
     template_name = 'usuarios/confirmar_reprogramar.html'
     aviso_paciente_ocupado = ''
@@ -1909,6 +1940,7 @@ class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
         return self.render_to_response(self.get_context_data(
             cita=cita, antes=cita.fecha_hora, nueva=nueva,
             por_paciente=self.por == Cita.ReprogramadaPor.PACIENTE,
+            codigo_fuera=codigo_fuera_de_vigencia(cita, fecha),
             # Los campos ocultos del formulario (los mismos formatos que en la dirección)
             fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
             url_confirmar=reverse(self.ruta_confirmar, args=[cita.pk]),
@@ -1928,6 +1960,8 @@ class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
                 PacienteOcupado, LimiteDeCitas) as error:
             return self.avisar(error, cita)
         messages.success(request, self.mensaje_listo(cita))
+        if cita.codigo_quitado:
+            messages.info(request, AVISO_CODIGO_QUITADO.format(codigo=cita.codigo_quitado.codigo))
         return redirect(self.ruta_lista)
 
 

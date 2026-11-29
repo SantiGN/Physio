@@ -10,6 +10,7 @@ from . import legal as textos_legales
 from . import views
 from . import views_ayuda
 from . import views_chat
+from . import views_promociones
 from . import views_reportes
 from .forms import NuevaContrasenaForm
 
@@ -111,9 +112,22 @@ urlpatterns = [
          name='agregar_horario'),
     path('mi-agenda/<int:pk>/editar/', views.EditarHorarioView.as_view(), name='editar_horario'),
     path('mi-agenda/<int:pk>/eliminar/', views.eliminar_horario, name='eliminar_horario'),
-    # Todavía no existe: página Próximamente que regresa a "Mi perfil y verificación"
-    path('mis-promociones/', views.ProximamenteEspecialistaView.as_view(titulo='Mis promociones'),
+    # Mis promociones (RF-20, views_promociones.py): códigos que Marketing le propone.
+    # Aceptar y Rechazar solo por POST; el código de otro especialista da 404.
+    path('mis-promociones/', views_promociones.MisPromocionesView.as_view(),
          name='mis_promociones'),
+    # "Proponer cambios" va ANTES de responder_codigo: si no, "proponer" se tomaría como acción
+    path('mis-promociones/<int:pk>/proponer/', views_promociones.ContraproponerView.as_view(),
+         name='contraproponer_codigo'),
+    path('mis-promociones/<int:pk>/<str:accion>/', views_promociones.responder_codigo,
+         name='responder_codigo'),
+    # Panel de Marketing (RF-19): crear códigos, ver sus usos y negociar. Solo rol
+    # marketing; otro rol: 403. Solo sus códigos; el de otra cuenta da 404.
+    path('marketing/', views_promociones.PanelMarketingView.as_view(), name='panel_marketing'),
+    path('marketing/<int:pk>/proponer/', views_promociones.NuevaPropuestaView.as_view(),
+         name='nueva_propuesta_codigo'),
+    path('marketing/<int:pk>/<str:accion>/', views_promociones.responder_contrapropuesta_view,
+         name='responder_contrapropuesta'),
     # El "Chat" del menú del especialista usa la ruta 'chat' de abajo
 
     # Directorio y búsqueda (RF-07) y perfil público (RF-06): no piden sesión

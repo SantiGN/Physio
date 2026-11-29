@@ -19,7 +19,13 @@ Seguridad:
 - El JSON solo trae número, texto, fecha y si el mensaje es mío: nunca
   nombres, correos ni teléfonos.
 - La ruta 'chat_nuevos' NO renueva la sesión (ver usuarios/middleware.py).
+- Regresar: si se llegó por "¡Escríbeme!" del perfil, vuelve a ese perfil
+  (?desde=perfil-<n>, lista cerrada y validado en regreso_de_conversacion);
+  desde la lista del chat o con cualquier otro valor, vuelve a /chat/.
 """
+import re
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
@@ -46,6 +52,40 @@ AVISO_SOLO_PACIENTES = 'Solo los pacientes pueden iniciar una conversación con 
 def perfil_publico_de(usuario):
     """El perfil público del especialista, o None (pendiente, rechazado o inactivo)."""
     return perfiles_publicos().filter(usuario=usuario).first()
+
+
+# ===== A dónde regresa la conversación (?desde=) =====
+# Lista cerrada, igual que los demás regresos de la app:
+#   desde=perfil-<número del perfil>  -> ese perfil público (llegó por "¡Escríbeme!")
+#   cualquier otro valor, o ninguno   -> la lista /chat/
+# Solo [0-9] (re.ASCII): "²" u otros dígitos raros no pasan. Máximo 9 cifras.
+DESDE_PERFIL = re.compile(r'perfil-([0-9]{1,9})', re.ASCII)
+
+
+def desde_perfil(perfil):
+    """'perfil-12': el valor de ?desde= para el botón "¡Escríbeme!" de ese perfil."""
+    return f'perfil-{perfil.pk}'
+
+
+def con_desde(url, desde):
+    """La dirección con ?desde= solo si `desde` ya está validado (si no, sin nada)."""
+    return f'{url}?{urlencode({"desde": desde})}' if desde else url
+
+
+def regreso_de_conversacion(request, conversacion):
+    """(dirección de Regresar, valor de ?desde= ya validado o '').
+
+    Va al perfil SOLO si: quien mira es el paciente de la conversación, el número
+    es de un perfil que sigue siendo público y ese perfil es el del especialista
+    de ESTA conversación. En cualquier otro caso, a /chat/.
+    """
+    encontrado = DESDE_PERFIL.fullmatch(request.GET.get('desde', ''))
+    if encontrado and request.user.pk == conversacion.paciente_id:
+        perfil = perfiles_publicos().filter(
+            pk=int(encontrado.group(1)), usuario_id=conversacion.especialista_id).first()
+        if perfil:
+            return reverse('perfil_especialista', args=[perfil.pk]), desde_perfil(perfil)
+    return reverse('chat'), ''
 
 
 def datos_mensaje(mensaje, usuario):
@@ -110,11 +150,12 @@ class PantallaConversacionMixin(LoginRequiredMixin, TemplateView):
         respuesta.status_code = status
         return respuesta
 
-    def enviar_y_responder(self, form, guardar, datos):
+    def enviar_y_responder(self, form, guardar, datos, desde=''):
         """Revisa el formulario y guarda con guardar(texto). Errores: misma página.
 
         400 si el texto no es válido (vacío, solo espacios o muy largo) y 429 si
-        pasó el límite por minuto. Si se guarda, redirige a la conversación.
+        pasó el límite por minuto. Si se guarda, redirige a la conversación
+        (con ?desde= si ya venía validado, así Regresar sigue yendo al perfil).
         """
         if not form.is_valid():
             return self.mostrar(form, status=400, **datos)
@@ -127,8 +168,8 @@ class PantallaConversacionMixin(LoginRequiredMixin, TemplateView):
             messages.error(self.request, chat.AVISO_NO_DISPONIBLE)
             return redirect('chat')
         # #mensaje-N: sin JavaScript, la página baja hasta el mensaje recién enviado
-        return redirect(f"{reverse('chat_conversacion', args=[conversacion.pk])}"
-                        f'#mensaje-{mensaje.pk}')
+        url = con_desde(reverse('chat_conversacion', args=[conversacion.pk]), desde)
+        return redirect(f'{url}#mensaje-{mensaje.pk}')
 
 
 class ChatConEspecialistaView(ChatMixin, PantallaConversacionMixin):
@@ -163,7 +204,9 @@ class ChatConEspecialistaView(ChatMixin, PantallaConversacionMixin):
         existente = Conversacion.objects.filter(
             paciente=request.user, especialista=perfil.usuario).first()
         if existente:
-            return redirect('chat_conversacion', pk=existente.pk)
+            # Llegó desde el perfil: Regresar de la conversación vuelve a ese perfil
+            return redirect(con_desde(reverse('chat_conversacion', args=[existente.pk]),
+                                      desde_perfil(perfil)))
         return self.mostrar(**self.datos(perfil))
 
     def post(self, request, *args, **kwargs):
@@ -173,7 +216,7 @@ class ChatConEspecialistaView(ChatMixin, PantallaConversacionMixin):
         return self.enviar_y_responder(
             MensajeForm(request.POST),
             lambda texto: chat.empezar(request.user, perfil.usuario, texto),
-            self.datos(perfil))
+            self.datos(perfil), desde=desde_perfil(perfil))
 
 
 class ConversacionView(PantallaConversacionMixin):
@@ -192,6 +235,7 @@ class ConversacionView(PantallaConversacionMixin):
     def datos(self, conversacion):
         usuario = self.request.user
         otro = conversacion.otro(usuario)
+        regresar_url, desde = regreso_de_conversacion(self.request, conversacion)
         # El paciente puede ir al perfil público del especialista (si sigue público)
         perfil_otro = perfil_publico_de(otro) if es_paciente(usuario) else None
         mensajes_chat, hay_mas = chat.ultimos_mensajes(conversacion)
@@ -203,11 +247,14 @@ class ConversacionView(PantallaConversacionMixin):
             'ultimo_id': mensajes_chat[-1].pk if mensajes_chat else 0,
             'puede_escribir': chat.se_puede_escribir(conversacion),
             'aviso_no_disponible': chat.AVISO_NO_DISPONIBLE,
-            'url_enviar': self.request.path,
+            # Con ?desde= (ya validado): al enviar, Regresar sigue yendo al mismo lugar
+            'url_enviar': con_desde(self.request.path, desde),
             'url_nuevos': reverse('chat_nuevos', args=[conversacion.pk]),
             # Botón "!" de la cabecera: reportar a la otra persona (views_reportes.py)
             'url_reportar': reverse('reportar_chat', args=[conversacion.pk]),
-            'regresar_url': reverse('chat'),
+            # El perfil si llegó por "¡Escríbeme!" (validado); si no, la lista /chat/
+            'regresar_url': regresar_url,
+            'desde': desde,
         }
 
     def get(self, request, *args, **kwargs):
@@ -217,10 +264,11 @@ class ConversacionView(PantallaConversacionMixin):
 
     def post(self, request, *args, **kwargs):
         conversacion = self.get_conversacion()
+        datos = self.datos(conversacion)
         return self.enviar_y_responder(
             MensajeForm(request.POST),
             lambda texto: (conversacion, chat.enviar(conversacion, request.user, texto)),
-            self.datos(conversacion))
+            datos, desde=datos['desde'])
 
 
 @never_cache

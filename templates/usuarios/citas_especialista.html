@@ -20,6 +20,7 @@
           <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
           <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
           {% include 'includes/estado_cita.html' with cita=cita %}
+          {% include 'includes/codigo_cita.html' with cita=cita %}
           {% if cita.reprogramada_por == 'paciente' and cita.fecha_hora_anterior %}
             <p class="cita-nota">Reprogramada por el paciente (antes: {{ cita.fecha_hora_anterior|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora_anterior|time:"G:i" }})</p>
           {% endif %}
@@ -55,6 +56,7 @@
           <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
           <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
           {% include 'includes/estado_cita.html' with cita=cita %}
+          {% include 'includes/codigo_cita.html' with cita=cita %}
           <p class="cita-accion">
             <a class="boton-chico" href="{% url 'reprogramar_cita_especialista' cita.pk %}">
               Reprogramar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
@@ -85,6 +87,7 @@
           <p class="cita-nombre">{{ cita.paciente.get_full_name }}</p>
           <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
           {% include 'includes/estado_cita.html' with cita=cita %}
+          {% include 'includes/codigo_cita.html' with cita=cita %}
           <form class="cita-accion" method="post" action="{% url 'responder_cita' cita.pk 'completar' %}">
             {% csrf_token %}
             <button type="submit" class="boton-chico boton-confirmar">

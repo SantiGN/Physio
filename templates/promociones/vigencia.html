@@ -1,0 +1,4 @@
+{% comment %}
+  "Del 1 de diciembre de 2026 al 31 de enero de 2027" (lower: el mes en minúsculas).
+  Uso: {% include 'promociones/vigencia.html' with codigo=codigo %}
+{% endcomment %}<p class="codigo-dato">Del {{ codigo.vigencia_inicio|date:"j \d\e F \d\e Y"|lower }} al {{ codigo.vigencia_fin|date:"j \d\e F \d\e Y"|lower }}</p>

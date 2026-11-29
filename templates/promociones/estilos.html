@@ -1,0 +1,5 @@
+{% load static %}{% comment %}
+  Estilos de promociones (panel de Marketing y "Mis promociones").
+  Se carga desde el contenido porque base.html todavía no tiene un bloque para
+  estilos extra en el <head> (igual que ayuda/estilos.html y reportes/estilos.html).
+{% endcomment %}<link rel="stylesheet" href="{% static 'css/promociones.css' %}">

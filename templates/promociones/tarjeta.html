@@ -1,0 +1,74 @@
+{% comment %}
+  Un código en "Mis promociones" (lado='especialista') o en el panel de Marketing
+  (lado='marketing'). La vista ya filtró: solo códigos del especialista dueño o de
+  la cuenta de Marketing que los creó.
+  Botones según el estado (el servidor vuelve a revisar todo al recibir el POST):
+  - Especialista, propuesto y vigente: Aceptar, Rechazar, Proponer cambios.
+  - Marketing, contrapropuesta y vigente: Aceptar cambios, Rechazar, Enviar otra propuesta.
+  Uso: {% include 'promociones/tarjeta.html' with codigo=codigo lado=lado hoy=hoy %}
+{% endcomment %}
+<li class="cita" id="codigo-{{ codigo.pk }}">
+  <p class="cita-nombre codigo-nombre">{{ codigo.codigo }}</p>
+  {% if lado == 'marketing' %}
+    <p>{{ codigo.especialista.get_full_name }}{% if codigo.especialista.perfil_especialista %} · {{ codigo.especialista.perfil_especialista.especialidad }}{% endif %}</p>
+  {% endif %}
+  <p>{{ codigo.beneficio }}</p>
+  {% if codigo.dirigido_a %}<p class="codigo-dato"><strong>Dirigido a:</strong> {{ codigo.dirigido_a }}</p>{% endif %}
+  {% include 'promociones/vigencia.html' with codigo=codigo %}
+  <p>
+    {% include 'promociones/estado.html' with codigo=codigo %}
+    {% if codigo.estado != 'rechazado' and codigo.vigencia_fin < hoy %}
+      <span class="vigencia-codigo">Vencido</span>
+    {% elif codigo.estado == 'aceptado' and codigo.vigencia_inicio > hoy %}
+      <span class="vigencia-codigo">Empieza el {{ codigo.vigencia_inicio|date:"j \d\e F"|lower }}</span>
+    {% elif codigo.estado == 'aceptado' %}
+      <span class="vigencia-codigo">Vigente</span>
+    {% endif %}
+  </p>
+  <p class="codigo-dato">Usado en {{ codigo.usos }} cita{{ codigo.usos|pluralize }}</p>
+
+  {# Lo último que se propuso (qué cambió y la nota), mientras se negocia #}
+  {% with paso=codigo.cambio_pendiente %}{% if paso %}
+    <div class="codigo-negociacion">
+      <p><strong>{% if paso.tipo == 'contrapropuesta' %}Cambios que propuso el especialista{% else %}Cambios de la nueva propuesta de Marketing{% endif %}:</strong></p>
+      <ul class="codigo-cambios">
+        {% for linea in paso.cambios.splitlines %}<li>{{ linea }}</li>{% endfor %}
+      </ul>
+      {% if paso.nota %}<p>Nota: {{ paso.nota }}</p>{% endif %}
+    </div>
+  {% endif %}{% endwith %}
+
+  {% if codigo.vigencia_fin >= hoy %}
+    {% if lado == 'especialista' and codigo.estado == 'propuesto' %}
+      <div class="cita-botones">
+        <form method="post" action="{% url 'responder_codigo' codigo.pk 'aceptar' %}">
+          {% csrf_token %}
+          <button type="submit" class="boton-chico boton-confirmar">Aceptar<span class="solo-lector"> el código {{ codigo.codigo }}</span></button>
+        </form>
+        <form method="post" action="{% url 'responder_codigo' codigo.pk 'rechazar' %}">
+          {% csrf_token %}
+          <button type="submit" class="boton-chico">Rechazar<span class="solo-lector"> el código {{ codigo.codigo }}</span></button>
+        </form>
+        <a class="boton-chico" href="{% url 'contraproponer_codigo' codigo.pk %}">Proponer cambios<span class="solo-lector"> al código {{ codigo.codigo }}</span></a>
+      </div>
+    {% elif lado == 'especialista' and codigo.estado == 'contrapropuesta' %}
+      <p class="codigo-dato">Esperando la respuesta de Marketing.</p>
+    {% elif lado == 'marketing' and codigo.estado == 'propuesto' %}
+      <p class="codigo-dato">Esperando la respuesta del especialista.</p>
+    {% elif lado == 'marketing' and codigo.estado == 'contrapropuesta' %}
+      <div class="cita-botones">
+        <form method="post" action="{% url 'responder_contrapropuesta' codigo.pk 'aceptar' %}">
+          {% csrf_token %}
+          <button type="submit" class="boton-chico boton-confirmar">Aceptar cambios<span class="solo-lector"> del código {{ codigo.codigo }}</span></button>
+        </form>
+        <form method="post" action="{% url 'responder_contrapropuesta' codigo.pk 'rechazar' %}">
+          {% csrf_token %}
+          <button type="submit" class="boton-chico">Rechazar<span class="solo-lector"> el código {{ codigo.codigo }}</span></button>
+        </form>
+        <a class="boton-chico" href="{% url 'nueva_propuesta_codigo' codigo.pk %}">Enviar otra propuesta<span class="solo-lector"> del código {{ codigo.codigo }}</span></a>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {% include 'promociones/historial.html' with codigo=codigo %}
+</li>

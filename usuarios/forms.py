@@ -9,9 +9,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from .almacen import limpiar_imagen
+from .promociones import FORMATO_CODIGO, especialistas_para_codigos, normalizar_codigo
 from .especialidades import ESPECIALIDADES, OTRA
 from .models import (
-    ComentarioResena, HorarioAtencion, Mensaje, PerfilEspecialista, Resena, SolicitudVerificacion,
+    CAMPOS_NEGOCIABLES, CodigoDescuento, ComentarioResena, HorarioAtencion, PropuestaCodigo, Mensaje, PerfilEspecialista, Resena, SolicitudVerificacion,
     Usuario,
 )
 
@@ -516,6 +517,165 @@ class ComentarioResenaForm(forms.ModelForm):
     class Meta:
         model = ComentarioResena
         fields = ['comentario']
+
+
+AVISO_CODIGO_REPETIDO = 'Ya existe un código igual. Elige otro.'
+MAX_DIAS_VIGENCIA = 366  # "como máximo un año": fin - inicio debe ser menor
+
+
+def revisar_vigencia(form, datos):
+    """Reglas de fechas de un código. Las usan crear un código, la contrapropuesta
+    del especialista y la nueva propuesta de Marketing:
+    - empieza hoy o después (no hay límite de qué tan lejos),
+    - termina el mismo día o después del inicio,
+    - dura como máximo un año.
+    """
+    inicio, fin = datos.get('vigencia_inicio'), datos.get('vigencia_fin')
+    if inicio and inicio < timezone.localdate():
+        form.add_error('vigencia_inicio', 'La vigencia no puede empezar antes de hoy.')
+    if inicio and fin:
+        if fin < inicio:
+            form.add_error('vigencia_fin', 'La fecha de fin debe ser igual o posterior al inicio.')
+        elif (fin - inicio).days >= MAX_DIAS_VIGENCIA:
+            form.add_error('vigencia_fin', 'La vigencia puede durar como máximo un año.')
+
+
+def campo_fecha(etiqueta, ayuda=''):
+    return forms.DateField(
+        label=etiqueta, help_text=ayuda,
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        error_messages={'required': 'Elige la fecha.', 'invalid': 'Escribe una fecha válida.'})
+
+
+def campo_beneficio():
+    return forms.CharField(
+        label='Beneficio', max_length=CodigoDescuento.MAX_BENEFICIO,
+        help_text='Lo que recibe el paciente, por ejemplo "15% de descuento en la primera '
+                  'consulta". La app no cobra: lo aplica el especialista.',
+        error_messages={'required': 'Escribe el beneficio.'})
+
+
+def campo_dirigido_a():
+    return forms.CharField(
+        label='Dirigido a (opcional)', max_length=CodigoDescuento.MAX_DIRIGIDO, required=False,
+        help_text=f'Máximo {CodigoDescuento.MAX_DIRIGIDO} caracteres. Por ejemplo "Primera '
+                  'consulta" o "Adultos mayores".')
+
+
+class CodigoDescuentoForm(forms.ModelForm):
+    """Marketing crea un código de descuento (RF-19).
+
+    Campos explícitos: especialista, código, beneficio, dirigido a y vigencia. El
+    estado (siempre "propuesto") y quién lo creó los pone la vista: si alguien
+    manda estado=aceptado en el formulario, se ignora.
+    Solo se elige un especialista verificado con la cuenta activa.
+    """
+
+    especialista = forms.ModelChoiceField(
+        label='Especialista', queryset=Usuario.objects.none(), empty_label='Elige un especialista',
+        error_messages={'required': 'Elige un especialista.',
+                        'invalid_choice': 'Elige un especialista verificado de la lista.'})
+    codigo = forms.CharField(
+        label='Código', max_length=CodigoDescuento.LARGO_MAX,
+        widget=forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false',
+                                      'autocapitalize': 'characters'}),
+        help_text=f'De {CodigoDescuento.LARGO_MIN} a {CodigoDescuento.LARGO_MAX} letras, números '
+                  'o guiones, sin acentos. Se guarda en mayúsculas. Evita códigos fáciles de '
+                  'adivinar.',
+        error_messages={'required': 'Escribe el código.'})
+    beneficio = campo_beneficio()
+    dirigido_a = campo_dirigido_a()
+    vigencia_inicio = campo_fecha('Vigente desde')
+    vigencia_fin = campo_fecha('Vigente hasta', 'El último día también cuenta.')
+
+    class Meta:
+        model = CodigoDescuento
+        fields = ['especialista', 'codigo', 'beneficio', 'dirigido_a', 'vigencia_inicio',
+                  'vigencia_fin']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        campo = self.fields['especialista']
+        campo.queryset = especialistas_para_codigos()
+        # "Laura Méndez Ruiz - Fisioterapia deportiva" (nunca el correo ni el usuario)
+        campo.label_from_instance = lambda u: (
+            f'{u.get_full_name() or "Especialista"} - {u.perfil_especialista.especialidad}')
+
+    def clean_codigo(self):
+        codigo = normalizar_codigo(self.cleaned_data['codigo'])
+        if len(codigo) < CodigoDescuento.LARGO_MIN or not FORMATO_CODIGO.match(codigo):
+            raise forms.ValidationError(
+                f'Usa de {CodigoDescuento.LARGO_MIN} a {CodigoDescuento.LARGO_MAX} letras sin '
+                'acentos, números o guiones.')
+        # La tabla también lo impide (unique=True); aquí damos un aviso claro
+        if CodigoDescuento.objects.filter(codigo=codigo).exists():
+            raise forms.ValidationError(AVISO_CODIGO_REPETIDO)
+        return codigo
+
+    def clean(self):
+        datos = super().clean()
+        revisar_vigencia(self, datos)
+        return datos
+
+
+class PropuestaForm(forms.Form):
+    """"Proponer cambios" (especialista) y "Enviar otra propuesta" (Marketing).
+
+    Campos explícitos: beneficio, dirigido a, vigencia y una nota. El código, el
+    estado y quién lo propone los pone el servidor (promociones.py). Las fechas
+    siguen las mismas reglas que al crear (revisar_vigencia).
+    base: los términos que se están contestando. Si no cambia ninguno, da error
+    (para aceptarlos tal cual está el botón Aceptar).
+    """
+
+    beneficio = campo_beneficio()
+    dirigido_a = campo_dirigido_a()
+    vigencia_inicio = campo_fecha('Vigente desde')
+    vigencia_fin = campo_fecha('Vigente hasta', 'El último día también cuenta.')
+    nota = forms.CharField(
+        label='Nota (opcional)', required=False, max_length=PropuestaCodigo.MAX_NOTA,
+        widget=forms.Textarea(attrs={'rows': 3, 'maxlength': PropuestaCodigo.MAX_NOTA}),
+        help_text=f'Máximo {PropuestaCodigo.MAX_NOTA} caracteres. Explica por qué propones '
+                  'el cambio. No escribas datos de pacientes.',
+        error_messages={'max_length': f'La nota puede tener hasta {PropuestaCodigo.MAX_NOTA} '
+                                      'caracteres.'})
+
+    AVISO_SIN_CAMBIOS = ('No cambiaste nada. Si estás de acuerdo con la propuesta, '
+                         'usa el botón Aceptar.')
+
+    def __init__(self, *args, base=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.base = base or {}
+
+    def clean(self):
+        datos = super().clean()
+        revisar_vigencia(self, datos)
+        if not self.errors and all(datos.get(campo) == self.base.get(campo)
+                                   for campo in CAMPOS_NEGOCIABLES):
+            raise forms.ValidationError(self.AVISO_SIN_CAMBIOS)
+        return datos
+
+    def terminos(self):
+        return {campo: self.cleaned_data[campo] for campo in CAMPOS_NEGOCIABLES}
+
+
+class CodigoCitaForm(forms.Form):
+    """Campo opcional "Código de descuento" de Confirmar cita (RF-20).
+
+    Solo limpia el texto (sin espacios y en mayúsculas). Si el código vale o no lo
+    revisa promociones.revisar_codigo, que también cuenta los intentos fallidos.
+    """
+
+    codigo = forms.CharField(
+        label='Código de descuento (opcional)', required=False,
+        widget=forms.TextInput(attrs={'autocomplete': 'off', 'spellcheck': 'false',
+                                      'autocapitalize': 'characters',
+                                      'maxlength': CodigoDescuento.LARGO_MAX}),
+        help_text='Si el especialista tiene una promoción, escribe su código. La app no '
+                  'cobra: el beneficio lo aplica el especialista en tu consulta.')
+
+    def clean_codigo(self):
+        return normalizar_codigo(self.cleaned_data['codigo'])
 
 
 class MensajeForm(forms.Form):

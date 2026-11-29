@@ -13,6 +13,9 @@ Excepción: las fechas de las citas se calculan desde hoy (las de ejemplo_ana:
 También crea reseñas (dos ocultas por moderación y una sin nombre) y comentarios
 para varios especialistas verificados, y 3 conversaciones de chat de ejemplo_ana
 (con Laura, Carlos y Sofía; las fechas de los mensajes se calculan desde ahora).
+Además crea la cuenta ejemplo_marketing (rol Marketing) y 5 códigos de descuento
+(propuesto, contrapropuesta, aceptado, rechazado y vencido, con su historial de
+negociación; su vigencia se calcula desde hoy).
 Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
@@ -28,9 +31,10 @@ from django.utils import timezone
 
 from usuarios.agenda import fecha_hora_mexico, horarios_libres
 from usuarios.citas import paciente_tiene_cita
+from usuarios.promociones import contraproponer
 from usuarios.especialidades import ESPECIALIDADES
 from usuarios.models import (
-    Cita, ComentarioResena, Conversacion, HorarioAtencion, Mensaje, MotivoOcultar,
+    Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Mensaje, MotivoOcultar,
     PerfilEspecialista, Resena, Usuario,
 )
 
@@ -418,6 +422,41 @@ CONVERSACIONES_DE_ANA = {
 }
 
 
+# ===== Promociones (RF-19, RF-20) =====
+# Una cuenta de Marketing y códigos en todos los estados. Las fechas de vigencia se
+# calculan desde HOY (días antes con número negativo).
+# usuario, nombre, apellidos
+MARKETING = ('ejemplo_marketing', 'Mónica', 'Mercado Ruiz')
+
+# código, especialista, beneficio, dirigido a, vigencia desde (días), hasta (días), estado
+PROPUESTO = CodigoDescuento.Estado.PROPUESTO
+ACEPTADO = CodigoDescuento.Estado.ACEPTADO
+CODIGOS = [
+    # Aceptado y vigente: se aplica a la cita solicitada de ejemplo_ana con Laura
+    ('LAURA-INVIERNO', 'ejemplo_laura', '15% de descuento en la primera consulta',
+     'Primera consulta', -5, 60, ACEPTADO),
+    # Propuesto: Laura lo ve en "Mis promociones" con Aceptar, Rechazar y Proponer cambios
+    ('LAURA-PRIMAVERA', 'ejemplo_laura', '2 sesiones por el precio de 1', '',
+     30, 120, PROPUESTO),
+    # Carlos propone cambios (ver CONTRAPROPUESTAS): queda en "Contrapropuestas"
+    ('CARLOS-VALORACION', 'ejemplo_carlos', 'Valoración inicial sin costo', '',
+     0, 45, PROPUESTO),
+    ('SOFIA-ADULTOS', 'ejemplo_sofia', '10% de descuento para adultos mayores',
+     'Adultos mayores', 0, 90, CodigoDescuento.Estado.RECHAZADO),
+    # Aceptado pero ya vencido: sale en "Vencidos" y no se puede usar
+    ('DIEGO-VERANO', 'ejemplo_diego', '20% de descuento en la segunda sesión', '',
+     -60, -10, ACEPTADO),
+]
+# Contrapropuestas del especialista: código -> (cambios, nota). Fechas en días desde hoy.
+CONTRAPROPUESTAS = {
+    'CARLOS-VALORACION': (
+        {'dirigido_a': 'Primera consulta', 'vigencia_fin': 30},
+        'Prefiero que sea solo para la primera consulta y por un mes.'),
+}
+# El que se aplica a la cita solicitada de ejemplo_ana con Laura
+CODIGO_DE_ANA = ('LAURA-INVIERNO', 'ejemplo_laura')
+
+
 def hora_de_atencion(especialista, fecha):
     """Primera hora de atención del especialista ese día; si no atiende, a las 10:00."""
     rango = (HorarioAtencion.objects.filter(especialista=especialista,
@@ -560,6 +599,7 @@ class Command(BaseCommand):
             citas = self._citas_de_ana()
             resenas, ocultas, comentarios = self._resenas()
             conversaciones, mensajes = self._chat_de_ana()
+            codigos = self._promociones()
 
         self._resumen(especialistas)
         self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (futuras: solicitada, '
@@ -569,6 +609,55 @@ class Command(BaseCommand):
                           f'nombre), cada una con su cita completada. Comentarios: {comentarios}.')
         self.stdout.write(f'Chat de ejemplo_ana: {conversaciones} conversaciones con {mensajes} '
                           'mensajes (Laura, Carlos y Sofía; algunos sin leer).')
+        self.stdout.write(f'Marketing: {MARKETING[0]} con {codigos} códigos de descuento '
+                          '(propuesto, contrapropuesta, aceptado, rechazado y vencido, '
+                          'cada uno con su historial). '
+                          f'{CODIGO_DE_ANA[0]} está aplicado a la cita solicitada de ejemplo_ana.')
+
+    def _promociones(self):
+        """Crea la cuenta de Marketing y sus códigos (los actualiza si ya existen).
+
+        Después aplica CODIGO_DE_ANA a la cita solicitada de ejemplo_ana con ese
+        especialista (sus citas se rehacen en cada corrida). Devuelve cuántos códigos hay.
+        """
+        usuario, nombre, apellidos = MARKETING
+        marketing = self._cuenta(usuario, nombre, apellidos, Usuario.Rol.MARKETING)
+        hoy = timezone.localdate()
+        for codigo, especialista, beneficio, dirigido, desde, hasta, estado in CODIGOS:
+            doctor = Usuario.objects.get(username=especialista)
+            # Primero como propuesta inicial; el historial se rehace en cada corrida
+            objeto, _ = CodigoDescuento.objects.update_or_create(
+                codigo=codigo,
+                defaults={
+                    'especialista': doctor,
+                    'beneficio': beneficio,
+                    'dirigido_a': dirigido,
+                    'vigencia_inicio': hoy + timedelta(days=desde),
+                    'vigencia_fin': hoy + timedelta(days=hasta),
+                    'estado': PROPUESTO,
+                    'creado_por': marketing,
+                    'fecha_respuesta': None,
+                },
+            )
+            objeto.propuestas.all().delete()
+            PropuestaCodigo.anotar(objeto, PropuestaCodigo.Tipo.CREADO, marketing)
+            if codigo in CONTRAPROPUESTAS:
+                cambios, nota = CONTRAPROPUESTAS[codigo]
+                terminos = objeto.terminos()
+                for campo, valor in cambios.items():
+                    terminos[campo] = hoy + timedelta(days=valor) if campo.startswith(
+                        'vigencia') else valor
+                contraproponer(objeto, doctor, terminos, nota, hoy)
+            elif estado != PROPUESTO:
+                # El especialista lo respondió (cerrar no revisa la vigencia: sirve
+                # también para el que ya venció)
+                objeto.cerrar(estado == ACEPTADO, doctor)
+        codigo, especialista = CODIGO_DE_ANA
+        Cita.objects.filter(
+            paciente__username='ejemplo_ana', especialista__username=especialista,
+            estado=Cita.Estado.SOLICITADA,
+        ).update(codigo=CodigoDescuento.objects.get(codigo=codigo))
+        return len(CODIGOS)
 
     def _chat_de_ana(self):
         """Borra las conversaciones de ejemplo_ana y las vuelve a crear (así no se duplican).
@@ -685,7 +774,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'Listo: {len(especialistas)} especialistas y {len(PACIENTES)} pacientes de ejemplo.'))
         self.stdout.write(f'Contraseña de todas las cuentas: {CONTRASENA_EJEMPLO}')
-        self.stdout.write('Usuarios: ejemplo_<nombre> (por ejemplo ejemplo_laura, ejemplo_ana).')
+        self.stdout.write('Usuarios: ejemplo_<nombre> (por ejemplo ejemplo_laura, ejemplo_ana, '
+                          'ejemplo_marketing).')
         self.stdout.write('Los especialistas verificados tienen horario de atención '
                           '(mañanas, tardes, algunos con sábado).')
 

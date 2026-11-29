@@ -1,0 +1,11 @@
+{% comment %}
+  Pestañas con conteo: "Propuestos (2)". Las direcciones las arma la vista
+  (promociones.pestanas_con_conteo), con valores de una lista cerrada.
+  La pestaña actual lleva aria-current="page" y un borde grueso (no solo color).
+  id="codigos": cada enlace termina en #codigos, así al cambiar de pestaña la
+  página se queda aquí en vez de regresar hasta arriba (funciona sin JavaScript).
+{% endcomment %}<nav class="pestanas-codigos" id="codigos" aria-label="{{ etiqueta }}">
+  {% for p in pestanas %}
+    <a class="pestana-codigo" href="{{ p.url }}"{% if p.actual %} aria-current="page"{% endif %}>{{ p.texto }} ({{ p.cuenta }})</a>
+  {% endfor %}
+</nav>

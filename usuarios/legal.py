@@ -5,8 +5,8 @@ Cómo está armado:
   párrafos (una tupla de textos). La plantilla paginas/legal.html las numera.
 - Los datos que todavía no sabemos van entre corchetes, por ejemplo
   [Domicilio]. Se ven en la página a propósito: hay que llenarlos antes de publicar.
-- Los textos describen lo que la app hace HOY. Las funciones que todavía no
-  existen (códigos de descuento) se mencionan como "todavía no disponible".
+- Los textos describen lo que la app hace HOY. Si se agrega una función que
+  todavía no existe, se menciona como "todavía no disponible".
 - Antes de publicar, un abogado debe revisar todo. El detalle de en qué
   artículo se basa cada sección y las preguntas pendientes están en
   docs/legal/REVISION_LEGAL.md.
@@ -23,9 +23,10 @@ from .agenda import DIAS_CALENDARIO
 from .chat import MAX_MENSAJES_POR_MINUTO
 from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
 from .models import ComentarioResena, Incidencia, Mensaje, Resena
+from .promociones import MAX_INTENTOS_FALLIDOS as MAX_INTENTOS_CODIGO
 from .reportes import MAX_REPORTES_POR_DIA
 
-ULTIMA_ACTUALIZACION = '27 de noviembre de 2026'
+ULTIMA_ACTUALIZACION = '28 de noviembre de 2026'
 
 # Datos que todavía no sabemos. Se muestran tal cual en la página.
 RESPONSABLE = '[Nombre o razón social del responsable]'
@@ -95,7 +96,7 @@ CLAUSULAS_TERMINOS = [
         'para confirmar. La eliminación es inmediata y no se puede deshacer: se borran tu '
         'cuenta, tu perfil, tu foto, tus documentos de verificación, tu horario, tus citas, '
         'las reseñas y comentarios ligados a ellas, y tus conversaciones del chat con sus '
-        'mensajes. '
+        'mensajes, y, si eres especialista, tus códigos de descuento. '
         'Lo que se conserva después de eliminar la cuenta se explica en la Política de '
         'privacidad.',
         'Physio puede suspender o desactivar una cuenta que incumpla estos términos, conforme '
@@ -139,10 +140,29 @@ CLAUSULAS_TERMINOS = [
         '"completada".',
         'Paciente y especialista se comprometen a asistir a las citas confirmadas o a '
         'cancelarlas con anticipación.',
-        'Códigos de descuento: esta función todavía no está disponible en Physio. Cuando se '
-        'habilite, cada código indicará sus condiciones y su vigencia, el descuento se aplicará '
-        'sobre el precio que el paciente paga directamente al especialista, y estos términos se '
-        'actualizarán antes de que entre en funcionamiento.',
+        'Códigos de descuento: el personal de Marketing de Physio propone códigos a un '
+        'especialista verificado, cada uno con su beneficio, su vigencia (del primer al último '
+        'día, ambos incluidos) y, si aplica, a quién va dirigido (por ejemplo, "Primera '
+        'consulta"). El especialista puede aceptarlo, rechazarlo o proponer cambios al '
+        'beneficio, a la vigencia o a quién va dirigido, con una nota. Marketing puede aceptar '
+        'esos cambios, rechazarlos o enviar otra propuesta. Las fechas propuestas deben empezar '
+        'el mismo día o después y durar como máximo un año. Un código aceptado o rechazado ya no '
+        'se negocia, y solo los códigos aceptados se pueden usar.',
+        'Cada paso de la negociación (quién lo dio, cuándo, qué cambió y la nota) queda en un '
+        'historial que solo ven el especialista y la cuenta de Marketing que creó el código; '
+        'el Administrador de Physio puede consultarlo, sin cambiarlo, para moderar. '
+        'La negociación no es un chat: no escribas datos de pacientes en las notas.',
+        'Al confirmar una cita puedes escribir un código de forma opcional. Solo vale si es del '
+        'mismo especialista, si él lo aceptó, si su vigencia ya empezó y si la fecha de la cita '
+        'está dentro de su vigencia. Si vale, queda guardado en la cita y el beneficio se '
+        'muestra al paciente y al especialista. Physio no cobra ni procesa pagos: el '
+        'especialista aplica el beneficio directamente sobre el precio que el paciente le paga.',
+        'Si una cita con código se reprograma a una fecha fuera de la vigencia del código, la '
+        'pantalla de confirmar el cambio lo avisa antes y, si se confirma, el código se quita '
+        'de la cita y su beneficio ya no aplica.',
+        f'Para evitar que se adivinen, después de {MAX_INTENTOS_CODIGO} códigos no válidos en '
+        'una hora ya no se aceptan más códigos en tu cuenta durante esa hora; puedes confirmar '
+        'tu cita sin código.',
     )),
     Clausula('Chat y moderación', (
         'Chat: un paciente con sesión iniciada puede escribirle a un especialista verificado '
@@ -291,8 +311,14 @@ CLAUSULAS_PRIVACIDAD = [
         'cédula profesional y fotos de su título y de su cédula. También se guarda su horario '
         'de atención, el estado de su verificación y, si se rechaza, el motivo.',
         'De las citas: paciente, especialista, fecha y hora, estado (solicitada, confirmada, '
-        'rechazada, cancelada o completada) y, si se reprogramó, la hora anterior y quién la '
-        'cambió.',
+        'rechazada, cancelada o completada), si se reprogramó, la hora anterior y quién la '
+        'cambió, y, si escribiste uno válido, el código de descuento que se aplicó.',
+        'De los códigos de descuento: el código, el beneficio, a quién va dirigido, la '
+        'vigencia, el especialista al que se propuso, la cuenta de Marketing que lo creó, su '
+        'estado (propuesto, contrapropuesta, aceptado o rechazado) y cuándo se aceptó o '
+        'rechazó, y en qué citas se usó. De su negociación: cada paso, con quién lo dio, '
+        'cuándo, los términos propuestos, qué cambió y la nota que se escribió. Los códigos y su '
+        'historial no guardan datos del paciente.',
         'De las reseñas: la cita calificada, las estrellas (de 1 a 5), el comentario si lo '
         'escribes, si pediste publicarla sin tu nombre, la fecha y, si se ocultó, el motivo, '
         'quién la ocultó y cuándo. De los comentarios a una reseña: quién lo escribió, el '
@@ -308,7 +334,8 @@ CLAUSULAS_PRIVACIDAD = [
         'desde dónde se reportó (perfil o chat) y, si fue desde un chat, a qué conversación se '
         'refiere.',
         'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
-        'sesión, contadores temporales por dirección IP para limitar intentos, y las cookies '
+        'sesión, contadores temporales por dirección IP o por cuenta para limitar intentos (por '
+        'ejemplo, de códigos de descuento no válidos), y las cookies '
         'necesarias para mantener tu sesión y proteger los formularios. Physio no usa cookies '
         'de publicidad ni de analítica.',
         'Physio no te pide diagnósticos, estudios médicos ni tu expediente clínico.',
@@ -333,7 +360,8 @@ CLAUSULAS_PRIVACIDAD = [
         'al iniciar sesión; mostrar el perfil público de los especialistas verificados; '
         'verificar a los especialistas; permitirte solicitar, reprogramar, cancelar y dar '
         'seguimiento a tus citas, y dar a conocer al especialista que elijas tu nombre y los '
-        'datos de la cita; permitirte conversar por chat con un especialista y entregarle tus '
+        'datos de la cita; aplicar a tu cita el código de descuento que escribas y mostrar su '
+        'beneficio a ti y al especialista; permitirte conversar por chat con un especialista y entregarle tus '
         'mensajes; publicar las reseñas y comentarios que escribas y calcular el '
         'promedio de cada especialista; enviarte por correo tu usuario o el enlace para recuperar tu '
         'contraseña cuando lo pidas; atender tus reportes de Ayuda; proteger la plataforma '
@@ -342,8 +370,11 @@ CLAUSULAS_PRIVACIDAD = [
         'Finalidad que requiere tu consentimiento expreso: tratar tus datos personales '
         'sensibles (de salud) para las finalidades anteriores. Sin ese consentimiento no '
         'podemos gestionar tus citas, por lo que es obligatorio para crear una cuenta.',
-        'Physio no usa tus datos para publicidad, mercadotecnia, perfilamiento ni los vende. Si '
-        'en el futuro quisiera usarlos para una finalidad distinta, te pedirá antes un nuevo '
+        'Physio no usa tus datos para publicidad, mercadotecnia, perfilamiento ni los vende. '
+        'Los códigos de descuento no usan tus datos: Marketing los crea para un especialista y '
+        'solo ve en cuántas citas solicitadas, confirmadas o completadas se usó cada uno, nunca '
+        'quién lo usó. Si en el futuro Physio '
+        'quisiera usar tus datos para una finalidad distinta, te pedirá antes un nuevo '
         'consentimiento.',
     )),
     Clausula('Documentos de especialistas', (
@@ -368,8 +399,13 @@ CLAUSULAS_PRIVACIDAD = [
         'plataforma para verificar especialistas, atender reportes escalados y moderar, incluidos '
         'los chats. Consultar un chat no marca los mensajes como leídos ni avisa a los '
         'participantes. La persona reportada no ve los reportes en su contra ni quién los '
-        'envió. Si en '
-        'el futuro existe personal de Marketing, solo tendrá acceso a los códigos de descuento.',
+        'envió. El personal de Marketing solo tiene acceso a los códigos de descuento que crea, '
+        'al nombre y la especialidad del especialista al que los propone y al número de veces '
+        'que se usó cada código; no ve pacientes, citas, chats ni documentos de verificación. '
+        'El historial de la negociación de un código, con sus notas, solo lo ven el '
+        'especialista dueño del código y la cuenta de Marketing que lo creó; el Administrador '
+        'puede consultarlo en modo de solo lectura para moderar. El paciente y el '
+        'especialista ven el código, el beneficio y a quién va dirigido en su cita.',
         'Cualquier persona, con o sin cuenta, puede ver el perfil público de un especialista '
         'verificado: nombre, foto, especialidad, ubicación y dirección del consultorio, '
         'precios, edad (si registró su fecha de nacimiento), credenciales, trayectoria, horario '
@@ -435,7 +471,8 @@ CLAUSULAS_PRIVACIDAD = [
         'y las conversaciones se borran también para la otra parte: si un '
         'especialista elimina su cuenta, sus pacientes dejan de ver esas citas y esos chats, y '
         'se borran las reseñas que recibió; si un paciente elimina su cuenta, se borran sus '
-        'reseñas y el especialista deja de ver esos chats.',
+        'reseñas y el especialista deja de ver esos chats. Si un especialista elimina su '
+        'cuenta, también se borran sus códigos de descuento y el historial de su negociación.',
         'Mientras existan las dos cuentas, los mensajes del chat se conservan para que ambas '
         'personas puedan consultarlos.',
         'Las reseñas y comentarios ocultos por el Administrador se conservan, sin mostrar su '
@@ -444,8 +481,8 @@ CLAUSULAS_PRIVACIDAD = [
         'hayas enviado desde Ayuda o contra un usuario (con su correo de contacto, descripción '
         'e imágenes), los reportes en tu contra (sin tu cuenta ligada), los '
         'registros técnicos de inicio de sesión y el historial de cambios del panel de '
-        'administración. Los contadores temporales por dirección IP se borran solos en una '
-        'hora.',
+        'administración. Los contadores temporales por dirección IP o por cuenta se borran '
+        'solos en una hora.',
         'Los datos que se conservan solo se usan para atender reportes, para la seguridad de '
         'la plataforma y para cumplir obligaciones legales, y se suprimirán cuando dejen de ser '
         'necesarios para esas finalidades.',
@@ -456,7 +493,8 @@ CLAUSULAS_PRIVACIDAD = [
         'Contraseñas guardadas cifradas con un algoritmo diseñado para ser lento de adivinar; '
         'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
         'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, de mensajes '
-        'por minuto en el chat y de reportes a usuarios por día; cierre '
+        'por minuto en el chat, de reportes a usuarios por día y de códigos de descuento no '
+        'válidos por hora; cierre '
         f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
         'los formularios contra envíos desde otros sitios.',
         'Cada pantalla que muestra o cambia una cita, un chat, un documento, un perfil, una '

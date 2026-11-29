@@ -3,7 +3,7 @@
 Documento para el abogado que revisará los textos antes de publicar la app.
 
 - **Textos revisados:** `usuarios/legal.py` (se muestran en `/terminos/` y `/privacidad/`).
-- **Fecha de los textos:** 27 de noviembre de 2026 (se agregaron las reseñas y comentarios, y después el chat).
+- **Fecha de los textos:** 28 de noviembre de 2026 (se agregaron las reseñas y comentarios, el chat, el reporte de usuarios y, por último, los códigos de descuento y el rol de Marketing).
 - **Qué es este documento:** por cada sección, en qué artículo se basa, qué hace la app hoy (revisado en el código) y qué falta decidir. **No es una opinión legal.** Lo escribió el equipo de desarrollo para facilitar la revisión.
 
 ## Fuentes oficiales consultadas
@@ -34,14 +34,10 @@ Se cambian en un solo lugar: las constantes `RESPONSABLE`, `DOMICILIO`, `CORREO_
 
 ## Funciones que todavía no existen en la app
 
-El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Las reseñas, el chat y el reporte de usuarios ya existen** (ver Términos, secciones 6 y 7). **Los demás no existen hoy en el código:**
+El encargo pedía describir el chat, las reseñas, los códigos de descuento, el reporte de usuarios y el rol de Marketing. **Hoy todas existen** (ver Términos, secciones 5, 6 y 7, y Privacidad, secciones 2, 4, 6, 9 y 10). Ya no hay menciones de "todavía no disponible" en los textos.
 
-- `Cita.codigo` es un número sin usar.
-- Los roles son paciente, especialista, soporte y administrador.
-
-Para no describir como real algo que no existe, los textos los mencionan como **"todavía no disponible"**, con las reglas que aplicarán y el compromiso de actualizar los textos antes de activarlos.
-
-**Decisión pendiente:** ¿se publican así, o se quitan esas menciones hasta que existan?
+- **Códigos de descuento (RF-19, RF-20):** modelo `CodigoDescuento` y `Cita.codigo` (llave foránea). Reglas en `usuarios/promociones.py`.
+- **Rol de Marketing:** `Usuario.Rol.MARKETING`. Lo asigna el administrador desde el panel.
 
 ---
 
@@ -72,7 +68,10 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Modelo `PerfilEspecialista`:** especialidad, estado, ciudad, municipio, dirección, precios, fecha de nacimiento, credenciales, trayectoria, foto, estado de verificación y motivo de rechazo.
   - **Modelo `SolicitudVerificacion`:** número de cédula y fotos del título y de la cédula.
   - **Modelo `HorarioAtencion`.**
-  - **Modelo `Cita`:** paciente, especialista, fecha y hora, estado, hora anterior y quién reprogramó.
+  - **Modelo `Cita`:** paciente, especialista, fecha y hora, estado, hora anterior, quién reprogramó y `codigo` (el código de descuento aplicado, si hubo).
+  - **Modelo `CodigoDescuento`:** código (único, en mayúsculas), beneficio (texto de hasta 150 caracteres), `dirigido_a` (opcional, hasta 80), vigencia de inicio y fin, estado (propuesto, contrapropuesta, aceptado o rechazado), especialista, `creado_por` (cuenta de Marketing), fecha de creación y `fecha_respuesta`. No guarda datos de pacientes.
+  - **Modelo `PropuestaCodigo` (historial de la negociación):** código, autor (Marketing o el especialista; `SET_NULL` si se borra su cuenta), tipo de paso, términos de ese paso, `cambios` (texto que arma el servidor) y `nota` (texto libre de hasta 300 caracteres). Solo se agregan renglones; nadie los edita.
+  - **Contador de códigos no válidos:** en la caché, por cuenta (no por IP), de 1 hora.
   - **Modelos `Incidencia` e `ImagenIncidencia`:** correo de contacto, descripción, hasta 3 imágenes, reportante, notas.
   - **Reportes de usuario (misma tabla `Incidencia`, tipo "reporte de usuario"):** además, `usuario_reportado`, `motivo_reporte` (lista cerrada), `origen_reporte` (perfil o chat) y `conversacion` (si se reportó desde un chat).
   - **Modelo `Resena`:** cita (única: una reseña por cita), calificación de 1 a 5, comentario opcional de hasta 500 caracteres, `anonima` ("Publicar sin mi nombre"), fecha, `visible`, y al ocultarla: `motivo_oculta`, `oculta_por` y `oculta_en`.
@@ -114,7 +113,10 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Finalidades necesarias:** cuenta, inicio de sesión, perfil público, verificación, citas, correos de recuperación, incidencias, seguridad, moderación y obligaciones legales.
   - **Finalidad con consentimiento expreso:** el tratamiento de los datos sensibles.
   - **Finalidades secundarias:** ninguna. No hay publicidad ni analítica.
-- **Pendiente:** si después se usan los códigos de descuento con fines de mercadotecnia, habrá que agregar una finalidad secundaria con un mecanismo para negarse.
+  - **Códigos de descuento:** aplicar el código a la cita es una finalidad necesaria (lo pide el propio paciente al escribirlo). Marketing no recibe datos de pacientes: solo el número de usos de cada código (`promociones.contar_usos`: cuenta solo las citas solicitadas, confirmadas o completadas; las canceladas y rechazadas no).
+- **Pendiente:**
+  - Hoy los códigos no usan datos de pacientes. Si después Marketing quisiera enviar códigos a pacientes (por correo, por ejemplo) o ver quién los usa, habrá que agregar una finalidad secundaria con un mecanismo para negarse (art. 15, fr. III) y respetar el art. 76 Bis, fr. VI LFPC.
+  - ¿El número de usos de un código, que es un dato agregado, puede revelar algo de un paciente cuando el número es muy pequeño (por ejemplo, 1)?
 
 ### 5. Documentos de especialistas
 
@@ -153,7 +155,9 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - Proveedores de alojamiento y correo: identificarlos y firmar contratos de encargo. La ley no define "remisión" ni regula al encargado más allá del art. 2, fr. XII y XX.
   - ¿Alojarse en el extranjero implica transferencia internacional?
   - Google Fonts: se recomienda alojar la fuente en el propio servidor para evitar compartir la IP. Es un cambio técnico pequeño en `base.html`, fuera del alcance de esta rama.
-  - Rol de Marketing: no existe. Se dejó una frase condicional.
+  - **Marketing (ya existe):** solo entra a `/marketing/`. Ve los códigos que él creó, el nombre y la especialidad del especialista (datos que ya son públicos en su perfil) y el número de usos. Recibe 403 o 404 en citas, chats, documentos, el panel de Soporte y "Mis promociones", y no es `is_staff`, así que no entra al panel de administración. Hay pruebas que lo confirman (`usuarios/tests_promociones.py`).
+  - **Paciente y especialista:** ven el código, el beneficio y "dirigido a" en la cita ("Mis citas" y "Citas"). El paciente también los ve en "Confirmar cita" con el botón "Aplicar código" (cuenta para el límite de intentos).
+  - **Negociación:** en la app, el historial y las notas solo los ven el especialista dueño y la cuenta de Marketing que creó el código (cualquier otro recibe 404 o 403). El administrador lo consulta en el panel, dentro de la página de cada código, en solo lectura (`PropuestaCodigoInline`: no puede agregar, cambiar ni borrar pasos). No es un chat: no hay mensajes libres fuera de la nota de cada propuesta.
   - Hoy el Administrador puede ver todo lo que su permiso de Django le permita. ¿Hace falta una política interna escrita de accesos?
 
 ### 7. Tus derechos ARCO
@@ -198,6 +202,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 - **En la app:**
   - **Eliminación inmediata:** `EliminarCuentaView` hace `usuario.delete()` al instante. Por CASCADE se borran el perfil, la foto, las solicitudes con sus archivos, el horario y **todas las citas**, también las del otro participante. Con cada cita se borra su reseña y, con la reseña, sus comentarios. Los comentarios del paciente también se borran con su cuenta. Las **conversaciones del chat** y todos sus mensajes se borran también para la otra persona.
   - **Chat:** los mensajes se conservan mientras existan las dos cuentas. No hay un plazo de borrado automático ni el usuario puede borrar un mensaje suelto.
+  - **Códigos de descuento:** se borran con la cuenta del especialista (CASCADE), junto con su historial de negociación. Si se borra la cuenta de quien escribió un paso, el paso se queda sin autor. Si se borra la cuenta de Marketing que los creó, se quedan sin `creado_por` (SET_NULL). Si se borra la cita, el código se queda y su número de usos baja. Los códigos vencidos no se borran nunca.
   - **Reseñas ocultas:** se conservan (con `visible = False`, motivo, quién y cuándo) mientras existan la cita y las cuentas. El administrador no las puede borrar desde el panel, solo ocultar o mostrar.
   - **Lo que se conserva (`SET_NULL`):**
     - Incidencias: correo de contacto, descripción, imágenes y notas. También los reportes de usuario: si se borra la cuenta del reportado o la conversación, el reporte se queda sin esa referencia.
@@ -220,6 +225,7 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Límites por IP:** 5 por hora en recuperar contraseña, Olvidé mi usuario e incidencias.
   - **Reportes de usuario:** máximo 5 por persona al día (hora de México) y uno abierto a la vez por pareja (`usuarios/reportes.py`), revisado dentro de la transacción que guarda el reporte.
   - **Chat:** máximo 30 mensajes por minuto por usuario (`MAX_MENSAJES_POR_MINUTO` en `usuarios/chat.py`), revisado dentro de la transacción que guarda el mensaje. El texto siempre se escapa.
+  - **Códigos de descuento:** máximo 5 códigos no válidos por cuenta en una hora (`MAX_INTENTOS_FALLIDOS` en `usuarios/promociones.py`). Después no se revisa ningún código durante esa hora. El aviso de "no válido" es el mismo sea cual sea la causa, para no revelar si un código existe para otro especialista. El código se vuelve a revisar dentro de la transacción que guarda la cita.
   - **Sesión:** se cierra tras 30 minutos sin actividad, con aviso previo.
   - **Formularios:** protección CSRF.
   - **Permisos:** cada objeto se comprueba por dueño o permiso; a los demás se responde 404.
@@ -303,9 +309,21 @@ Para no describir como real algo que no existe, los textos los mencionan como **
   - **Cancelar:** ambos pueden, antes de que empiece la cita.
   - **Completar:** solo el especialista, cuando la cita ya terminó.
   - **Textos sincronizados:** los números del texto se leen de esas constantes.
+  - **Códigos de descuento (RF-19, RF-20, `usuarios/promociones.py`, `usuarios/views_promociones.py`):**
+    - Marketing crea el código en `/marketing/` para un especialista verificado y activo: código único de 6 a 20 letras, números o guiones (se guarda en mayúsculas), beneficio en texto y vigencia (empieza hoy o después y dura como máximo un año). Nace "propuesto"; el estado y quién lo creó los pone el servidor.
+    - El especialista lo acepta, lo rechaza o propone cambios (beneficio, vigencia, dirigido a y una nota de hasta 300 caracteres) en "Mis promociones", mientras esté propuesto y no haya vencido (`CodigoDescuento.responder` y `promociones.contraproponer`, con `select_for_update`).
+    - En una contrapropuesta, Marketing la acepta (el código queda aceptado con esos cambios), la rechaza o envía otra propuesta (vuelve a "propuesto"). Aceptado y rechazado son finales. Las fechas de cualquier propuesta siguen las reglas de crear (inicio hoy o después, fin igual o posterior, máximo un año), sin límite de qué tan lejos empieza.
+    - Cada paso queda en `PropuestaCodigo`.
+    - El paciente lo escribe, si quiere, en "Confirmar cita". Vale solo si es del mismo especialista, está aceptado, su vigencia ya empezó y la fecha de la cita está dentro de ella. Si no vale, no se guarda la cita y se muestra un aviso.
+    - La app no cobra: el beneficio es un texto que ven el paciente y el especialista en la cita.
+    - **Reprogramar:** si la fecha nueva queda fuera de la vigencia del código, la pantalla "Antes / Ahora" lo avisa antes de confirmar (con el beneficio que se pierde) y, al confirmar, `citas.reprogramar` quita el código de la cita dentro de la misma transacción. Vale igual si reprograma el paciente o el especialista.
 - **Pendiente:**
-  - **Códigos de descuento:** no existen. El texto los anuncia conforme al art. 48 LFPC.
-  - ¿Quién responde si un especialista no respeta un descuento? Según el art. 50 LFPC, responde el autor de la promoción.
+  - **Promoción (art. 48 LFPC):** cada código muestra su beneficio y su vigencia. ¿Basta un texto libre de beneficio, o hay que exigir que indique condiciones y restricciones (por ejemplo, "solo primera consulta")?
+  - **Clave:** ¿quién responde si un especialista no respeta un descuento que aceptó? Según el art. 50 LFPC responde el autor de la promoción. ¿Es Physio (Marketing lo propone) o el especialista (lo acepta y lo aplica)? Los Términos dicen que el especialista aplica el beneficio, pero no le imponen expresamente la obligación de respetarlo.
+  - Si el **especialista** reprograma una cita con código a una fecha fuera de la vigencia, el paciente pierde el beneficio por una decisión que no tomó (solo se le avisa con el cambio en Mis citas). ¿Debe el especialista respetar el beneficio en ese caso, o hace falta pedirle confirmación al paciente?
+  - El especialista no puede cancelar un código que ya aceptó. ¿Hace falta esa opción y qué pasa con las citas que ya lo usaron?
+  - **Negociación:** el historial (con notas de texto libre) se conserva mientras exista el código, sin plazo. ¿Basta, o debe borrarse al vencer el código? ¿Las notas entre Physio y el especialista requieren algún aviso propio (son datos del especialista como cliente de Physio, no del paciente)?
+  - "Dirigido a" es texto libre (por ejemplo, "Adultos mayores"). Si se usa para limitar a quién aplica, ¿puede considerarse una condición discriminatoria (art. 58 LFPC)? ¿Hace falta revisar los textos antes de publicarlos?
 
 ### 6. Chat y moderación
 
@@ -394,6 +412,6 @@ Para no describir como real algo que no existe, los textos los mencionan como **
 6. Mecanismo para avisar los cambios y pedir una nueva aceptación (art. 15, fr. VI LFPDPPP; art. 90, fr. I LFPC).
 7. Si comunicar los datos de la cita al especialista es una transferencia y qué requiere.
 8. Edad mínima y menores de edad.
-9. Si se publican las menciones a funciones que todavía no existen.
+9. Quién responde por los descuentos de los códigos (art. 50 LFPC) y si el beneficio necesita condiciones escritas (art. 48 LFPC).
 10. Proveedores (alojamiento, correo, Google Fonts) y sus contratos de encargo.
 11. Condiciones para que el Administrador lea chats con datos de salud y si se debe registrar quién los leyó.

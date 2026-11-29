@@ -1,0 +1,5 @@
+{% comment %}
+  Estado de un código con texto y estilo de borde (no solo color).
+  Uso: {% include 'promociones/estado.html' with codigo=codigo %}
+  Va en una sola línea para que el texto quede sin espacios de más.
+{% endcomment %}<span class="estado-codigo estado-codigo-{{ codigo.estado }}">{{ codigo.get_estado_display }}</span>

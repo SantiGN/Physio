@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  "Mis promociones" del especialista (RF-20). Solo SUS códigos, en pestañas con
+  conteo (?pestana=, lista cerrada). Cada tarjeta: promociones/tarjeta.html.
+  No hay diseño de esta pantalla: sigue el estilo de "Citas" (tarjetas crema).
+{% endcomment %}
+
+{% block titulo %}Mis promociones{% endblock %}
+
+{% block contenido %}
+  {% include 'promociones/estilos.html' %}
+  <h1>Mis promociones</h1>
+  <p class="nota">Marketing de Physio te propone códigos de descuento. Puedes aceptarlos, rechazarlos o proponer cambios. Si aceptas uno, tus pacientes pueden escribirlo al confirmar una cita contigo dentro de su vigencia. La app no cobra: tú aplicas el beneficio en la consulta.</p>
+
+  {% include 'promociones/pestanas.html' with etiqueta='Mis códigos por estado' %}
+
+  {% if pagina.object_list %}
+    {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de códigos' ancla='codigos' %}
+    <ul class="citas">
+      {% for codigo in pagina.object_list %}
+        {% include 'promociones/tarjeta.html' with codigo=codigo lado=lado hoy=hoy %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="nota">No tienes códigos en esta pestaña.</p>
+  {% endif %}
+{% endblock %}

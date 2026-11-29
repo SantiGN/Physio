@@ -4,11 +4,16 @@
   Confirmar cita (RF-08, CU-09). Solo llega aquí un paciente con un horario libre real.
   Del especialista se muestran solo datos públicos del perfil: nunca correo ni usuario.
   "Confirmar cita" manda POST (con token CSRF) y el servidor vuelve a revisar todo.
+  "Código de descuento" es opcional (RF-20). Si no vale, la vista vuelve a mostrar
+  esta pantalla con el aviso debajo del campo y no guarda nada.
+  "Aplicar código" (accion=aplicar) solo revisa el código (cuenta como intento) y
+  muestra su beneficio, a quién va dirigido y su vigencia, sin guardar la cita.
 {% endcomment %}
 
 {% block titulo %}Confirmar cita{% endblock %}
 
 {% block contenido %}
+  {% include 'promociones/estilos.html' %}
   {% with usuario=perfil.usuario %}
   <h1>Confirmar cita</h1>
   <p class="nota">Revisa los datos antes de enviar tu solicitud.</p>
@@ -36,7 +41,19 @@
       <input type="hidden" name="perfil" value="{{ perfil.pk }}">
       <input type="hidden" name="fecha" value="{{ fecha_iso }}">
       <input type="hidden" name="hora" value="{{ hora_iso }}">
-      <button type="submit" class="boton boton-principal">Confirmar cita</button>
+      <div class="formulario">
+        {% include 'includes/campo.html' with campo=form.codigo %}
+        {# Va primero: al pulsar Enter en el campo, se aplica el código (no se confirma) #}
+        <button type="submit" name="accion" value="aplicar" class="boton boton-secundario">Aplicar código</button>
+        {% if codigo_aplicado %}
+          <div class="aviso codigo-aplicado" role="status" id="codigo-aplicado">
+            <p><strong>Código {{ codigo_aplicado.codigo }}:</strong> {{ codigo_aplicado.beneficio }}</p>
+            {% if codigo_aplicado.dirigido_a %}<p><strong>Dirigido a:</strong> {{ codigo_aplicado.dirigido_a }}</p>{% endif %}
+            <p>Vigente del {{ codigo_aplicado.vigencia_inicio|date:"j \d\e F"|lower }} al {{ codigo_aplicado.vigencia_fin|date:"j \d\e F \d\e Y"|lower }}. Se guardará en tu cita al confirmarla; el especialista aplica el beneficio en la consulta.</p>
+          </div>
+        {% endif %}
+        <button type="submit" class="boton boton-principal">Confirmar cita</button>
+      </div>
     </form>
     {# Cancelar: no guarda nada y vuelve al calendario de este especialista #}
     <a class="boton boton-secundario" href="{{ url_agendar }}">Cancelar</a>

@@ -1,0 +1,5 @@
+{% comment %}
+  Código de descuento que se aplicó a una cita (RF-20). Lo ven el paciente (Mis citas)
+  y el especialista (Citas). La app no cobra: el beneficio es solo un texto.
+  Uso: {% include 'includes/codigo_cita.html' with cita=cita %}
+{% endcomment %}{% if cita.codigo %}<p class="cita-nota cita-codigo"><strong>Código de descuento {{ cita.codigo.codigo }}:</strong> {{ cita.codigo.beneficio }}{% if cita.codigo.dirigido_a %} (dirigido a: {{ cita.codigo.dirigido_a }}){% endif %}</p>{% endif %}
