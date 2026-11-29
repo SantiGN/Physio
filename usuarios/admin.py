@@ -20,6 +20,12 @@ from .models import (
     PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 
+# Sin el enlace "Ver el sitio" de arriba: el administrador trabaja solo en el panel
+# (las páginas de la app lo regresan aquí, usuarios/middleware.py). "Cambiar
+# contraseña" y "Cerrar sesión" son los enlaces que ya trae el panel de Django.
+admin.site.site_url = None
+
+
 @admin.register(Usuario)
 class UsuarioAdmin(UserAdmin):
     # Formulario para editar un usuario existente
@@ -544,9 +550,11 @@ class SolicitudVerificacionAdmin(admin.ModelAdmin):
         solicitud = self.get_object(request, unquote(object_id))
         if solicitud is not None and self.puede_revisar(request):
             contexto['solicitud'] = solicitud
+            # Los botones llevan los filtros de la lista (_changelist_filters): así,
+            # después de aprobar o rechazar, "Regresar" y la lista siguen filtrados.
             contexto['urls_revision'] = {
-                nombre: reverse(f'admin:usuarios_solicitudverificacion_{nombre}',
-                                args=[solicitud.pk])
+                nombre: self._con_filtros(request, reverse(
+                    f'admin:usuarios_solicitudverificacion_{nombre}', args=[solicitud.pk]))
                 for nombre in ('aprobar', 'rechazar', 'volver_a_pendiente')
             }
         return super().change_view(request, object_id, form_url, contexto)
@@ -572,13 +580,20 @@ class SolicitudVerificacionAdmin(admin.ModelAdmin):
             raise Http404
         return solicitud
 
-    def _url_detalle(self, solicitud):
-        return reverse('admin:usuarios_solicitudverificacion_change', args=[solicitud.pk])
+    def _con_filtros(self, request, url):
+        """La misma dirección con los filtros de la lista que traía la página
+        (?_changelist_filters=..., lo arma Django con get_preserved_filters)."""
+        filtros = self.get_preserved_filters(request)
+        return f'{url}?{filtros}' if filtros else url
+
+    def _url_detalle(self, solicitud, request=None):
+        url = reverse('admin:usuarios_solicitudverificacion_change', args=[solicitud.pk])
+        return self._con_filtros(request, url) if request is not None else url
 
     def vista_aprobar(self, request, pk):
         solicitud = self._solicitud_para_revisar(request, pk)
         self.aplicar(request, [solicitud], 'aprobar')
-        return redirect(self._url_detalle(solicitud))
+        return redirect(self._url_detalle(solicitud, request))
 
     def vista_rechazar(self, request, pk):
         return self._vista_con_motivo(request, pk, 'rechazar')
@@ -593,13 +608,13 @@ class SolicitudVerificacionAdmin(admin.ModelAdmin):
         if not se_puede:
             self.message_user(request, 'Esta acción no aplica al estado actual de la solicitud.',
                               messages.WARNING)
-            return redirect(self._url_detalle(solicitud))
+            return redirect(self._url_detalle(solicitud, request))
         form = MotivoForm(request.POST if request.method == 'POST' else None)
         if request.method == 'POST' and form.is_valid():
             self.aplicar(request, [solicitud], accion, form.cleaned_data['motivo'])
-            return redirect(self._url_detalle(solicitud))
+            return redirect(self._url_detalle(solicitud, request))
         return self.pantalla_motivo(request, form, [solicitud], accion,
-                                    cancelar=self._url_detalle(solicitud))
+                                    cancelar=self._url_detalle(solicitud, request))
 
     # --- Lógica común de acciones y botones ---
 
@@ -673,19 +688,53 @@ class SolicitudVerificacionAdmin(admin.ModelAdmin):
         return self._accion_con_motivo(request, queryset, 'volver_a_pendiente')
 
 
-# --- Desbloquear cuentas (django-axes) ---
-# Para desbloquear: Intentos de acceso -> marcar la fila -> acción "Eliminar".
-# Se quita date_hierarchy del admin original: necesita las tablas de zonas horarias
-# de MariaDB y, sin ellas, la pantalla se rompe.
-from axes.admin import AccessAttemptAdmin as AxesAccessAttemptAdmin  # noqa: E402
-from axes.models import AccessAttempt  # noqa: E402
+# --- Intentos y registros de acceso (django-axes) ---
+# django-axes registra sus pantallas con date_hierarchy (la barra de años/meses/días
+# arriba de la lista). Esa barra le pide a MariaDB convertir fechas de zona horaria
+# (CONVERT_TZ) y, en Windows sin las tablas de zonas horarias instaladas, MariaDB
+# devuelve NULL y Django falla con "Database returned an invalid datetime value".
+# En vez de depender de cargar esas tablas, las registramos otra vez SIN
+# date_hierarchy. Se quedan los filtros (incluido el de fecha, que no usa CONVERT_TZ)
+# y la búsqueda. Todo es solo lectura.
+# Para desbloquear una cuenta: Intentos de acceso -> marcar la fila -> acción
+# "Eliminar" (es lo único que se puede borrar; los registros no).
+from axes import admin as axes_admin  # noqa: E402
+from axes import models as axes_modelos  # noqa: E402
 
-admin.site.unregister(AccessAttempt)
+
+def registrar_sin_date_hierarchy(nombre_modelo, nombre_admin, puede_borrar=False):
+    """Vuelve a registrar un admin de axes sin date_hierarchy y en solo lectura.
+
+    Si esa versión de axes no tiene el modelo (o no registró su admin), no hace nada.
+    """
+    modelo = getattr(axes_modelos, nombre_modelo, None)
+    admin_original = getattr(axes_admin, nombre_admin, None)
+    if modelo is None or admin_original is None or not admin.site.is_registered(modelo):
+        return None
+
+    class SoloLecturaAdmin(admin_original):
+        date_hierarchy = None
+
+        def has_add_permission(self, request):
+            return False
+
+        def has_change_permission(self, request, obj=None):
+            return False  # el detalle se ve en modo lectura
+
+        def has_delete_permission(self, request, obj=None):
+            return puede_borrar and super().has_delete_permission(request, obj)
+
+    SoloLecturaAdmin.__name__ = nombre_admin
+    admin.site.unregister(modelo)
+    admin.site.register(modelo, SoloLecturaAdmin)
+    return SoloLecturaAdmin
 
 
-@admin.register(AccessAttempt)
-class AccessAttemptAdmin(AxesAccessAttemptAdmin):
-    date_hierarchy = None
+# Intentos de acceso: sí se pueden borrar (así se desbloquea una cuenta)
+AccessAttemptAdmin = registrar_sin_date_hierarchy(
+    'AccessAttempt', 'AccessAttemptAdmin', puede_borrar=True)
+AccessLogAdmin = registrar_sin_date_hierarchy('AccessLog', 'AccessLogAdmin')
+AccessFailureLogAdmin = registrar_sin_date_hierarchy('AccessFailureLog', 'AccessFailureLogAdmin')
 
 
 # --- Incidencias de Ayuda: el administrador atiende las que Soporte escaló ---

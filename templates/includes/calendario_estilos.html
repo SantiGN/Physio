@@ -1,0 +1,7 @@
+{% load static %}{% comment %}
+  Hoja de estilos del calendario completo (includes/calendario.html). Va en el <head>:
+  Agendar cita y Reprogramar del especialista la incluyen en {% block estilos %}.
+  Versión: en desarrollo VERSION_ESTATICOS ('?v=<número>') cambia sola al guardar el
+  archivo. En producción vale vacío y queda ?v=3 (y la huella de ManifestStaticFilesStorage),
+  así nunca salen dos ?v= juntos.
+{% endcomment %}<link rel="stylesheet" href="{% static 'css/calendario.css' %}{{ VERSION_ESTATICOS|default:'?v=3' }}">

@@ -10,8 +10,11 @@
 
 {% block titulo %}Chat{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'chat/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <h1>Chat</h1>
 
   {% if conversaciones %}

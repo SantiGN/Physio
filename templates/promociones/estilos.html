@@ -1,5 +1,5 @@
 {% load static %}{% comment %}
-  Estilos de promociones (panel de Marketing y "Mis promociones").
-  Se carga desde el contenido porque base.html todavía no tiene un bloque para
-  estilos extra en el <head> (igual que ayuda/estilos.html y reportes/estilos.html).
-{% endcomment %}<link rel="stylesheet" href="{% static 'css/promociones.css' %}">
+  Estilos de promociones (panel de Marketing, "Mis promociones" y Confirmar cita).
+  Va en el <head>: cada página lo incluye dentro de {% block estilos %} (base.html).
+  VERSION_ESTATICOS hace que el navegador baje el archivo nuevo al cambiarlo.
+{% endcomment %}<link rel="stylesheet" href="{% static 'css/promociones.css' %}{{ VERSION_ESTATICOS }}">

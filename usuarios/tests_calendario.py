@@ -287,20 +287,25 @@ class SinComentariosVisiblesTests(TarjetaBase, ReprogramarBase):
 
 
 class VersionDeArchivosTests(TarjetaBase, ReprogramarBase):
-    """calendario.css y calendario.js llevan ?v= para que el navegador no use copias viejas."""
+    """calendario.css y calendario.js llevan ?v= para que el navegador no use copias viejas.
+
+    En desarrollo la versión la pone VERSION_ESTATICOS (sola). En producción y en las
+    pruebas (DEBUG=False) VERSION_ESTATICOS está vacío y queda el ?v= fijo de respaldo.
+    """
 
     def version(self, plantilla, archivo):
         texto = (PLANTILLAS / 'includes' / plantilla).read_text('utf-8')
-        encontrada = re.search(re.escape(archivo) + r"' %\}\?v=(\d+)", texto)
+        encontrada = re.search(
+            re.escape(archivo) + r"' %\}\{\{ VERSION_ESTATICOS\|default:'\?v=(\d+)' \}\}", texto)
         self.assertIsNotNone(encontrada, f'{plantilla} debe cargar {archivo} con ?v=')
         return encontrada.group(1)
 
     def test_las_dos_versiones_son_iguales(self):
-        self.assertEqual(self.version('calendario.html', 'css/calendario.css'),
+        self.assertEqual(self.version('calendario_estilos.html', 'css/calendario.css'),
                          self.version('calendario_script.html', 'js/calendario.js'))
 
     def test_las_paginas_cargan_los_archivos_con_version(self):
-        v = self.version('calendario.html', 'css/calendario.css')
+        v = self.version('calendario_estilos.html', 'css/calendario.css')
         cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
         css = f'<link rel="stylesheet" href="/static/css/calendario.css?v={v}">'
         js = f'<script src="/static/js/calendario.js?v={v}"></script>'
@@ -320,7 +325,8 @@ class VersionDeArchivosTests(TarjetaBase, ReprogramarBase):
                 self.assertNotIn('js/calendario.js"', html)  # ninguna etiqueta sin versión
                 if con_css:
                     self.assertEqual(html.count(css), 1)
-                    # El CSS va antes que la tarjeta
+                    # El CSS va en el <head> (antes que la tarjeta)
+                    self.assertLess(html.index(css), html.index('</head>'))
                     self.assertLess(html.index(css), html.index('data-barra-cita'))
                 else:
                     self.assertNotIn('calendario.css', html)

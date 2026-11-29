@@ -77,6 +77,6 @@
 {% block regresar %}{% include 'includes/regresar.html' with destino='registro' %}{% endblock %}
 
 {% block scripts %}
-  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
-  <script src="{% static 'js/especialidad.js' %}"></script>
+  <script src="{% static 'js/mostrar-contrasena.js' %}{{ VERSION_ESTATICOS }}"></script>
+  <script src="{% static 'js/especialidad.js' %}{{ VERSION_ESTATICOS }}"></script>
 {% endblock %}

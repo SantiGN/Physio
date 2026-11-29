@@ -12,8 +12,11 @@
 
 {% block titulo %}Confirmar cita{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'promociones/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   {% with usuario=perfil.usuario %}
   <h1>Confirmar cita</h1>
   <p class="nota">Revisa los datos antes de enviar tu solicitud.</p>

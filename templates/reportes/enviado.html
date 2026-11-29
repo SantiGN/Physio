@@ -10,8 +10,11 @@
 
 {% block titulo %}Recibimos tu reporte{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'ayuda/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <div class="pantalla-titulo">
     <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=url_regresar compacto=True %}</div>
   </div>

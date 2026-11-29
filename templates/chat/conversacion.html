@@ -14,8 +14,12 @@
 
 {% block titulo %}Chat con {{ otro.get_full_name }}{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'chat/estilos.html' %}
+  {% if url_reportar %}{% include 'reportes/estilos.html' %}{% endif %}
+{% endblock %}
+
+{% block contenido %}
   <div class="pantalla-titulo chat-cabecera">
     <div class="atras">{% include 'includes/regresar.html' with destino='chat' url=regresar_url compacto=True %}</div>
     <div class="chat-cabecera-datos">
@@ -26,7 +30,6 @@
     </div>
     {# Botón "!" para reportar a la otra persona (RF-18). El texto "Reportar" es para lectores de pantalla. #}
     {% if url_reportar %}
-      {% include 'reportes/estilos.html' %}
       <a class="boton-icono boton-reportar" href="{{ url_reportar }}">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
              stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="M12 19.5v.5"/></svg>
@@ -81,4 +84,4 @@
   {% endif %}
 {% endblock %}
 
-{% block scripts %}<script src="{% static 'js/chat.js' %}" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/chat.js' %}{{ VERSION_ESTATICOS }}" defer></script>{% endblock %}

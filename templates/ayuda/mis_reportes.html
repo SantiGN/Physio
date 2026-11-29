@@ -4,8 +4,11 @@
 
 {% block titulo %}Mis reportes{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'ayuda/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <h1>Mis reportes</h1>
 
   {% if pagina.object_list %}

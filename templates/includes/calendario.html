@@ -17,12 +17,9 @@
   "Antes / Ahora" al reprogramar). Con js/calendario.js se puede elegir una hora
   (Elegido) y la tarjeta muestra el horario y el botón. Sin sesión, la hora pasa por
   Entrar con ?next= y regresa al mismo horario. La página que lo incluye carga
-  js/calendario.js (con includes/calendario_script.html).
-  css/calendario.css lleva ?v=: cuando cambies ese archivo, sube el número aquí y en
-  includes/calendario_script.html (los dos iguales). Así el navegador no usa una copia
-  vieja guardada. Va aquí porque base.html no tiene un bloque para estilos extra.
-{% endcomment %}{% load static %}
-<link rel="stylesheet" href="{% static 'css/calendario.css' %}?v=3">
+  js/calendario.js (con includes/calendario_script.html) y, en {% block estilos %},
+  css/calendario.css (con includes/calendario_estilos.html).
+{% endcomment %}
 <section class="calendario calendario-completo" id="calendario" data-calendario aria-labelledby="calendario-titulo">
   <h2 class="solo-lector" id="calendario-titulo">Horarios de los próximos 28 días</h2>
   {% if not tiene_horario %}

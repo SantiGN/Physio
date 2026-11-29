@@ -1,0 +1,40 @@
+{% extends "admin/index.html" %}
+{% load panel %}
+{% comment %}
+  Portada del panel interno. Extiende la ORIGINAL del admin de Django (mismo nombre:
+  Django busca la siguiente) y solo agrega arriba el recuadro "Pendientes", con las
+  clases del propio admin (module, caption, table) para que se vea igual que el resto.
+  Cada fila: número y enlace a la lista ya filtrada (usuarios/pendientes.py).
+  Solo lectura: los cambios se hacen dentro de cada lista.
+  Con pendientes dice "Por revisar" y el número va en negritas; sin pendientes,
+  "Nada pendiente" (no solo color).
+{% endcomment %}
+
+{% block content %}
+{# Misma columna que la lista de apps del original, para que quede alineado #}
+<div id="content-main" class="app-list">
+{% pendientes_del_panel as pendientes %}
+<div id="pendientes" class="module">
+  <table>
+    <caption>Pendientes</caption>
+    <thead class="visually-hidden">
+      <tr><th scope="col">Qué</th><th scope="col">Cuántos</th><th scope="col">Estado</th></tr>
+    </thead>
+    <tbody>
+      {% for pendiente in pendientes %}
+        <tr>
+          <th scope="row">
+            <a href="{{ pendiente.url }}">{{ pendiente.titulo }}</a>
+            <br><span class="mini quiet">{{ pendiente.detalle }}</span>
+          </th>
+          <td>{% if pendiente.total %}<strong>{{ pendiente.total }}</strong>{% else %}0{% endif %}</td>
+          <td>{% if pendiente.total %}Por revisar{% else %}Nada pendiente{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{# Lo mismo que trae el original en este bloque: la lista de apps y modelos #}
+{% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+</div>
+{% endblock %}

@@ -95,3 +95,81 @@ class SesionInactivaMiddleware:
         if request.method == 'GET':
             url += '?' + urlencode({'next': request.get_full_path()})
         return url
+
+# Rutas de la app que el ADMINISTRADOR sí puede abrir (por su nombre en urls.py).
+# Todo lo demás lo manda a la portada del panel interno (AdministradorAlPanelMiddleware).
+#   entrar:            la vista misma lo manda al panel (y respeta ?next= del panel).
+#   salir:             cerrar sesión.
+#   sesion_*:          las usa js/sesion.js, también dentro del panel.
+#   ver_documento, imagen_incidencia, foto_perfil: las fotos protegidas que el
+#                      panel muestra en las solicitudes, incidencias y perfiles.
+RUTAS_PERMITIDAS_ADMIN = {
+    'entrar', 'salir', 'sesion_estado', 'sesion_renovar', 'sesion_expirada',
+    'ver_documento', 'imagen_incidencia', 'foto_perfil',
+}
+
+
+class AdministradorAlPanelMiddleware:
+    """El administrador (Usuario.es_administrador) trabaja SOLO en el panel interno.
+
+    Si abre una página de la app con sesión (/, /mi-cuenta/, el buscador...), lo
+    redirige a la portada del panel. Ahí cambia su contraseña y cierra sesión con
+    los enlaces del propio panel de Django.
+    No afecta a nadie más: pacientes, especialistas, Soporte, Marketing y visitantes
+    siguen igual (también un especialista o Soporte con is_staff).
+    Debe ir DESPUÉS de AuthenticationMiddleware (necesita request.user).
+    Usa process_view: en ese momento Django ya sabe qué ruta se pidió.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, vista, args, kwargs):
+        usuario = getattr(request, 'user', None)
+        if not (usuario and usuario.is_authenticated and usuario.es_administrador):
+            return None
+        ruta = request.resolver_match
+        if ruta.namespace == 'admin' or ruta.url_name in RUTAS_PERMITIDAS_ADMIN:
+            return None  # sigue normal
+        return redirect('admin:index')
+
+# Dato de la sesión: el último envío del panel (guardar, una acción...) terminó
+# en una redirección. Lo usa la página a la que se llega (PanelRecienEnviadoMiddleware).
+CLAVE_PANEL_RECIEN_ENVIADO = 'panel_recien_enviado'
+
+
+class PanelRecienEnviadoMiddleware:
+    """Marca la página del panel a la que se llega justo DESPUÉS de guardar o de una
+    acción (aprobar, rechazar, ocultar...).
+
+    Cómo funciona:
+    1. Un POST del panel que termina en redirección (se guardó bien) deja una nota
+       en la sesión.
+    2. La siguiente página del panel que se abre (GET) la recoge y la borra:
+       request.panel_recien_enviado vale True solo en esa página.
+    templates/admin/base_site.html la pasa al botón "Regresar" (data-recien-enviado)
+    y js/panel-regresar.js usa entonces el enlace de respaldo por niveles, en vez del
+    "atrás" del navegador, que devolvería al formulario recién enviado.
+    Si el formulario tiene errores, Django responde 200 (no redirige) y no se anota nada.
+    Debe ir DESPUÉS de SessionMiddleware y AuthenticationMiddleware.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        en_panel = request.path.startswith(reverse('admin:index'))
+        request.panel_recien_enviado = False
+        if en_panel and request.method == 'GET':
+            request.panel_recien_enviado = bool(
+                request.session.pop(CLAVE_PANEL_RECIEN_ENVIADO, False))
+
+        respuesta = self.get_response(request)
+
+        if (en_panel and request.method == 'POST' and 300 <= respuesta.status_code < 400
+                and request.user.is_authenticated):
+            request.session[CLAVE_PANEL_RECIEN_ENVIADO] = True
+        return respuesta

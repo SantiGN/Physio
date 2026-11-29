@@ -13,9 +13,12 @@
 
 {% block titulo %}Reportar usuario{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'ayuda/estilos.html' %}
   {% include 'reportes/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <div class="pantalla-titulo">
     <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=url_regresar compacto=True %}</div>
     <h1>Reportar a {{ reportado.get_full_name|default:"este usuario" }}</h1>
@@ -70,4 +73,4 @@
   </form>
 {% endblock %}
 
-{% block scripts %}<script src="{% static 'js/ayuda.js' %}" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/ayuda.js' %}{{ VERSION_ESTATICOS }}" defer></script>{% endblock %}

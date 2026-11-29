@@ -7,7 +7,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="{% static 'css/estilos.css' %}">
+  {# VERSION_ESTATICOS: '?v=<número>' en desarrollo, vacío en producción (context_processors.version_estaticos) #}
+  <link rel="stylesheet" href="{% static 'css/estilos.css' %}{{ VERSION_ESTATICOS }}">
+  {# CSS extra de cada página (chat, ayuda, reportes...): van después de estilos.css #}
+  {% block estilos %}{% endblock %}
 </head>
 <body class="{% block clase_body %}{% endblock %}">
   {% block cabecera %}
@@ -18,7 +21,11 @@
         "Citas" muestra cuántas solicitudes tiene sin responder (solo un número).
       - Paciente: marca + Salir arriba, y debajo sus 4 opciones.
         Solo son enlaces fijos: los menús no muestran datos de nadie.
-      - Soporte, admin y visitante: la barra de siempre (nombre o Entrar/Registrarme).
+      - Marketing: la barra de siempre y debajo "Códigos de descuento".
+      - Soporte y visitante: la barra de siempre (nombre o Entrar/Registrarme).
+      - El administrador no usa estas páginas: trabaja solo en el panel interno
+        (usuarios/middleware.py, AdministradorAlPanelMiddleware, lo manda ahí).
+      "Chat (3)": mensajes sin leer (context_processors.mensajes_sin_leer).
     {% endcomment %}
     {% with actual=request.resolver_match.url_name %}
     <header class="barra">
@@ -66,7 +73,7 @@
           <a class="barra-rol-enlace" href="{% url 'citas_especialista' %}"{% if actual == 'citas_especialista' %} aria-current="page"{% endif %}>Citas{% if pendientes %} ({{ pendientes }}){% endif %}</a>
           {% endwith %}
           <a class="barra-rol-enlace" href="{% url 'mis_promociones' %}"{% if actual == 'mis_promociones' %} aria-current="page"{% endif %}>Mis promociones</a>
-          <a class="barra-rol-enlace" href="{% url 'chat' %}"{% if actual == 'chat' %} aria-current="page"{% endif %}>Chat</a>
+          {% include 'includes/menu_chat.html' %}
           <a class="barra-rol-enlace" href="{% url 'mi_cuenta' %}"{% if actual == 'mi_cuenta' or actual == 'cambiar_contrasena' or actual == 'eliminar_cuenta' %} aria-current="page"{% endif %}>Mi cuenta</a>
         </nav>
       {% elif user.is_authenticated and user.rol == 'paciente' %}
@@ -74,8 +81,12 @@
         <nav class="barra-rol" aria-label="Menú del paciente">
           <a class="barra-rol-enlace" href="{% url 'buscar_especialistas' %}"{% if actual == 'buscar_especialistas' or actual == 'inicio' %} aria-current="page"{% endif %}>Buscar especialistas</a>
           <a class="barra-rol-enlace" href="{% url 'mis_citas' %}"{% if actual == 'mis_citas' %} aria-current="page"{% endif %}>Mis citas</a>
-          <a class="barra-rol-enlace" href="{% url 'chat' %}"{% if actual == 'chat' %} aria-current="page"{% endif %}>Chat</a>
+          {% include 'includes/menu_chat.html' %}
           <a class="barra-rol-enlace" href="{% url 'mi_cuenta' %}"{% if actual == 'mi_cuenta' or actual == 'cambiar_contrasena' or actual == 'eliminar_cuenta' %} aria-current="page"{% endif %}>Mi cuenta</a>
+        </nav>
+      {% elif user.is_authenticated and user.rol == 'marketing' %}
+        <nav class="barra-rol" aria-label="Menú de Marketing">
+          <a class="barra-rol-enlace" href="{% url 'panel_marketing' %}"{% if actual == 'panel_marketing' or actual == 'nueva_propuesta_codigo' %} aria-current="page"{% endif %}>Códigos de descuento</a>
         </nav>
       {% endif %}
     {% endwith %}
@@ -92,7 +103,7 @@
   </main>
   {# Pie de todas las pantallas: va después del contenido, de borde a borde #}
   {% block pie_global %}{% include 'includes/pie.html' %}{% endblock %}
-  <script src="{% static 'js/barra.js' %}" defer></script>
+  <script src="{% static 'js/barra.js' %}{{ VERSION_ESTATICOS }}" defer></script>
   {% include 'includes/sesion_script.html' %}
     {% block scripts %}{% endblock %}
 </body>

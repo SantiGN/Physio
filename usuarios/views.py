@@ -109,6 +109,8 @@ def inicio_segun_rol(usuario):
 
     Sin sesión: Entrar. Especialista: "Mi perfil y verificación".
     Soporte: su panel de incidencias. Marketing: su panel de códigos.
+    Administrador (staff sin otro rol, Usuario.es_administrador): la portada del
+    panel interno (todo lo hace ahí; ver usuarios/middleware.py).
     Los demás: el inicio (el buscador).
     """
     if not usuario.is_authenticated:
@@ -119,6 +121,8 @@ def inicio_segun_rol(usuario):
         return reverse('panel_soporte')
     if usuario.rol == Usuario.Rol.MARKETING:
         return reverse('panel_marketing')
+    if usuario.es_administrador:
+        return reverse('admin:index')
     return reverse('inicio')
 
 
@@ -194,10 +198,26 @@ class EntrarView(LoginView):
         """A dónde va al entrar cuando NO hay ?next= válido.
 
         Si hay ?next= (por ejemplo, venía del chat), Django lo usa primero y no
-        llega aquí. Sin next: el especialista va a "Mi perfil y verificación",
-        Soporte a su panel de incidencias y los demás al inicio (el buscador).
+        llega aquí (solo si es una ruta de este sitio). Sin next: el especialista
+        va a "Mi perfil y verificación", Soporte a su panel de incidencias, el
+        administrador a la portada del panel interno y los demás al inicio (el buscador).
         """
         return inicio_segun_rol(self.request.user)
+
+    def get_redirect_url(self):
+        """El ?next= ya revisado por Django (solo rutas de este sitio), o ''.
+
+        El administrador solo trabaja en el panel interno: su next se acepta SOLO
+        si apunta dentro del panel (/panel-interno/...). Si no, va a la portada.
+        """
+        siguiente = super().get_redirect_url()
+        usuario = self.request.user
+        if siguiente and usuario.is_authenticated and usuario.es_administrador:
+            panel = reverse('admin:index')
+            ruta = urlsplit(siguiente).path
+            if not ruta.startswith(panel) or '..' in ruta:
+                return ''
+        return siguiente
 
 
 # Pantallas desde las que se llega a "Restablecer tu contraseña" (?desde=...).

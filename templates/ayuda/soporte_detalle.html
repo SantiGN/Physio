@@ -10,8 +10,11 @@
 
 {% block titulo %}Incidencia {{ incidencia.folio }}{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'ayuda/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <h1>Incidencia {{ incidencia.folio }}</h1>
 
   <dl class="soporte-datos">

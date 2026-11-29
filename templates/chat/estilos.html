@@ -1,6 +1,5 @@
 {% load static %}{% comment %}
-  Hoja de estilos del chat. Se carga desde el contenido de cada página porque
-  base.html todavía no tiene un bloque para estilos extra en el <head>
-  (igual que templates/ayuda/estilos.html).
-  Cuando exista {% block estilos %} en base.html, mover este <link> ahí.
-{% endcomment %}<link rel="stylesheet" href="{% static 'css/chat.css' %}">
+  Hoja de estilos del chat.
+  Va en el <head>: cada página lo incluye dentro de {% block estilos %} (base.html).
+  VERSION_ESTATICOS hace que el navegador baje el archivo nuevo al cambiarlo.
+{% endcomment %}<link rel="stylesheet" href="{% static 'css/chat.css' %}{{ VERSION_ESTATICOS }}">

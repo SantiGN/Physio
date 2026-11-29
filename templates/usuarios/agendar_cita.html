@@ -16,6 +16,8 @@
 
 {% block titulo %}{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %} · {{ perfil.usuario.get_full_name }}{% endblock %}
 
+{% block estilos %}{% include 'includes/calendario_estilos.html' %}{% endblock %}
+
 {% block contenido %}
   {% with usuario=perfil.usuario %}
   <div class="pantalla-titulo">

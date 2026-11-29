@@ -207,7 +207,7 @@
 {% block scripts %}
   {% comment %}json_script escribe los lugares como datos seguros (escapa < > &), no como código{% endcomment %}
   {{ ubicaciones|json_script:"datos-ubicaciones" }}
-  <script src="{% static 'js/sugerencias.js' %}"></script>
-  <script src="{% static 'js/ubicacion.js' %}"></script>
-  <script src="{% static 'js/filtros.js' %}"></script>
+  <script src="{% static 'js/sugerencias.js' %}{{ VERSION_ESTATICOS }}"></script>
+  <script src="{% static 'js/ubicacion.js' %}{{ VERSION_ESTATICOS }}"></script>
+  <script src="{% static 'js/filtros.js' %}{{ VERSION_ESTATICOS }}"></script>
 {% endblock %}

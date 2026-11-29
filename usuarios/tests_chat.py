@@ -19,6 +19,7 @@ from .admin import ConversacionAdmin, MensajeInline
 from .management.commands.datos_ejemplo import CONVERSACIONES_DE_ANA
 from .middleware import CLAVE_ULTIMA_ACTIVIDAD
 from .models import Conversacion, Mensaje, PerfilEspecialista, Usuario
+from .tests_admin import codigo_negado
 
 CONTRASENA = 'Fisio-2026-segura'
 VERIFICADO = PerfilEspecialista.Verificacion.VERIFICADO
@@ -118,7 +119,7 @@ class ListaDeConversacionesTests(ChatBase):
         for usuario in (self.soporte, self.admin):
             with self.subTest(usuario=usuario.username):
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.get(reverse('chat')).status_code, 403)
+                self.assertEqual(self.client.get(reverse('chat')).status_code, codigo_negado(usuario, 403))
 
     def test_muestra_nombre_ultimo_mensaje_hora_y_no_leidos(self):
         crear_mensaje(self.conversacion, self.luis.usuario, 'Te espero el lunes ' + 'x' * 80)
@@ -187,11 +188,11 @@ class SoloParticipantesTests(ChatBase):
         for nombre, usuario in self.ajenos().items():
             with self.subTest(quien=nombre):
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.get(self.url).status_code, 404)
-                self.assertEqual(self.client.post(self.url, {'texto': 'Intruso'}).status_code, 404)
+                self.assertEqual(self.client.get(self.url).status_code, codigo_negado(usuario, 404))
+                self.assertEqual(self.client.post(self.url, {'texto': 'Intruso'}).status_code, codigo_negado(usuario, 404))
                 respuesta = self.client.get(self.url_nuevos, {'despues': 0})
-                self.assertEqual(respuesta.status_code, 404)
-                self.assertNotContains(respuesta, 'Hola, Luis.', status_code=404)
+                self.assertEqual(respuesta.status_code, codigo_negado(usuario, 404))
+                self.assertNotContains(respuesta, 'Hola, Luis.', status_code=codigo_negado(usuario, 404))
         self.assertFalse(Mensaje.objects.filter(texto='Intruso').exists())
 
     def test_conversacion_inexistente_da_404(self):
@@ -291,7 +292,7 @@ class QuienPuedeChatearTests(ChatBase):
             with self.subTest(usuario=usuario.username):
                 self.client.force_login(usuario)
                 respuesta = self.client.post(self.url_con(self.marta), {'texto': 'Hola'})
-                self.assertEqual(respuesta.status_code, 403)
+                self.assertEqual(respuesta.status_code, codigo_negado(usuario, 403))
         self.assertFalse(Conversacion.objects.filter(especialista=self.marta.usuario).exists())
 
     def test_el_especialista_responde_una_conversacion_que_ya_existe(self):
@@ -628,7 +629,9 @@ class AdminChatTests(ChatBase):
         self.assertTrue(Conversacion.objects.filter(pk=self.conversacion.pk).exists())
 
     def test_la_administradora_no_la_ve_desde_la_app(self):
-        self.assertEqual(self.client.get(self.url).status_code, 404)
+        """Desde la app no la abre: la app la manda a la portada del panel interno."""
+        self.assertRedirects(self.client.get(self.url), reverse('admin:index'),
+                             fetch_redirect_response=False)
 
     def test_eliminar_la_cuenta_borra_sus_conversaciones(self):
         respuesta = self.client.get(reverse('admin:usuarios_usuario_delete',
@@ -775,4 +778,4 @@ class RegresarDeLaConversacionTests(ChatBase):
     def test_desde_no_abre_conversaciones_ajenas(self):
         for nombre, usuario in self.ajenos().items():
             with self.subTest(usuario=nombre):
-                self.assertIn(self.ver(self.desde, usuario=usuario).status_code, (403, 404))
+                self.assertIn(self.ver(self.desde, usuario=usuario).status_code, {codigo_negado(usuario, 403), codigo_negado(usuario, 404)})
