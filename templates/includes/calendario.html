@@ -8,53 +8,37 @@
     texto_sin_horario: aviso para ese caso
     texto_boton:       texto del botón de la tarjeta (por defecto "Agendar cita")
   Solo fechas, horas y la palabra "Reservado": nunca datos de pacientes ni de otras citas.
-  Sin JavaScript: los días son enlaces que bajan a su sección y cada hora libre es un
-  enlace normal (a Confirmar cita, o a "Antes / Ahora" al reprogramar). Con
-  js/calendario.js se puede elegir una hora (Elegido) y la tarjeta debajo de la leyenda
-  muestra el horario y el botón. Sin sesión, la hora pasa por Entrar con ?next= y regresa
-  al mismo horario. La página que lo incluye carga js/calendario.js.
-{% endcomment %}
-<section class="calendario" id="calendario" data-calendario aria-labelledby="calendario-titulo">
+  Ya no lleva el mes con flechas ni la fila de días que se deslizaba: aquí todos los
+  días se ven en lista, uno debajo de otro, y eso era repetir lo mismo.
+  Orden: leyenda (una sola vez), tarjeta "Elige un día y una hora" y la lista de días.
+  La tarjeta se queda pegada arriba mientras se baja (clase tarjeta-cita-fija en el CSS),
+  así que al elegir una hora no hace falta mover la página.
+  Sin JavaScript cada hora libre es un enlace normal (a Confirmar cita, o a
+  "Antes / Ahora" al reprogramar). Con js/calendario.js se puede elegir una hora
+  (Elegido) y la tarjeta muestra el horario y el botón. Sin sesión, la hora pasa por
+  Entrar con ?next= y regresa al mismo horario. La página que lo incluye carga
+  js/calendario.js (con includes/calendario_script.html).
+  css/calendario.css lleva ?v=: cuando cambies ese archivo, sube el número aquí y en
+  includes/calendario_script.html (los dos iguales). Así el navegador no usa una copia
+  vieja guardada. Va aquí porque base.html no tiene un bloque para estilos extra.
+{% endcomment %}{% load static %}
+<link rel="stylesheet" href="{% static 'css/calendario.css' %}?v=3">
+<section class="calendario calendario-completo" id="calendario" data-calendario aria-labelledby="calendario-titulo">
   <h2 class="solo-lector" id="calendario-titulo">Horarios de los próximos 28 días</h2>
   {% if not tiene_horario %}
     <p class="perfil-vacio">{{ texto_sin_horario }}</p>
   {% else %}
-    {# Mes y flechas: las flechas las activa js/calendario.js (mueven la fila de días) #}
-    <div class="calendario-mes">
-      <button type="button" class="boton-flecha boton-flecha-crema" data-dias-anterior hidden aria-label="Días anteriores">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
-      </button>
-      <p class="calendario-mes-nombre" data-mes aria-live="polite">{{ calendario.0.mes }}</p>
-      <button type="button" class="boton-flecha boton-flecha-crema" data-dias-siguiente hidden aria-label="Días siguientes">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false"><path d="M9 18l6-6-6-6"/></svg>
-      </button>
-    </div>
-
-    {# Carrusel de días: cada día lleva a su sección. Los días sin horario van con diagonales. #}
-    <nav class="calendario-dias" data-calendario-dias aria-label="Días">
-      {% for dia in calendario %}
-        <a class="calendario-dia{% if not dia.atiende %} dia-sin-atencion{% endif %}"
-           href="#{{ dia.id }}" data-mes="{{ dia.mes }}">
-          {# Tres letras del día completo: Lun, Mar, Mié, Sáb (la abreviatura de Django dice "Mie") #}
-          <span>{{ dia.fecha|date:"l"|slice:":3"|capfirst }}</span>
-          <strong>{{ dia.fecha|date:"j" }}</strong>
-          {% if not dia.atiende %}<span class="solo-lector">No atiende</span>{% endif %}
-        </a>
-      {% endfor %}
-    </nav>
-
     {% include 'includes/calendario_leyenda.html' %}
-    {# Tarjeta con el horario elegido y el botón, justo debajo de la leyenda #}
-    {% include 'includes/barra_cita.html' with nota=True texto_boton=texto_boton %}
+    {# Tarjeta con el horario elegido y el botón: debajo de la leyenda y pegada arriba al bajar #}
+    {% include 'includes/barra_cita.html' with nota=True texto_boton=texto_boton fija=True %}
 
     {% for dia in calendario %}
       <section class="calendario-seccion" id="{{ dia.id }}" aria-labelledby="{{ dia.id }}-titulo">
-        {# lower: "sábado 14"; el CSS pone mayúscula solo a la primera letra #}
-        <h3 class="calendario-fecha" id="{{ dia.id }}-titulo">{{ dia.fecha|date:"l j"|lower }}</h3>
+        {% comment %}
+          Con el mes, porque la lista cruza de un mes a otro: "lunes 7 de diciembre".
+          lower: el CSS pone mayúscula solo a la primera letra ("Lunes 7 de diciembre").
+        {% endcomment %}
+        <h3 class="calendario-fecha" id="{{ dia.id }}-titulo">{{ dia.fecha|date:"l j \d\e F"|lower }}</h3>
         {% if not dia.atiende %}
           <p class="dia-no-atiende">No atiende</p>
         {% elif not dia.horas %}

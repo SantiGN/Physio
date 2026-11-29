@@ -1,0 +1,44 @@
+/* Calendario completo (Agendar cita y Reprogramar): la tarjeta "Elige un día y una hora"
+   se queda pegada arriba mientras se baja por los días, así no hace falta mover la página
+   al elegir una hora.
+   Va en un archivo aparte de estilos.css para poder cargarlo con versión (?v=...) desde
+   includes/calendario.html sin tocar base.html: si el navegador guardó un estilos.css
+   viejo, este archivo igual llega nuevo. Usa las variables de color de estilos.css.
+   - En el teléfono la barra de arriba no es fija: la tarjeta se pega a 8 px del borde.
+   - z-index 20: menor que la barra (30) y las pestañas (29), así nunca tapa el menú.
+   - La sombra separa la tarjeta de las horas que pasan por debajo.
+   Sticky solo funciona dentro de su contenedor: la tarjeta y los 28 días están dentro
+   del mismo <section class="calendario-completo">, y ningún contenedor (main, body,
+   html) tiene overflow ni transform. */
+.calendario-completo { --alto-tarjeta-cita: 184px; } /* lo que mide la tarjeta, más un margen */
+.tarjeta-cita-fija {
+  position: -webkit-sticky; /* Safari viejo */
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  box-shadow: 0 4px 12px rgba(10, 29, 54, 0.45);
+}
+
+/* Espacio al final: cuando la lista termina, la tarjeta sube con ella y quedaría encima
+   de la última fila de horas; este hueco del alto de la tarjeta lo evita. Solo cuando la
+   tarjeta se ve (sin JavaScript o sin horario no hay tarjeta y no hace falta el hueco). */
+.calendario-completo:has(.tarjeta-cita-fija:not([hidden]))::after {
+  content: '';
+  display: block;
+  height: var(--alto-tarjeta-cita);
+}
+
+/* Con el teclado (Tab), la hora enfocada no queda escondida debajo de la tarjeta */
+.calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 16px); }
+
+/* Escritorio: la barra de arriba sí es fija (48 px al bajar) y, con sesión, las pestañas
+   van debajo (hasta 101 px). La tarjeta se pega justo debajo; cuando las pestañas se
+   esconden al bajar (barra-menu-oculto), sube a 56 px. */
+@media (min-width: 900px) {
+  .tarjeta-cita-fija { top: 56px; transition: top 0.25s ease; }
+  body:has(.barra-rol):not(.barra-menu-oculto) .tarjeta-cita-fija { top: 109px; }
+  .calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 120px); }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: reduce) {
+  .tarjeta-cita-fija { transition: none; }
+}

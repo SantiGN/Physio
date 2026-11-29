@@ -58,5 +58,5 @@
 {% endblock %}
 
 {% block scripts %}
-  {% if tiene_horario %}<script src="{% static 'js/calendario.js' %}"></script>{% endif %}
+  {% if tiene_horario %}{% include 'includes/calendario_script.html' %}{% endif %}
 {% endblock %}
