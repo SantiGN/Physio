@@ -18,6 +18,7 @@ from django.urls import reverse
 from PIL import Image
 
 from .models import ImagenIncidencia, Incidencia, PerfilEspecialista, SolicitudVerificacion, Usuario
+from .tests_admin import codigo_negado
 
 CONTRASENA = 'Fisio-2026-segura'
 
@@ -450,12 +451,12 @@ class PanelSoporteAccesoTests(SoporteBase):
             self.client.force_login(usuario)
             for ruta in self.rutas():
                 with self.subTest(rol=usuario.rol, ruta=ruta):
-                    self.assertEqual(self.client.get(ruta).status_code, 403)
+                    self.assertEqual(self.client.get(ruta).status_code, codigo_negado(usuario, 403))
             for ruta in (reverse('cambiar_estado_incidencia', args=[self.incidencia.pk]),
                          reverse('escalar_incidencia', args=[self.incidencia.pk])):
                 with self.subTest(rol=usuario.rol, ruta=ruta):
                     respuesta = self.client.post(ruta, {'estado': 'resuelta', 'escalar-nota': 'x'})
-                    self.assertEqual(respuesta.status_code, 403)
+                    self.assertEqual(respuesta.status_code, codigo_negado(usuario, 403))
         self.incidencia.refresh_from_db()
         self.assertEqual(self.incidencia.estado, Incidencia.Estado.ABIERTA)
 

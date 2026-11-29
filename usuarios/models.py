@@ -76,6 +76,20 @@ class Usuario(AbstractUser):
         verbose_name = 'usuario'
         verbose_name_plural = 'usuarios'
 
+    @property
+    def es_administrador(self):
+        """True si esta cuenta es "el Administrador": trabaja SOLO en el panel interno
+        (al entrar va ahí y las páginas de la app lo regresan ahí, ver middleware.py).
+
+        Es una cuenta de staff (is_staff) que no tiene otro rol de trabajo:
+        un especialista, Soporte o Marketing con is_staff siguen con su propia
+        pantalla. Así una cuenta creada con createsuperuser (rol paciente por
+        defecto) ya no llega a la pantalla del paciente.
+        Es una propiedad (no un campo): no cambia la base ni necesita migración.
+        """
+        return self.is_staff and self.rol not in (
+            self.Rol.DOCTOR, self.Rol.SOPORTE, self.Rol.MARKETING)
+
 
 class PerfilEspecialista(models.Model):
     """Datos profesionales de un usuario con rol doctor (uno a uno con Usuario)."""

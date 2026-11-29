@@ -1,0 +1,7 @@
+{% comment %}
+  Opción "Chat" del menú del paciente y del especialista (base.html).
+  - Queda marcada (aria-current) en la lista y también dentro de una conversación.
+  - "Chat (3)": mensajes de otras personas sin leer (context_processors.mensajes_sin_leer).
+    Solo el número: nunca nombres ni textos.
+  Usa la variable "actual" (nombre de la ruta) que define base.html.
+{% endcomment %}{% with sin_leer=MENSAJES_SIN_LEER %}<a class="barra-rol-enlace" href="{% url 'chat' %}"{% if actual == 'chat' or actual == 'chat_conversacion' or actual == 'chat_especialista' %} aria-current="page"{% endif %}>Chat{% if sin_leer %} ({{ sin_leer }}){% endif %}</a>{% endwith %}

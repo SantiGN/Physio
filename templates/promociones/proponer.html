@@ -10,8 +10,11 @@
 
 {% block titulo %}{{ titulo }}{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'promociones/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <h1>{{ titulo }}</h1>
   <p class="nota">Código {{ codigo.codigo }}. Cambia lo que quieras proponer; la otra parte podrá aceptarlo, rechazarlo o enviar otra propuesta.</p>
 

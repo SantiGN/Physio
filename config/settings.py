@@ -65,6 +65,8 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'usuarios.middleware.SesionInactivaMiddleware',  # cierra la sesión por inactividad (RNF-12)
+    # El administrador solo usa el panel interno: las páginas de la app lo mandan ahí
+    'usuarios.middleware.AdministradorAlPanelMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'axes.middleware.AxesMiddleware',  # siempre al final
@@ -85,6 +87,10 @@ TEMPLATES = [
                 'usuarios.context_processors.nombre_app',
                 # Número de solicitudes en el menú del especialista: "Citas (2)"
                 'usuarios.context_processors.solicitudes_pendientes',
+                # Número de mensajes sin leer en el menú: "Chat (3)"
+                'usuarios.context_processors.mensajes_sin_leer',
+                # ?v=<número> en los CSS y JS en desarrollo (sin Ctrl+F5)
+                'usuarios.context_processors.version_estaticos',
             ],
         },
     },
@@ -156,6 +162,23 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# Carpeta donde "python manage.py collectstatic" junta los archivos para producción
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+# Caché de CSS y JS:
+# - En producción (DEBUG=False) se usa ManifestStaticFilesStorage: collectstatic le
+#   pone una huella al nombre de cada archivo (estilos.3f2a1b.css) y {% static %}
+#   la usa, así cada cambio es un archivo "nuevo" para el navegador.
+#   Necesita correr collectstatic antes de arrancar.
+# - En desarrollo (DEBUG=True) se queda el almacenamiento normal y la versión la
+#   pone el context processor version_estaticos (?v=<número>).
+# - En las pruebas tampoco se usa: no hay collectstatic y {% static %} fallaría.
+if not DEBUG and sys.argv[1:2] != ['test']:
+    STORAGES = {
+        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.ManifestStaticFilesStorage'},
+    }
 
 
 # Nombre visible de la aplicación (se muestra arriba de cada pantalla)

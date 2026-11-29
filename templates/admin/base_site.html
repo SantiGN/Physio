@@ -1,8 +1,26 @@
 {% extends "admin/base_site.html" %}
+{% load panel %}
 {% comment %}
   Extiende la plantilla ORIGINAL del admin de Django (mismo nombre: Django busca
-  la siguiente, la del admin) y solo agrega el aviso de sesión por inactividad
-  al pie. Así el panel de administración también se cierra sin recargar.
+  la siguiente, la del admin) y agrega:
+  - El aviso de sesión por inactividad al pie. Así el panel de administración
+    también se cierra sin recargar.
+  - El botón "Regresar" arriba del título, en todas las páginas del panel menos la
+    portada, la pantalla de entrar y las ventanas emergentes (popup). Lleva a la
+    página desde donde se llegó (con sus filtros) o, si no hay una válida, a la
+    lista del modelo o a la portada. La dirección la arma url_regresar_panel
+    (usuarios/templatetags/panel.py): solo rutas del panel de este sitio.
+  Usa la clase "button" del propio admin para verse como sus demás botones.
 {% endcomment %}
+
+{% block content_title %}
+  {% if user.is_authenticated and not is_popup and request.resolver_match.view_name != 'admin:index' %}
+    {% url_regresar_panel as url_regresar %}
+    <p class="panel-regresar"><a class="button" href="{{ url_regresar }}"><span aria-hidden="true">&larr;</span> Regresar</a></p>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
+
+{% block extrastyle %}{{ block.super }}<style>.panel-regresar { margin: 0 0 12px; } .panel-regresar .button { display: inline-block; }</style>{% endblock %}
 
 {% block footer %}{{ block.super }}{% include 'includes/sesion_script.html' %}{% endblock %}

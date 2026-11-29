@@ -789,7 +789,8 @@ class AdminResenasTests(ResenasBase):
         self.assertEqual((self.resena.motivo_oculta, self.resena.oculta_por), (SPAM, self.admin))
         self.assertTrue(LogEntry.objects.filter(
             change_message='Reseña: oculto por moderación. Motivo: Spam o reseña falsa.').exists())
-        respuesta = self.client.get(self.url_perfil)
+        # El perfil público se revisa como visitante: al administrador la app lo manda al panel
+        respuesta = Client().get(self.url_perfil)
         self.assertContains(respuesta, 'Reseña ocultada por moderación: spam o reseña falsa')
         self.assertNotContains(respuesta, 'Texto original')
 

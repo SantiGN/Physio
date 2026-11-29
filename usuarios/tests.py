@@ -2141,7 +2141,9 @@ class ScriptSesionEnBaseTests(TestCase):
         también cargan el aviso, una sola vez y con los mismos atributos."""
         admin = Usuario.objects.create_user('jefa', 'jefa@example.com', CONTRASENA,
                                             is_staff=True, is_superuser=True)
-        self.client.force_login(admin)
+        # El administrador solo usa el panel (las páginas de la app lo mandan ahí):
+        # las páginas de la app se revisan con una paciente y las del panel con él.
+        paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
         paginas = {
             'cambiar contraseña': reverse('cambiar_contrasena'),
             'eliminar cuenta': reverse('eliminar_cuenta'),
@@ -2156,6 +2158,7 @@ class ScriptSesionEnBaseTests(TestCase):
         with self.settings(ROOT_URLCONF=__name__, DEBUG=False):
             for nombre, ruta in paginas.items():
                 with self.subTest(pagina=nombre):
+                    self.client.force_login(admin if nombre.startswith('admin') else paciente)
                     html = self.client.get(ruta).content.decode()
                     self.assertEqual(html.count('js/sesion.js'), 1)
                     self.assertEqual(html.count('css/sesion.css'), 1)
@@ -2535,11 +2538,14 @@ class SoloEspecialistaTests(TestCase):
                     # Tampoco puede guardar nada por POST
                     self.assertEqual(self.client.post(reverse(ruta), {}).status_code, 403)
 
-    def test_superusuario_paciente_tambien_recibe_403(self):
-        """is_staff o is_superuser no cuentan: la pantalla es del ROL especialista."""
+    def test_superusuario_paciente_va_al_panel(self):
+        """is_staff o is_superuser no cuentan: la pantalla es del ROL especialista.
+        El superusuario es "el administrador": cualquier página de la app lo manda
+        al panel interno (usuarios/middleware.py)."""
         admin = Usuario.objects.create_superuser('jefe', 'jefe@example.com', CONTRASENA)
         self.client.force_login(admin)
-        self.assertEqual(self.client.get(reverse('mi_perfil')).status_code, 403)
+        self.assertRedirects(self.client.get(reverse('mi_perfil')), reverse('admin:index'),
+                             fetch_redirect_response=False)
 
     def test_visitante_va_a_entrar_con_next(self):
         for ruta in self.RUTAS:
@@ -3532,10 +3538,12 @@ class VolverAPendienteTests(PanelSolicitudesBase):
 
     def test_sale_del_buscador(self):
         url_publica = reverse('perfil_especialista', args=[self.perfil.pk])
-        self.assertEqual(self.client.get(url_publica).status_code, 200)
+        # Se revisa como visitante: al administrador la app lo manda al panel
+        visitante = Client()
+        self.assertEqual(visitante.get(url_publica).status_code, 200)
         self.client.post(self.url('volver_a_pendiente'), {'motivo': 'Revisar'})
-        self.assertEqual(self.client.get(url_publica).status_code, 404)
-        self.assertNotContains(self.client.get(reverse('buscar_especialistas')), 'Pérez')
+        self.assertEqual(visitante.get(url_publica).status_code, 404)
+        self.assertNotContains(visitante.get(reverse('buscar_especialistas')), 'Pérez')
 
     def test_el_especialista_ve_sus_documentos_en_revision(self):
         self.client.post(self.url('volver_a_pendiente'), {'motivo': 'NotaInterna123'})

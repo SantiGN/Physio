@@ -6,5 +6,7 @@ db.sqlite3
 media/
 # Fotos de títulos y cédulas (datos sensibles): nunca se suben a git
 privado/
+# Archivos que junta "collectstatic" para producción (se generan, no se suben)
+staticfiles/
 .vscode/
 .idea/

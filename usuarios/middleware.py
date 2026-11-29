@@ -95,3 +95,43 @@ class SesionInactivaMiddleware:
         if request.method == 'GET':
             url += '?' + urlencode({'next': request.get_full_path()})
         return url
+
+# Rutas de la app que el ADMINISTRADOR sí puede abrir (por su nombre en urls.py).
+# Todo lo demás lo manda a la portada del panel interno (AdministradorAlPanelMiddleware).
+#   entrar:            la vista misma lo manda al panel (y respeta ?next= del panel).
+#   salir:             cerrar sesión.
+#   sesion_*:          las usa js/sesion.js, también dentro del panel.
+#   ver_documento, imagen_incidencia, foto_perfil: las fotos protegidas que el
+#                      panel muestra en las solicitudes, incidencias y perfiles.
+RUTAS_PERMITIDAS_ADMIN = {
+    'entrar', 'salir', 'sesion_estado', 'sesion_renovar', 'sesion_expirada',
+    'ver_documento', 'imagen_incidencia', 'foto_perfil',
+}
+
+
+class AdministradorAlPanelMiddleware:
+    """El administrador (Usuario.es_administrador) trabaja SOLO en el panel interno.
+
+    Si abre una página de la app con sesión (/, /mi-cuenta/, el buscador...), lo
+    redirige a la portada del panel. Ahí cambia su contraseña y cierra sesión con
+    los enlaces del propio panel de Django.
+    No afecta a nadie más: pacientes, especialistas, Soporte, Marketing y visitantes
+    siguen igual (también un especialista o Soporte con is_staff).
+    Debe ir DESPUÉS de AuthenticationMiddleware (necesita request.user).
+    Usa process_view: en ese momento Django ya sabe qué ruta se pidió.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, vista, args, kwargs):
+        usuario = getattr(request, 'user', None)
+        if not (usuario and usuario.is_authenticated and usuario.es_administrador):
+            return None
+        ruta = request.resolver_match
+        if ruta.namespace == 'admin' or ruta.url_name in RUTAS_PERMITIDAS_ADMIN:
+            return None  # sigue normal
+        return redirect('admin:index')

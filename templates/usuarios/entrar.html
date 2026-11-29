@@ -29,5 +29,5 @@
 {% block regresar %}{% include 'includes/regresar.html' with destino='inicio' %}{% endblock %}
 
 {% block scripts %}
-  <script src="{% static 'js/mostrar-contrasena.js' %}"></script>
+  <script src="{% static 'js/mostrar-contrasena.js' %}{{ VERSION_ESTATICOS }}"></script>
 {% endblock %}

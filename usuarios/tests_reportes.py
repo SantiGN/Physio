@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from . import legal, reportes
 from .models import Conversacion, Incidencia, Mensaje, PerfilEspecialista, Usuario
+from .tests_admin import codigo_negado
 
 CONTRASENA = 'Fisio-2026-segura'
 VERIFICADO = PerfilEspecialista.Verificacion.VERIFICADO
@@ -160,8 +161,8 @@ class QuienReportaTests(ReportesBase):
         for usuario in (self.beto, self.marta.usuario, self.soporte, self.admin):
             with self.subTest(usuario=usuario.username):
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.get(self.url_chat).status_code, 404)
-                self.assertEqual(self.client.post(self.url_chat, datos()).status_code, 404)
+                self.assertEqual(self.client.get(self.url_chat).status_code, codigo_negado(usuario, 404))
+                self.assertEqual(self.client.post(self.url_chat, datos()).status_code, codigo_negado(usuario, 404))
         self.assertFalse(Incidencia.objects.exists())
 
     def test_perfil_no_publico_o_inexistente_da_404(self):

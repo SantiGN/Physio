@@ -12,6 +12,9 @@
 
 {% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
 
+{# Estilos del menú de tres puntos con "Reportar" (solo si se muestra) #}
+{% block estilos %}{% if url_reportar and user.pk != perfil.usuario_id %}{% include 'reportes/estilos.html' %}{% endif %}{% endblock %}
+
 {% block contenido %}
   {% with usuario=perfil.usuario %}
 
@@ -42,7 +45,6 @@
       perfil (nadie se reporta a sí mismo). Sin sesión, Reportar pide entrar y regresa.
     {% endcomment %}
     {% if url_reportar and user.pk != perfil.usuario_id %}
-      {% include 'reportes/estilos.html' %}
       <details class="menu-perfil">
         <summary class="boton-icono">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>

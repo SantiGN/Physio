@@ -23,6 +23,7 @@ from .models import (
     Cita, CodigoDescuento, Conversacion, HorarioAtencion, PerfilEspecialista, PropuestaCodigo,
     SolicitudVerificacion, Usuario,
 )
+from .tests_admin import codigo_negado
 
 CONTRASENA = 'Fisio-2026-segura'
 MEXICO = ZoneInfo('America/Mexico_City')
@@ -165,9 +166,9 @@ class PanelMarketingAccesoTests(PromocionesBase):
         for usuario in (self.ana, self.luis.usuario, self.soporte, self.admin):
             with self.subTest(rol=usuario.rol):
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.get(self.url_panel).status_code, 403)
+                self.assertEqual(self.client.get(self.url_panel).status_code, codigo_negado(usuario, 403))
                 respuesta = self.client.post(self.url_panel, datos_codigo(self.luis.usuario))
-                self.assertEqual(respuesta.status_code, 403)
+                self.assertEqual(respuesta.status_code, codigo_negado(usuario, 403))
         self.assertFalse(CodigoDescuento.objects.exists())
 
     def test_marketing_ve_su_panel(self):
@@ -373,7 +374,7 @@ class MisPromocionesTests(PromocionesBase):
         for usuario in (self.ana, self.monica, self.soporte, self.admin):
             with self.subTest(rol=usuario.rol):
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.get(self.url_promos).status_code, 403)
+                self.assertEqual(self.client.get(self.url_promos).status_code, codigo_negado(usuario, 403))
 
     def test_ya_no_es_proximamente(self):
         self.client.force_login(self.luis.usuario)
@@ -476,7 +477,7 @@ class MisPromocionesTests(PromocionesBase):
         for usuario in (self.ana, self.monica, self.soporte, self.admin):
             with self.subTest(rol=usuario.rol):
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.post(url).status_code, 403)
+                self.assertEqual(self.client.post(url).status_code, codigo_negado(usuario, 403))
         self.propuesto.refresh_from_db()
         self.assertEqual(self.propuesto.estado, PROPUESTO)
 
@@ -1066,7 +1067,7 @@ class ContrapropuestaTests(NegociacionBase):
         self.assertEqual(self.client.post(self.url_contra, datos_propuesta()).status_code, 404)
         for usuario in (self.ana, self.monica, self.soporte, self.admin):
             with self.subTest(rol=usuario.rol):
-                self.assertEqual(self.contraproponer(usuario).status_code, 403)
+                self.assertEqual(self.contraproponer(usuario).status_code, codigo_negado(usuario, 403))
         self.client.logout()
         respuesta = self.client.post(self.url_contra, datos_propuesta())
         self.assertRedirects(respuesta, f"{reverse('entrar')}?next={self.url_contra}",
@@ -1177,9 +1178,9 @@ class RespuestaDeMarketingTests(NegociacionBase):
                          .status_code, 404)
         for usuario in (self.luis.usuario, self.ana, self.soporte, self.admin):
             with self.subTest(rol=usuario.rol):
-                self.assertEqual(self.marketing('aceptar', usuario).status_code, 403)
+                self.assertEqual(self.marketing('aceptar', usuario).status_code, codigo_negado(usuario, 403))
                 self.client.force_login(usuario)
-                self.assertEqual(self.client.get(self.url_nueva).status_code, 403)
+                self.assertEqual(self.client.get(self.url_nueva).status_code, codigo_negado(usuario, 403))
         self.assertEqual(self.refrescar().estado, CONTRAPROPUESTA)
 
     def test_accion_desconocida_y_solo_post(self):
@@ -1255,7 +1256,7 @@ class QuienVeLaNegociacionTests(NegociacionBase):
         for usuario in (self.ana, self.soporte, self.admin):
             for url in (self.url_promos, self.url_panel):
                 with self.subTest(rol=usuario.rol, url=url):
-                    self.assertEqual(self.ver(usuario, url).status_code, 403)
+                    self.assertEqual(self.ver(usuario, url).status_code, codigo_negado(usuario, 403))
 
     def test_el_administrador_ve_el_historial_en_solo_lectura(self):
         from django.contrib import admin as admin_django

@@ -10,8 +10,11 @@
 
 {% block titulo %}Cuéntanos qué pasó{% endblock %}
 
-{% block contenido %}
+{% block estilos %}
   {% include 'ayuda/estilos.html' %}
+{% endblock %}
+
+{% block contenido %}
   <h1 class="ayuda-titulo ayuda-titulo-chico">Cuéntanos qué pasó</h1>
   <p class="ayuda-categoria">Categoría: {{ categoria }}</p>
 
@@ -65,4 +68,4 @@
 
 {% block regresar %}{% include 'includes/regresar.html' with destino='ayuda' %}{% endblock %}
 
-{% block scripts %}<script src="{% static 'js/ayuda.js' %}" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/ayuda.js' %}{{ VERSION_ESTATICOS }}" defer></script>{% endblock %}
