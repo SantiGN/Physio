@@ -5,6 +5,9 @@ Rutas (usuarios/urls.py):
   /reportar/chat/<conversación>/     botón "!" de la conversación              'reportar_chat'
 
 - Piden sesión: sin ella, Django manda a Entrar y luego regresa aquí.
+- Aceptan hasta 3 fotos de evidencia (opcionales): la misma revisión y el mismo almacén
+  privado que las fotos de Ayuda (forms_ayuda.ImagenesLimpiasField, ImagenIncidencia).
+  Solo las ven Soporte y el administrador (views_ayuda.imagen_incidencia).
 - El perfil debe ser público (verificado y activo) y la conversación, del
   usuario (si no, 404). A quién se reporta lo decide el servidor, nunca el formulario.
   /reportar/enviado/                 confirmación con el folio                  'reporte_enviado'
@@ -80,13 +83,24 @@ class ReportarMixin(LoginRequiredMixin, View):
         return self.mostrar(ReporteUsuarioForm())
 
     def post(self, request, *args, **kwargs):
-        form = ReporteUsuarioForm(request.POST)
+        # Antes de abrir ninguna foto con Pillow: si ya no puede reportar (límite del día o
+        # reporte repetido) se responde sin revisar los archivos (así no se gasta trabajo).
+        try:
+            reportes.revisar(request.user, self.reportado)
+        except reportes.NoSePuedeReportar as aviso:
+            form = ReporteUsuarioForm(request.POST)  # sin FILES: no se revisan fotos
+            form.is_valid()
+            form.add_error(None, str(aviso))
+            return self.mostrar(
+                form, status=429 if isinstance(aviso, reportes.LimiteDeReportes) else 409)
+        form = ReporteUsuarioForm(request.POST, request.FILES)
         if not form.is_valid():
             return self.mostrar(form, status=400)
         try:
             incidencia = reportes.reportar(
                 request.user, self.reportado, form.cleaned_data['motivo'],
-                form.cleaned_data['descripcion'], conversacion=self.conversacion)
+                form.cleaned_data['descripcion'], conversacion=self.conversacion,
+                imagenes=form.cleaned_data['imagenes'])
         except reportes.LimiteDeReportes as aviso:
             form.add_error(None, str(aviso))
             return self.mostrar(form, status=429)

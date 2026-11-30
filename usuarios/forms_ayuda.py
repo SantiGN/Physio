@@ -35,6 +35,23 @@ class VariasImagenesField(forms.FileField):
         return [revisar_uno(data, initial)] if data else []
 
 
+class ImagenesLimpiasField(VariasImagenesField):
+    """Hasta ImagenIncidencia.MAX_POR_INCIDENCIA fotos, cada una revisada con limpiar_imagen().
+
+    Es la misma revisión para las fotos de una incidencia de Ayuda y para la evidencia de un
+    reporte de usuario: JPG o PNG real, máximo 5 MB, re-guardada sin metadatos (EXIF, GPS).
+    Devuelve archivos nuevos listos para guardar en ImagenIncidencia (carpeta privada).
+    """
+
+    def clean(self, data, initial=None):
+        archivos = super().clean(data, initial)
+        maximo = ImagenIncidencia.MAX_POR_INCIDENCIA
+        # Primero contamos: así no abrimos con Pillow más fotos de las permitidas
+        if len(archivos) > maximo:
+            raise forms.ValidationError(f'Puedes adjuntar hasta {maximo} fotos.')
+        return [limpiar_imagen(archivo) for archivo in archivos]
+
+
 class SeguimientoForm(forms.Form):
     """Consulta pública del estado de un reporte: folio + correo de contacto."""
 
@@ -58,7 +75,7 @@ class IncidenciaForm(forms.ModelForm):
       re-guardadas sin metadatos (EXIF, GPS).
     """
 
-    imagenes = VariasImagenesField(
+    imagenes = ImagenesLimpiasField(
         label=f'Adjuntar fotos (hasta {ImagenIncidencia.MAX_POR_INCIDENCIA}, 5 MB c/u)')
 
     class Meta:
@@ -102,19 +119,12 @@ class IncidenciaForm(forms.ModelForm):
             return self.usuario.email
         return correo
 
-    def clean_imagenes(self):
-        archivos = self.cleaned_data['imagenes']
-        maximo = ImagenIncidencia.MAX_POR_INCIDENCIA
-        # Primero contamos: así no abrimos con Pillow más fotos de las permitidas
-        if len(archivos) > maximo:
-            raise forms.ValidationError(f'Puedes adjuntar hasta {maximo} fotos.')
-        return [limpiar_imagen(archivo) for archivo in archivos]
-
 
 class ReporteUsuarioForm(forms.Form):
-    """Reportar a un usuario (RF-18): motivo de una lista cerrada y descripción.
+    """Reportar a un usuario (RF-18): motivo de una lista cerrada, descripción y, si quiere,
+    hasta 3 fotos de evidencia (las mismas reglas que las fotos de una incidencia de Ayuda).
 
-    Solo esos dos campos. A quién se reporta, quién reporta y la conversación
+    Solo esos tres campos. A quién se reporta, quién reporta y la conversación
     NUNCA vienen del formulario: los pone la vista (con la dirección ya revisada
     y request.user). Un motivo que no está en la lista da error.
     """
@@ -133,6 +143,9 @@ class ReporteUsuarioForm(forms.Form):
             'required': 'Cuéntanos qué pasó.',
             'max_length': f'Escribe hasta {Incidencia.MAX_DESCRIPCION} caracteres.',
         })
+    imagenes = ImagenesLimpiasField(
+        label=f'Adjuntar evidencia (opcional, hasta {ImagenIncidencia.MAX_POR_INCIDENCIA} '
+              'fotos, 5 MB c/u)')
 
 
 class OlvideUsuarioForm(forms.Form):
