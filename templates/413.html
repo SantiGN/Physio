@@ -1,0 +1,10 @@
+{% extends 'errores/base_error.html' %}
+{% comment %}
+  Petición demasiado grande (usuarios/middleware.py, LimiteTamanoPeticionMiddleware).
+  Se dibuja sin sesión (views.pagina_de_error).
+{% endcomment %}
+
+{% block titulo %}Error 413{% endblock %}
+{% block codigo %}413{% endblock %}
+{% block mensaje %}Lo que enviaste es demasiado grande{% endblock %}
+{% block detalle %}Cada foto puede pesar hasta 5 MB. Elige fotos más ligeras e inténtalo de nuevo.{% endblock %}

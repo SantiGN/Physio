@@ -15,11 +15,12 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import F, Q
-from django.http import FileResponse, Http404, HttpResponseServerError, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import loader
 from django.urls import reverse, reverse_lazy
 from django.utils.formats import date_format
+from django.utils.html import escape
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -36,6 +37,7 @@ from .citas import (
 )
 from .especialidades import ESPECIALIDADES
 from .ip import obtener_ip
+from .limites import supero_el_limite
 from .almacen import almacen_documentos
 from .forms import (
     CambiarContrasenaForm,
@@ -65,10 +67,34 @@ from .resenas import (
 )
 
 
+AVISO_DEMASIADOS_REGISTROS = 'Se crearon demasiadas cuentas desde esta conexión. Intenta de nuevo en una hora.'
+AVISO_DEMASIADOS_INTENTOS = 'Hiciste demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
+
+
+def formulario_con_limite(vista, aviso, **datos_formulario):
+    """El formulario vacío con el aviso del límite y status 429 (no se revisa nada)."""
+    formulario = vista.get_form_class()(**datos_formulario)
+    # Un formulario sin datos no tiene cleaned_data y add_error lo necesita.
+    # Así no se revisa nada (ni se cifra la contraseña): solo se muestra el aviso.
+    formulario.cleaned_data = {}
+    formulario.add_error(None, aviso)
+    respuesta = vista.render_to_response(vista.get_context_data(form=formulario))
+    respuesta.status_code = 429
+    return respuesta
+
+
 class RegistroPacienteView(CreateView):
+    """Crear cuenta de paciente. Máximo REGISTRO_MAX_POR_HORA envíos por IP (limites.py)."""
+
     form_class = RegistroPacienteForm
     template_name = 'usuarios/registro_paciente.html'
     destino = 'inicio'  # el paciente llega al buscador de especialistas
+
+    def post(self, request, *args, **kwargs):
+        if supero_el_limite(request, 'registro', settings.REGISTRO_MAX_POR_HORA, 3600):
+            self.object = None  # CreateView lo pide para dibujar la página
+            return formulario_con_limite(self, AVISO_DEMASIADOS_REGISTROS)
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         usuario = form.save()
@@ -193,6 +219,15 @@ class EntrarView(LoginView):
     template_name = 'usuarios/entrar.html'
     authentication_form = EntrarForm
     redirect_authenticated_user = True  # si ya hay sesión, manda al inicio
+
+    def post(self, request, *args, **kwargs):
+        """Antes de revisar la contraseña: máximo ENTRAR_MAX_POR_IP envíos por IP en
+        ENTRAR_VENTANA_SEGUNDOS, con cualquier usuario. axes sigue bloqueando aparte
+        cada pareja usuario + IP tras 5 fallos."""
+        if supero_el_limite(request, 'entrar', settings.ENTRAR_MAX_POR_IP,
+                            settings.ENTRAR_VENTANA_SEGUNDOS):
+            return formulario_con_limite(self, AVISO_DEMASIADOS_INTENTOS, request=request)
+        return super().post(request, *args, **kwargs)
 
     def get_default_redirect_url(self):
         """A dónde va al entrar cuando NO hay ?next= válido.
@@ -346,16 +381,44 @@ def sesion_renovar(request):
     })
 
 
-def error_500(request):
-    """Página de error 500.
+# Página mínima, sin plantillas ni archivos estáticos, por si dibujar la página de
+# error también falla (por ejemplo, si falta correr collectstatic con DEBUG=False).
+# Solo lleva textos fijos: nunca datos del error ni del usuario.
+PAGINA_ERROR_MINIMA = (
+    '<!DOCTYPE html><html lang="es-MX"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<title>Error · {app}</title></head>'
+    '<body style="font-family:sans-serif;background:#345175;color:#FFFFFF;'
+    'text-align:center;padding:48px 16px">'
+    '<p>{app}</p><h1>Algo falló de nuestro lado</h1>'
+    '<p>Intenta de nuevo en unos minutos.</p>'
+    '<p><a href="/" style="color:#F4E8D2">Ir al inicio</a></p></body></html>')
 
-    Django dibuja la página 500 sin el contexto normal (sesión, usuario...), porque
-    el error pudo venir justo de ahí (por ejemplo, la base de datos caída).
-    Aquí solo pasamos el nombre y el logo, que vienen de settings y no pueden fallar.
+
+def pagina_de_error(plantilla, status):
+    """Dibuja una página de error (400, 413, 500) SIN sesión ni usuario.
+
+    Esas páginas pueden salir justo porque algo falló antes (la base de datos, el
+    dominio de la petición, una petición enorme). Por eso solo reciben el nombre y el
+    logo, que vienen de settings. Si aun así falla, sale PAGINA_ERROR_MINIMA.
     """
-    plantilla = loader.get_template('500.html')
-    contexto = {'NOMBRE_APP': settings.NOMBRE_APP, 'LOGO_APP': settings.LOGO_APP}
-    return HttpResponseServerError(plantilla.render(contexto))
+    try:
+        contenido = loader.get_template(plantilla).render(
+            {'NOMBRE_APP': settings.NOMBRE_APP, 'LOGO_APP': settings.LOGO_APP})
+    except Exception:
+        contenido = PAGINA_ERROR_MINIMA.format(app=escape(settings.NOMBRE_APP))
+    return HttpResponse(contenido, status=status)
+
+
+def error_400(request, exception=None):
+    """Petición inválida: dominio que no está en ALLOWED_HOSTS, demasiados campos,
+    formulario de más de 2.5 MB... No se muestra el motivo (son detalles internos)."""
+    return pagina_de_error('400.html', 400)
+
+
+def error_500(request):
+    """Página de error 500 (ver pagina_de_error)."""
+    return pagina_de_error('500.html', 500)
 
 
 # ===== Mi cuenta (RF-03) =====

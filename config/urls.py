@@ -28,5 +28,7 @@ urlpatterns = [
 ]
 
 # Las páginas 403 y 404 usan templates/403.html y templates/404.html automáticamente.
-# La 500 necesita su propia vista para recibir NOMBRE_APP y LOGO_APP.
+# La 400 y la 500 necesitan su propia vista para recibir NOMBRE_APP y LOGO_APP
+# (Django las dibuja sin sesión).
+handler400 = 'usuarios.views.error_400'
 handler500 = 'usuarios.views.error_500'

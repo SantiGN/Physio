@@ -126,8 +126,13 @@ class PerfilEspecialista(models.Model):
     precio_max = models.PositiveIntegerField(
         'precio máximo (MXN)', null=True, blank=True, validators=[MinValueValidator(1)])
     fecha_nacimiento = models.DateField('fecha de nacimiento', null=True, blank=True)
-    credenciales = models.TextField('credenciales', blank=True)
-    trayectoria = models.TextField('trayectoria', blank=True)
+    # Con largo máximo: sin él, alguien podría guardar 2 MB de texto y cada visita a
+    # su perfil público descargaría esos 2 MB. max_length en un TextField lo revisa
+    # el formulario (la columna de la base no cambia).
+    MAX_CREDENCIALES = 500
+    MAX_TRAYECTORIA = 1500
+    credenciales = models.TextField('credenciales', max_length=MAX_CREDENCIALES, blank=True)
+    trayectoria = models.TextField('trayectoria', max_length=MAX_TRAYECTORIA, blank=True)
     # Foto de perfil. Se guarda en la carpeta PRIVADA (como los documentos) y se ve
     # solo con la vista foto_perfil. Vacía = se muestran las iniciales.
     foto = models.FileField(

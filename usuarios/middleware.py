@@ -136,6 +136,31 @@ class AdministradorAlPanelMiddleware:
             return None  # sigue normal
         return redirect('admin:index')
 
+class LimiteTamanoPeticionMiddleware:
+    """Responde 413 ("demasiado grande") si la petición anuncia más de PETICION_MAX_BYTES.
+
+    Por qué hace falta: Django recibe TODO el archivo (y lo guarda en una carpeta
+    temporal) antes de que el formulario revise que pese menos de 5 MB. Alguien podría
+    mandar 1 GB una y otra vez para llenar el disco. Aquí solo se mira el encabezado
+    Content-Length, sin leer el cuerpo: se corta antes de recibir nada.
+    Va arriba en MIDDLEWARE (antes de sesión y CSRF), así que la página 413 se dibuja
+    sin sesión, igual que la 500 (views.pagina_de_error).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        try:
+            largo = int(request.META.get('CONTENT_LENGTH') or 0)
+        except ValueError:
+            largo = 0  # un valor raro lo rechaza Django más adelante
+        if largo > settings.PETICION_MAX_BYTES:
+            from .views import pagina_de_error  # aquí: views importa este archivo
+            return pagina_de_error('413.html', 413)
+        return self.get_response(request)
+
+
 # Dato de la sesión: el último envío del panel (guardar, una acción...) terminó
 # en una redirección. Lo usa la página a la que se llega (PanelRecienEnviadoMiddleware).
 CLAVE_PANEL_RECIEN_ENVIADO = 'panel_recien_enviado'
