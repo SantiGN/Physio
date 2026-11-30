@@ -276,3 +276,12 @@ SECURE_CSP = {
 DOCUMENTOS_PRIVADOS_ROOT = config(
     'DOCUMENTOS_PRIVADOS_ROOT', default=str(BASE_DIR / 'privado' / 'documentos'))
 DOCUMENTO_MAX_BYTES = 5 * 1024 * 1024  # 5 MB por imagen
+
+# Clave con la que se cifran en el disco las fotos del título y la cédula (RNF-04).
+# Va SOLO en el .env (ver .env.example). Si falta, guardar o abrir un documento da un
+# error claro y nunca se guarda sin cifrar (usuarios/almacen.py). Si la pierdes, las
+# fotos cifradas no se pueden recuperar: guarda una copia en un lugar seguro.
+DOCUMENTOS_CLAVE = config('DOCUMENTOS_CLAVE', default='')
+if not DOCUMENTOS_CLAVE and sys.argv[1:2] == ['test']:
+    # Solo para las pruebas, igual que el hasher MD5 de arriba: no protege nada real.
+    DOCUMENTOS_CLAVE = 'ikw-lt6J9trHy9CFn4QrfuA4dPXhoeJHLJ5nNePYiI0='

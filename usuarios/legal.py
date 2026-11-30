@@ -440,9 +440,12 @@ CLAUSULAS_PRIVACIDAD = [
         'usan solo para verificarlo.',
         'Las fotos se revisan al subirlas (solo se aceptan imágenes JPG o PNG reales de hasta '
         '5 MB), se vuelven a guardar sin metadatos, como la ubicación GPS de la foto, con un '
-        'nombre aleatorio y en una carpeta privada que no es accesible desde internet. Solo '
-        'las pueden ver el propio especialista y el Administrador de Physio, a través de una '
-        'pantalla que revisa permisos. El personal de Soporte no tiene acceso a ellas.',
+        'nombre aleatorio y en una carpeta privada que no es accesible desde internet. Además, '
+        'las fotos del título y de la cédula se guardan cifradas en el disco: quien copiara '
+        'los archivos sin la clave de cifrado, que se guarda aparte del sitio, no podría verlas. '
+        'Solo las pueden ver el propio especialista y el Administrador de Physio, a través de '
+        'una pantalla que revisa permisos y las descifra únicamente en ese momento. El '
+        'personal de Soporte no tiene acceso a ellas.',
         'Las solicitudes de verificación y sus fotos se conservan mientras exista la cuenta '
         'del especialista y se borran, junto con los archivos, al eliminar la cuenta.',
     )),
@@ -575,7 +578,8 @@ CLAUSULAS_PRIVACIDAD = [
         'sitio de Physio. Los documentos de '
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
         'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
-        'tiene permiso. Las imágenes de los reportes solo las ven Soporte y el Administrador.',
+        'tiene permiso; las fotos del título y de la cédula, además, se guardan cifradas en '
+        'el disco. Las imágenes de los reportes solo las ven Soporte y el Administrador.',
         'El panel de administración está en una dirección privada y solo entra el personal '
         'autorizado. Las personas que tratan datos en Physio deben guardar confidencialidad, '
         'incluso después de terminar su relación con Physio.',

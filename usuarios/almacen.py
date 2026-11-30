@@ -6,12 +6,20 @@ Son datos sensibles, así que:
 - No tienen URL directa: almacen.url() da error a propósito. Para verlos hay que
   pasar por la vista ver_documento, que revisa quién los pide.
 - El nombre del archivo es aleatorio (uuid4), nunca el que mandó la persona.
+
+Las fotos del título y la cédula (RNF-04), además, se guardan CIFRADAS en el disco con
+Fernet (librería cryptography): AlmacenCifrado. Quien copie la carpeta privada, o un
+respaldo de ella, sin la clave solo obtiene bytes ilegibles. Se descifran únicamente al
+mostrarlas, y eso solo pasa en la vista ver_documento, que ya revisa permisos.
+La clave es DOCUMENTOS_CLAVE en el .env. Si falta, guardar o abrir un documento da un
+error claro (ClaveDocumentosFaltante): NUNCA se guarda sin cifrar.
 """
 import io
 import uuid
 
+from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -44,6 +52,92 @@ class AlmacenDocumentos(FileSystemStorage):
 
 
 almacen_documentos = AlmacenDocumentos()
+
+
+# ===== Cifrado de los documentos de verificación (RNF-04) =====
+
+# Todo texto cifrado con Fernet empieza con estos caracteres (versión 0x80 en base64).
+# Una foto JPG (empieza con 0xFF 0xD8) o PNG (0x89 "PNG") nunca empieza así, y por eso
+# se puede saber si un archivo ya está cifrado sin intentar abrirlo como imagen.
+PREFIJO_CIFRADO = b'gAAAA'
+
+COMANDO_PARA_GENERAR_CLAVE = (
+    'python -c "from cryptography.fernet import Fernet; '
+    'print(Fernet.generate_key().decode())"')
+
+
+class ClaveDocumentosFaltante(ImproperlyConfigured):
+    """No hay una clave válida para cifrar o descifrar los documentos."""
+
+
+class DocumentoNoDescifrable(Exception):
+    """El archivo está cifrado pero esta clave no lo abre (clave equivocada o archivo dañado)."""
+
+
+def obtener_fernet():
+    """El Fernet con la clave de DOCUMENTOS_CLAVE. Error claro si falta o es inválida."""
+    clave = (getattr(settings, 'DOCUMENTOS_CLAVE', '') or '').strip()
+    if not clave:
+        raise ClaveDocumentosFaltante(
+            'Falta DOCUMENTOS_CLAVE en el archivo .env: sin ella no se pueden guardar ni '
+            'abrir las fotos del título y la cédula (nunca se guardan sin cifrar). '
+            f'Genera una con: {COMANDO_PARA_GENERAR_CLAVE}')
+    try:
+        return Fernet(clave.encode())
+    except (ValueError, TypeError):
+        raise ClaveDocumentosFaltante(
+            'DOCUMENTOS_CLAVE del archivo .env no es una clave válida (deben ser 44 '
+            f'caracteres generados por Fernet). Genera una con: {COMANDO_PARA_GENERAR_CLAVE}')
+
+
+def esta_cifrado(datos):
+    """True si estos bytes son un texto cifrado con Fernet (y no una foto)."""
+    return datos.startswith(PREFIJO_CIFRADO)
+
+
+def cifrar(datos):
+    return obtener_fernet().encrypt(datos)
+
+
+def descifrar(datos):
+    """Los bytes originales. DocumentoNoDescifrable si la clave no corresponde."""
+    try:
+        return obtener_fernet().decrypt(datos)
+    except InvalidToken:
+        raise DocumentoNoDescifrable(
+            'No se pudo descifrar el documento: DOCUMENTOS_CLAVE no es la clave con la que '
+            'se cifró, o el archivo está dañado.')
+
+
+class AlmacenCifrado(AlmacenDocumentos):
+    """Carpeta privada donde cada archivo se guarda cifrado con Fernet.
+
+    - Guardar: primero se revisa la clave; si falta, error y no se escribe NADA. Luego se
+      cifra todo el contenido y solo eso llega al disco.
+    - Abrir: se lee el archivo y se descifra en memoria; nada descifrado toca el disco.
+      Un archivo que todavía no está cifrado (de antes de este cambio) se entrega tal cual,
+      para que la app no se rompa mientras se corre `python manage.py cifrar_documentos`.
+    Las fotos son de 5 MB como máximo, así que caben en memoria sin problema.
+    """
+
+    def _save(self, name, content):
+        fernet = obtener_fernet()  # sin clave: error aquí, antes de escribir nada
+        if hasattr(content, 'seek'):
+            content.seek(0)
+        datos = b''.join(content.chunks())
+        return super()._save(name, ContentFile(fernet.encrypt(datos)))
+
+    def _open(self, name, mode='rb'):
+        if mode != 'rb':
+            raise ValueError('Los documentos cifrados solo se abren para leer (modo "rb").')
+        with super()._open(name, 'rb') as archivo:
+            datos = archivo.read()
+        if esta_cifrado(datos):
+            datos = descifrar(datos)
+        return ContentFile(datos)
+
+
+almacen_cifrado = AlmacenCifrado()
 
 
 def ruta_documento(instancia, nombre_original):

@@ -136,10 +136,13 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 - **En la app:**
   - **Validación (`usuarios/almacen.py`):** solo JPG o PNG validados con Pillow, máximo 5 MB, imagen re-guardada sin EXIF, nombre `uuid4`.
   - **Almacenamiento:** carpeta `DOCUMENTOS_PRIVADOS_ROOT`, fuera de `static/` y sin URL.
+  - **Cifrado en reposo (RNF-04):** las fotos del título y de la cédula (`SolicitudVerificacion.ruta_titulo` y `ruta_cedula`) se guardan cifradas con Fernet (AES-128-CBC con HMAC-SHA256, librería `cryptography`) mediante `AlmacenCifrado` en `usuarios/almacen.py`. La clave es `DOCUMENTOS_CLAVE` y vive solo en el `.env`, no en la base de datos ni en el repositorio. Se descifran en memoria, solo al mostrarlas en `ver_documento`; nada descifrado se escribe en el disco. Si falta la clave no se guarda nada (error). El comando `python manage.py cifrar_documentos` cifra lo que se subió antes de este cambio; se puede repetir sin cifrar dos veces. **No se cifran** las fotos de perfil (son públicas) ni las imágenes de los reportes de Ayuda (las ven Soporte y el Administrador, pueden contener datos personales).
   - **Quién los ve:** la vista `ver_documento` solo los muestra al especialista dueño o a un `is_staff` con permiso `view_solicitudverificacion`. Cualquier otra persona recibe 404. Soporte no tiene acceso.
   - **Borrado:** se borran con la cuenta (CASCADE y señal `post_delete`).
 - **Pendiente:**
   - Las solicitudes rechazadas se conservan mientras exista la cuenta. ¿Se deben borrar antes?
+  - **Clave de cifrado:** si se pierde `DOCUMENTOS_CLAVE`, las fotos cifradas no se pueden recuperar (el especialista tendría que enviarlas de nuevo). No hay rotación de clave: cambiarla exige descifrar y volver a cifrar todo. Falta definir quién guarda la clave en producción y cómo se respalda por separado de los archivos. El respaldo de la carpeta de documentos sin la clave no sirve para restaurar.
+  - ¿Se deben cifrar también las imágenes de los reportes de Ayuda? Hoy no.
   - ¿Cuánto tiempo conservar las fotos de una solicitud aprobada?
 
 ### 6. Con quién compartimos tus datos
@@ -251,7 +254,7 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Formularios:** protección CSRF.
   - **Permisos:** cada objeto se comprueba por dueño o permiso; a los demás se responde 404. También las notificaciones.
   - **Recordatorios:** el comando aparta el envío de cada persona con un `UPDATE` condicional antes de enviar, así dos corridas al mismo tiempo no le mandan el mismo recordatorio dos veces a nadie.
-  - **Archivos:** carpeta privada.
+  - **Archivos:** carpeta privada; título y cédula, además, cifrados en el disco (Fernet, clave en `.env`).
   - **Admin:** en la ruta `ADMIN_URL`, no en `/admin/`.
   - **HTTPS:** se activa por `.env` (`SECURE_SSL_REDIRECT`, cookies seguras).
 - **Pendiente:**

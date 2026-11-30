@@ -11,7 +11,8 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from .almacen import (
-    almacen_documentos, borrar_archivo, ruta_documento, ruta_foto, ruta_incidencia,
+    almacen_cifrado, almacen_documentos, borrar_archivo, ruta_documento, ruta_foto,
+    ruta_incidencia,
 )
 
 # Cada cita dura una hora. agenda.py también la usa (agenda.DURACION_CITA).
@@ -232,9 +233,9 @@ class SolicitudVerificacion(models.Model):
     )
     numero_cedula = models.CharField('número de cédula', max_length=8)
     ruta_titulo = models.FileField(
-        'foto del título', storage=almacen_documentos, upload_to=ruta_documento, max_length=255)
+        'foto del título', storage=almacen_cifrado, upload_to=ruta_documento, max_length=255)
     ruta_cedula = models.FileField(
-        'foto de la cédula', storage=almacen_documentos, upload_to=ruta_documento, max_length=255)
+        'foto de la cédula', storage=almacen_cifrado, upload_to=ruta_documento, max_length=255)
     estado = models.CharField(
         'estado', max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
     fecha_envio = models.DateTimeField('fecha de envío', auto_now_add=True)
