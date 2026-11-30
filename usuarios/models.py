@@ -1109,7 +1109,8 @@ class Incidencia(models.Model):
     Soporte y del administrador) y el modelo ImagenIncidencia (hasta 3 imágenes).
     Agregados para "Reportar usuario" (RF-18, anotarlos en la Fase 3): motivo_reporte,
     origen_reporte y conversacion. Solo se llenan en las de tipo "reporte de usuario"
-    (ver usuarios/reportes.py).
+    (ver usuarios/reportes.py). También escalada_por (quién la escaló, para avisarle
+    cuando el administrador la resuelve; ver usuarios/notificaciones.py).
 
     Flujo del estado:
       abierta -> en atención -> resuelta        (lo hace Soporte)
@@ -1178,6 +1179,12 @@ class Incidencia(models.Model):
     atendida_por = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='incidencias_atendidas', verbose_name='atendida por')
+    # Quién la escaló al administrador (se llena al pasar a "escalada"). atendida_por
+    # cambia con cada paso, así que sin este campo no se sabría a quién avisar cuando
+    # el administrador la resuelva (notificaciones.incidencia_resuelta).
+    escalada_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='incidencias_escaladas', verbose_name='escalada por')
     tipo = models.CharField('tipo', max_length=20, choices=Tipo.choices)
     descripcion = models.TextField('descripción', max_length=MAX_DESCRIPCION)
     estado = models.CharField(
@@ -1237,16 +1244,25 @@ class Incidencia(models.Model):
             actual = Incidencia.objects.select_for_update().get(pk=self.pk)
             if solo_si_soporte and not actual.la_puede_atender_soporte:
                 return False
+            estado_anterior = actual.estado
             if nuevo != self.Estado.RESUELTA:
                 actual.fecha_cierre = None
             elif actual.estado != self.Estado.RESUELTA:
                 actual.fecha_cierre = timezone.now()  # se cierra ahora (si ya estaba, no cambia)
+            if nuevo == self.Estado.ESCALADA and estado_anterior != self.Estado.ESCALADA:
+                actual.escalada_por = usuario  # a quien se avisa si la resuelven
             actual.estado = nuevo
             actual.atendida_por = usuario
             linea = self.linea_de_nota(usuario, nuevo, texto.strip())
             actual.nota = f'{actual.nota}\n{linea}' if actual.nota else linea
-            actual.save(update_fields=['estado', 'atendida_por', 'fecha_cierre', 'nota'])
-        for campo in ('estado', 'atendida_por', 'fecha_cierre', 'nota'):
+            actual.save(update_fields=['estado', 'atendida_por', 'escalada_por',
+                                       'fecha_cierre', 'nota'])
+            # Solo al PASAR a resuelta: guardar otra nota en una ya resuelta no avisa otra vez.
+            # El import va aquí adentro porque notificaciones.py importa este archivo.
+            if nuevo == self.Estado.RESUELTA and estado_anterior != self.Estado.RESUELTA:
+                from . import notificaciones
+                notificaciones.incidencia_resuelta(actual, estado_anterior)
+        for campo in ('estado', 'atendida_por', 'escalada_por', 'fecha_cierre', 'nota'):
             setattr(self, campo, getattr(actual, campo))
         return True
 
@@ -1316,6 +1332,10 @@ class Notificacion(models.Model):
         SOLICITUD_VERIFICACION = 'solicitud_verificacion', 'Solicitud de verificación nueva'
         INCIDENCIA_ESCALADA = 'incidencia_escalada', 'Incidencia escalada'
         REPORTE_ESCALADO = 'reporte_escalado', 'Reporte de usuario escalado'
+        # De incidencias, en la campana de la app: a Soporte y a quien envió la incidencia
+        INCIDENCIA_NUEVA = 'incidencia_nueva', 'Incidencia nueva'
+        ESCALADA_RESUELTA = 'escalada_resuelta', 'Incidencia escalada resuelta'
+        INCIDENCIA_RESUELTA = 'incidencia_resuelta', 'Incidencia resuelta'
 
     # Los avisos del panel interno (Administrador)
     TIPOS_DEL_PANEL = (Tipo.SOLICITUD_VERIFICACION, Tipo.INCIDENCIA_ESCALADA,

@@ -154,6 +154,7 @@ class ReportarIncidenciaView(View):
             incidencia.save()
             for imagen in form.cleaned_data['imagenes']:
                 ImagenIncidencia.objects.create(incidencia=incidencia, archivo=imagen)
+            notificaciones.incidencia_nueva(incidencia)  # aviso a Soporte, en la misma transacción
 
         # El folio viaja en la sesión (no en la dirección): nadie puede ver
         # la confirmación de otra persona cambiando un número.
