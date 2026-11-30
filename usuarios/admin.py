@@ -19,7 +19,7 @@ from . import moderacion, notificaciones
 from .citas import cancelar_por_suspension
 from .promociones import contar_usos
 from .models import (
-    AccionModeracion, Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
+    AccionModeracion, AlertaChat, Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
     Notificacion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 
@@ -163,7 +163,7 @@ class NotificacionAdmin(admin.ModelAdmin):
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name')
     list_select_related = ('usuario',)
     fields = ('usuario', 'tipo', 'mensaje', 'leida', 'fecha_creacion', 'cita',
-              'conversacion', 'codigo', 'solicitud', 'incidencia')
+              'conversacion', 'codigo', 'solicitud', 'incidencia', 'alerta')
     readonly_fields = fields
 
     def has_add_permission(self, request):
@@ -459,6 +459,134 @@ class ConversacionAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # Solo se borran al eliminar la cuenta del paciente o del especialista
         return False
+
+
+# --- Alertas por palabras marcadas en el chat (usuarios/palabras_marcadas.py) ---
+# Solo el Administrador las ve (Soporte y los demás no, aunque tengan acceso al panel).
+# Nadie las crea, edita ni borra desde aquí; solo se marcan como revisadas. No guardan
+# el texto del mensaje: para leerlo, el enlace lleva a la conversación (consulta silenciosa).
+
+class EstadoAlertaFilter(admin.SimpleListFilter):
+    """Filtro por estado que, si no se elige nada, muestra solo las PENDIENTES."""
+
+    title = 'estado'
+    parameter_name = 'estado'
+    TODAS = 'todas'
+    PENDIENTES = 'pendientes'
+    REVISADAS = 'revisadas'
+
+    def lookups(self, request, model_admin):
+        return [(self.PENDIENTES, 'Pendientes'), (self.REVISADAS, 'Revisadas'),
+                (self.TODAS, 'Todas')]
+
+    def elegido(self):
+        valor = self.value()
+        return valor if valor in (self.TODAS, self.REVISADAS) else self.PENDIENTES
+
+    def queryset(self, request, queryset):
+        elegido = self.elegido()
+        if elegido == self.TODAS:
+            return queryset
+        return queryset.filter(revisada=(elegido == self.REVISADAS))
+
+    def choices(self, changelist):
+        for valor, texto in self.lookup_choices:
+            yield {
+                'selected': self.elegido() == valor,
+                'query_string': changelist.get_query_string({self.parameter_name: valor}),
+                'display': texto,
+            }
+
+
+@admin.register(AlertaChat)
+class AlertaChatAdmin(admin.ModelAdmin):
+    list_display = ('fecha', 'enlace_conversacion', 'participantes', 'palabra',
+                    'coincidencias', 'estado_texto')
+    list_filter = (EstadoAlertaFilter,)
+    list_select_related = ('conversacion__paciente', 'conversacion__especialista',
+                           'revisada_por')
+    actions = ['marcar_revisadas']
+    fields = ('enlace_conversacion', 'participantes', 'palabra', 'coincidencias', 'fecha',
+              'ultima_en', 'estado_texto', 'revisada_por', 'revisada_en')
+    readonly_fields = fields
+
+    # Solo el Administrador: Soporte u otra cuenta de staff no ve ni el módulo en el menú
+    # (getattr: la pantalla de entrar del panel pregunta esto con un visitante sin sesión)
+    def es_el_administrador(self, request):
+        return getattr(request.user, 'es_administrador', False)
+
+    def has_module_permission(self, request):
+        return self.es_el_administrador(request) and super().has_module_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self.es_el_administrador(request) and super().has_view_permission(request, obj)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # se ve en modo lectura; "revisada" se marca con el botón
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='Conversación')
+    def enlace_conversacion(self, obj):
+        url = reverse('admin:usuarios_conversacion_change', args=[obj.conversacion_id])
+        return format_html('<a href="{}">Ver la conversación {}</a>', url, obj.conversacion_id)
+
+    @admin.display(description='Participantes')
+    def participantes(self, obj):
+        conversacion = obj.conversacion
+        paciente, especialista = conversacion.paciente, conversacion.especialista
+        return (f'{paciente.get_full_name() or paciente.username} y '
+                f'{especialista.get_full_name() or especialista.username}')
+
+    @admin.display(description='Estado')
+    def estado_texto(self, obj):
+        return 'Revisada' if obj.revisada else 'Pendiente de revisar'
+
+    # --- Marcar como revisada: acción de la lista y botón del detalle (solo POST) ---
+
+    def puede_marcar(self, request):
+        return self.es_el_administrador(request) and self.has_view_permission(request)
+
+    @admin.action(description='Marcar como revisadas')
+    def marcar_revisadas(self, request, queryset):
+        if not self.puede_marcar(request):
+            raise PermissionDenied
+        marcadas = sum(1 for alerta in queryset.filter(revisada=False)
+                       if alerta.marcar_revisada(request.user))
+        self.message_user(request, f'{marcadas} alerta(s) marcada(s) como revisada(s).',
+                          messages.SUCCESS if marcadas else messages.INFO)
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        contexto = dict(extra_context or {})
+        alerta = self.get_object(request, unquote(object_id))
+        if alerta is not None and not alerta.revisada and self.puede_marcar(request):
+            contexto['url_marcar'] = reverse('admin:usuarios_alertachat_marcar',
+                                             args=[alerta.pk])
+        return super().change_view(request, object_id, form_url, contexto)
+
+    def get_urls(self):
+        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        vista = self.admin_site.admin_view(require_POST(self.vista_marcar))
+        return [
+            path('<int:pk>/marcar-revisada/', vista, name='usuarios_alertachat_marcar'),
+        ] + super().get_urls()
+
+    def vista_marcar(self, request, pk):
+        if not self.puede_marcar(request):
+            raise PermissionDenied
+        alerta = AlertaChat.objects.filter(pk=pk).first()
+        if alerta is None:
+            raise Http404
+        if alerta.marcar_revisada(request.user):
+            self.log_change(request, alerta, 'Alerta marcada como revisada.')
+            self.message_user(request, 'Alerta marcada como revisada.', messages.SUCCESS)
+        else:
+            self.message_user(request, 'Esta alerta ya estaba revisada.', messages.INFO)
+        return redirect(reverse('admin:usuarios_alertachat_change', args=[alerta.pk]))
 
 
 # --- Solicitudes de verificación (RF-05) ---

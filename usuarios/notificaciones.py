@@ -22,6 +22,8 @@ La persona reportada nunca recibe aviso.
 Avisos del panel interno (para cada Administrador, sección "Novedades" de la portada):
 - Un especialista envía documentos (solicitud de verificación nueva).
 - Soporte escala una incidencia o un reporte de usuario.
+- Un mensaje de chat coincide con la lista de palabras marcadas (palabras_marcadas.py):
+  solo el número de la conversación, nunca el mensaje ni las palabras ni los nombres.
 
 Reglas del texto: solo nombres, fechas y el código. NUNCA datos de salud, el
 motivo del rechazo ni el texto del chat. El texto lo arma el servidor; en la
@@ -329,6 +331,21 @@ def incidencia_resuelta(incidencia, estado_anterior):
     return avisos
 
 
+def alerta_de_chat(alerta):
+    """Un mensaje de chat coincidió con la lista de palabras marcadas.
+
+    Solo dice el número de la conversación: ni el texto del mensaje, ni la palabra que
+    coincidió, ni los nombres de quienes chatean (se ven en el panel, con enlace a la
+    conversación). La llama palabras_marcadas.registrar solo al CREAR la alerta, así una
+    conversación sin revisar no repite el aviso.
+    """
+    return avisar_administradores(
+        Tipo.ALERTA_CHAT,
+        f'Alerta de chat: la conversación {alerta.conversacion_id} tiene un mensaje con '
+        'palabras marcadas. Revísala en el panel.',
+        alerta=alerta)
+
+
 def novedades_del_panel(usuario, cuantas=10):
     """Los últimos avisos del panel de ESTE administrador (los de nadie más)."""
     return list(Notificacion.objects
@@ -359,6 +376,8 @@ def enlace_de(notificacion):
                        args=[notificacion.solicitud_id])
     if notificacion.incidencia_id:
         return reverse('admin:usuarios_incidencia_change', args=[notificacion.incidencia_id])
+    if notificacion.alerta_id:
+        return reverse('admin:usuarios_alertachat_change', args=[notificacion.alerta_id])
     if notificacion.tipo in Notificacion.TIPOS_DEL_PANEL:
         return reverse('admin:index')  # ya no existe de qué hablaba
     rol = notificacion.usuario.rol

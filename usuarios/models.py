@@ -1301,6 +1301,66 @@ def borrar_imagen_incidencia_del_disco(sender, instance, **kwargs):
     transaction.on_commit(lambda: borrar_archivo(archivo))
 
 
+# ===== Alertas por palabras marcadas en el chat =====
+
+class AlertaChat(models.Model):
+    """Un mensaje de chat coincidió con la lista de palabras marcadas (usuarios/palabras_marcadas.py).
+
+    Solo la ve el Administrador, en el panel, con un enlace a la conversación. Los usuarios
+    nunca ven la marca y el mensaje se envía normal. NO guarda el texto del mensaje: solo
+    la entrada de la lista que coincidió (lo que escribió quien armó la lista).
+    Por conversación hay UNA alerta sin revisar a la vez: si llegan más mensajes marcados
+    antes de revisarla, solo sube `coincidencias`. Al marcarla como revisada, el siguiente
+    mensaje marcado crea una alerta nueva.
+    Se crea solo con palabras_marcadas.registrar(); en el panel no se crea ni se edita.
+    Se borra con su conversación.
+    """
+
+    conversacion = models.ForeignKey(
+        Conversacion, on_delete=models.CASCADE, editable=False, related_name='alertas',
+        verbose_name='conversación')
+    # El primer mensaje marcado. Si se borra, la alerta se queda.
+    mensaje = models.ForeignKey(
+        Mensaje, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name='primer mensaje marcado')
+    palabra = models.CharField('palabra o frase de la lista', max_length=100, editable=False)
+    coincidencias = models.PositiveIntegerField('mensajes marcados', default=1, editable=False)
+    fecha = models.DateTimeField('primera coincidencia', auto_now_add=True)
+    ultima_en = models.DateTimeField('última coincidencia', default=timezone.now, editable=False)
+    revisada = models.BooleanField('revisada', default=False, editable=False)
+    revisada_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name='revisada por')
+    revisada_en = models.DateTimeField('revisada en', null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = 'alerta de chat'
+        verbose_name_plural = 'alertas de chat'
+        ordering = ['-fecha', '-pk']
+        indexes = [models.Index(fields=['conversacion', 'revisada'],
+                                name='alertachat_conv_idx')]
+
+    def __str__(self):
+        return f'Alerta de la conversación {self.conversacion_id}'
+
+    def marcar_revisada(self, admin):
+        """Marca la alerta como revisada (quién y cuándo) y deja leídos sus avisos de
+        "Novedades". Devuelve False si ya estaba revisada. Aparta la fila: si dos
+        administradores la marcan a la vez, el segundo ve que ya está."""
+        with transaction.atomic():
+            actual = AlertaChat.objects.select_for_update().get(pk=self.pk)
+            if actual.revisada:
+                return False
+            actual.revisada = True
+            actual.revisada_por = admin
+            actual.revisada_en = timezone.now()
+            actual.save(update_fields=['revisada', 'revisada_por', 'revisada_en'])
+            Notificacion.objects.filter(alerta=actual).update(leida=True)
+        for campo in ('revisada', 'revisada_por', 'revisada_en'):
+            setattr(self, campo, getattr(actual, campo))
+        return True
+
+
 # ===== Acciones del administrador sobre un reporte de usuario (RF-18) =====
 
 class AccionModeracion(models.Model):
@@ -1396,10 +1456,12 @@ class Notificacion(models.Model):
         INCIDENCIA_NUEVA = 'incidencia_nueva', 'Incidencia nueva'
         ESCALADA_RESUELTA = 'escalada_resuelta', 'Incidencia escalada resuelta'
         INCIDENCIA_RESUELTA = 'incidencia_resuelta', 'Incidencia resuelta'
+        # Solo para el Administrador (portada del panel): palabras marcadas en un chat
+        ALERTA_CHAT = 'alerta_chat', 'Alerta de chat'
 
     # Los avisos del panel interno (Administrador)
     TIPOS_DEL_PANEL = (Tipo.SOLICITUD_VERIFICACION, Tipo.INCIDENCIA_ESCALADA,
-                       Tipo.REPORTE_ESCALADO)
+                       Tipo.REPORTE_ESCALADO, Tipo.ALERTA_CHAT)
 
     MAX_MENSAJE = 400
 
@@ -1425,6 +1487,10 @@ class Notificacion(models.Model):
         related_name='+', verbose_name='solicitud de verificación')
     incidencia = models.ForeignKey(
         Incidencia, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # Aviso del panel por palabras marcadas en un chat
+    alerta = models.ForeignKey(
+        AlertaChat, on_delete=models.CASCADE, null=True, blank=True, related_name='+',
+        verbose_name='alerta de chat')
 
     class Meta:
         verbose_name = 'notificación'

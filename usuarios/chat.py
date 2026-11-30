@@ -21,7 +21,7 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from . import notificaciones
+from . import notificaciones, palabras_marcadas
 from .models import Conversacion, Mensaje, PerfilEspecialista, Usuario
 
 MAX_MENSAJES_POR_MINUTO = 30
@@ -147,6 +147,9 @@ def _guardar(conversacion, remitente, texto):
     mensaje = Mensaje.objects.create(conversacion=conversacion, remitente=remitente, texto=texto)
     # Aviso en la campana del otro (sin el texto; no se repite si ya tiene uno sin leer)
     notificaciones.mensaje_nuevo(mensaje)
+    # Alerta silenciosa para el administrador si trae una palabra marcada. El mensaje ya
+    # está guardado y se entrega igual; esto nunca lanza (palabras_marcadas.revisar_mensaje).
+    palabras_marcadas.revisar_mensaje(mensaje)
     return mensaje
 
 
