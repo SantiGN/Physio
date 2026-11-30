@@ -138,6 +138,10 @@ class PerfilEspecialista(models.Model):
     foto = models.FileField(
         'foto de perfil', storage=almacen_documentos, upload_to=ruta_foto,
         max_length=255, blank=True)
+    # El administrador lo oculta desde un reporte (usuarios/moderacion.py): sale de la
+    # búsqueda, su perfil público da 404 y no se le agenda, pero SÍ puede iniciar sesión.
+    # Solo cambia con una AccionModeracion (y se revierte desde el panel).
+    oculto = models.BooleanField('oculto en público', default=False, editable=False)
 
     class Meta:
         verbose_name = 'perfil de especialista'
@@ -1300,6 +1304,62 @@ def borrar_imagen_incidencia_del_disco(sender, instance, **kwargs):
     """Al borrar la imagen (o su incidencia) también se borra el archivo del disco."""
     archivo = instance.archivo
     transaction.on_commit(lambda: borrar_archivo(archivo))
+
+
+# ===== Acciones del administrador sobre un reporte de usuario (RF-18) =====
+
+class AccionModeracion(models.Model):
+    """Lo que el administrador decidió sobre una cuenta a partir de un reporte escalado.
+
+    Guarda qué se hizo, el motivo (el mismo que se le envía por correo a la persona
+    afectada), quién lo decidió y cuándo. Ocultar el perfil y suspender la cuenta se
+    pueden revertir desde el panel (revertida_por y revertida_en). Quitar la foto no:
+    el archivo se borra del disco. Nunca guarda quién reportó.
+    Se crea solo con usuarios/moderacion.py; en el panel solo se consulta.
+    Si se borra la incidencia o la cuenta, el registro se queda sin esa referencia.
+    """
+
+    class Accion(models.TextChoices):
+        OCULTAR_PERFIL = 'ocultar_perfil', 'Ocultar perfil'
+        SUSPENDER = 'suspender', 'Suspender cuenta'
+        QUITAR_FOTO = 'quitar_foto', 'Quitar foto'
+        NADA = 'nada', 'No hacer nada'
+
+    MAX_MOTIVO = 300
+    # Las que se pueden deshacer desde el panel
+    REVERSIBLES = (Accion.OCULTAR_PERFIL, Accion.SUSPENDER)
+
+    incidencia = models.ForeignKey(
+        Incidencia, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='acciones', verbose_name='incidencia')
+    afectado = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='acciones_de_moderacion', verbose_name='persona afectada')
+    accion = models.CharField('acción', max_length=15, choices=Accion.choices, editable=False)
+    motivo = models.CharField('motivo', max_length=MAX_MOTIVO, editable=False)
+    realizada_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name='decidida por')
+    fecha = models.DateTimeField('fecha', auto_now_add=True)
+    # Al suspender: cuántas citas futuras se cancelaron
+    citas_canceladas = models.PositiveSmallIntegerField(
+        'citas canceladas', default=0, editable=False)
+    revertida_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name='revertida por')
+    revertida_en = models.DateTimeField('revertida en', null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = 'acción de moderación'
+        verbose_name_plural = 'acciones de moderación'
+        ordering = ['-fecha', '-pk']
+
+    def __str__(self):
+        return f'{self.get_accion_display()} ({self.pk})'
+
+    @property
+    def se_puede_revertir(self):
+        return self.accion in self.REVERSIBLES and self.revertida_en is None
 
 
 # ===== Notificaciones (RF-12) =====

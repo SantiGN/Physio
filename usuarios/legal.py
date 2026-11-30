@@ -198,8 +198,11 @@ CLAUSULAS_TERMINOS = [
         'menú de su perfil, o a la otra persona de un chat desde la conversación; después de '
         'iniciar sesión regresas a la misma página. Eliges un motivo de la lista (acoso u '
         'ofensas, comportamiento inapropiado, información falsa en el perfil, spam o estafa, u '
-        f'otro) y describes lo que pasó en hasta {MAX_DESCRIPCION_REPORTE} caracteres. El '
-        'reporte recibe un folio y lo atiende Soporte, que puede escalarlo al Administrador. '
+        f'otro) y describes lo que pasó en hasta {MAX_DESCRIPCION_REPORTE} caracteres. '
+        'Si quieres, puedes adjuntar hasta tres fotos JPG o PNG como evidencia (máximo 5 MB '
+        'cada una); no adjuntes datos médicos ni de otras personas que no sean necesarios. '
+        'Las fotos solo las ven el personal de Soporte y el Administrador, nunca la persona '
+        'reportada. El reporte recibe un folio y lo atiende Soporte, que puede escalarlo al Administrador. '
         'Nadie puede reportarse a sí mismo. Puedes enviar como máximo '
         f'{MAX_REPORTES_POR_DIA} reportes al día y solo un reporte abierto a la vez sobre la '
         'misma persona.',
@@ -210,6 +213,13 @@ CLAUSULAS_TERMINOS = [
         'Moderación: si un contenido o una conducta incumple estos términos, Physio puede '
         'retirar el contenido, rechazar o regresar a pendiente la verificación de un '
         'especialista, y suspender o desactivar la cuenta.',
+        'Si el Administrador revisa un reporte, puede ocultar el perfil de un especialista (no '
+        'aparece en la búsqueda ni recibe citas nuevas, pero puede seguir entrando a su '
+        'cuenta), suspender la cuenta (no puede iniciar sesión y se cancelan sus citas '
+        'futuras), quitar la foto de perfil, o cerrar el reporte sin cambios. Siempre se '
+        'anota el motivo, quién lo decidió y cuándo, y a la persona afectada se le envía un '
+        'correo con ese motivo, sin decir quién reportó. Ocultar el perfil o suspender la '
+        'cuenta se pueden revertir; quitar la foto no.',
     )),
     Clausula('Reseñas y comentarios', (
         'Cualquier persona, con o sin cuenta, puede ver las reseñas del perfil de un '
@@ -350,7 +360,15 @@ CLAUSULAS_PRIVACIDAD = [
         'puede ver su estado (no las notas internas) con su cuenta o con el folio y el correo.',
         'De los reportes a un usuario, además: quién reporta, a quién se reporta, el motivo, '
         'desde dónde se reportó (perfil o chat) y, si fue desde un chat, a qué conversación se '
-        'refiere.',
+        'refiere, y las fotos de evidencia que adjuntes (se guardan en una carpeta privada con '
+        'un nombre aleatorio, sin los metadatos de la foto como la ubicación, y solo las ven '
+        'Soporte y el Administrador).',
+        'De las medidas del Administrador sobre un reporte (ocultar el perfil, suspender la '
+        'cuenta, quitar la foto o no hacer nada): qué se decidió, el motivo escrito por el '
+        'Administrador, quién lo decidió, cuándo, cuántas citas se cancelaron y, si se revirtió, '
+        'quién y cuándo. Ese motivo se envía también por correo a la persona afectada. El '
+        'registro no guarda quién reportó. Si se elimina la cuenta de la persona afectada, '
+        'el registro se conserva sin ligarse a ella.',
         'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
         'sesión, contadores temporales por dirección IP o por cuenta para limitar intentos (por '
         'ejemplo, de códigos de descuento no válidos), y las cookies '

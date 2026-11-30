@@ -1,0 +1,33 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+  Confirmación de una acción sobre la persona reportada (IncidenciaAdmin.vista_accion).
+  GET muestra esta pantalla; el POST (con token CSRF) hace la acción. El motivo es
+  obligatorio y, si la acción envía correo, ese mismo texto le llega a la persona afectada.
+  Extiende admin/base_site.html: así también tiene el aviso de sesión por inactividad.
+{% endcomment %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Inicio</a>
+  &rsaquo; <a href="{% url 'admin:usuarios_incidencia_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{{ cancelar }}">{{ incidencia.folio }}</a>
+  &rsaquo; {{ textos.boton }}
+</div>
+{% endblock %}
+
+{% block content %}
+  <p><strong>{{ textos.boton }}</strong> · Reporte {{ incidencia.folio }}</p>
+  <p>Persona: {{ afectado.get_full_name|default:afectado.username }} ({{ afectado.username }}), {{ afectado.get_rol_display }}.</p>
+  <p>{{ textos.ayuda }}</p>
+  <p>El reporte quedará <strong>resuelto</strong> y se anotará quién tomó la decisión y cuándo.</p>
+  {% if envia_correo %}
+    <p><strong>El motivo se envía por correo a la persona afectada.</strong> No escribas quién reportó ni datos de salud.</p>
+  {% endif %}
+
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="submit" class="default" value="{{ textos.confirmar }}">
+    <a class="button" href="{{ cancelar }}">Cancelar</a>
+  </form>
+{% endblock %}
