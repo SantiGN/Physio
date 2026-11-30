@@ -26,6 +26,8 @@
       - El administrador no usa estas páginas: trabaja solo en el panel interno
         (usuarios/middleware.py, AdministradorAlPanelMiddleware, lo manda ahí).
       "Chat (3)": mensajes sin leer (context_processors.mensajes_sin_leer).
+      Campana (includes/campana.html): avisos sin leer de paciente, especialista y
+      Marketing (context_processors.notificaciones_sin_leer).
     {% endcomment %}
     {% with actual=request.resolver_match.url_name %}
     <header class="barra">
@@ -38,6 +40,7 @@
 
         <nav class="barra-menu" aria-label="Cuenta">
           {% if user.is_authenticated and user.rol == 'doctor' or user.is_authenticated and user.rol == 'paciente' %}
+            {% include 'includes/campana.html' %}
             {# Nombre y tipo de cuenta (solo texto; Mi cuenta está en las pestañas de abajo) #}
             <span class="barra-usuario">{{ user.first_name|default:user.username }}</span>
             <span class="barra-etiqueta">{{ user.get_rol_display }}</span>
@@ -46,6 +49,7 @@
               <button type="submit" class="barra-enlace">Salir</button>
             </form>
           {% elif user.is_authenticated %}
+            {% if user.rol == 'marketing' %}{% include 'includes/campana.html' %}{% endif %}
             <a class="barra-usuario" href="{% url 'mi_cuenta' %}" title="Ir a Mi cuenta">
               {{ user.first_name|default:user.username }}
             </a>

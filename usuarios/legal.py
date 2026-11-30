@@ -26,7 +26,7 @@ from .models import ComentarioResena, Incidencia, Mensaje, Resena
 from .promociones import MAX_INTENTOS_FALLIDOS as MAX_INTENTOS_CODIGO
 from .reportes import MAX_REPORTES_POR_DIA
 
-ULTIMA_ACTUALIZACION = '28 de noviembre de 2026'
+ULTIMA_ACTUALIZACION = '29 de noviembre de 2026'
 
 # Datos que todavía no sabemos. Se muestran tal cual en la página.
 RESPONSABLE = '[Nombre o razón social del responsable]'
@@ -140,6 +140,14 @@ CLAUSULAS_TERMINOS = [
         '"completada".',
         'Paciente y especialista se comprometen a asistir a las citas confirmadas o a '
         'cancelarlas con anticipación.',
+        'Avisos: Physio te avisa dentro de la aplicación, en la campana del menú, cuando se '
+        'solicita, confirma, rechaza, cancela, reprograma o completa una de tus citas, cuando '
+        'te llega un mensaje nuevo en el chat, cuando se revisa tu solicitud de verificación '
+        'y cuando cambia un código de descuento que negocias. Además, un día antes de cada '
+        'cita confirmada, Physio envía un recordatorio al correo electrónico de la cuenta del '
+        'paciente y del especialista. Los avisos y el recordatorio solo dicen quién, qué día '
+        'y a qué hora (o qué código); nunca incluyen el texto del chat ni datos de salud. '
+        'Solo tú ves tus avisos.',
         'Códigos de descuento: el personal de Marketing de Physio propone códigos a un '
         'especialista verificado, cada uno con su beneficio, su vigencia (del primer al último '
         'día, ambos incluidos) y, si aplica, a quién va dirigido (por ejemplo, "Primera '
@@ -326,6 +334,10 @@ CLAUSULAS_PRIVACIDAD = [
         'Del chat: quiénes participan en cada conversación (el paciente y el especialista), la '
         'fecha en que empezó y, de cada mensaje, quién lo escribió, el texto, la fecha y hora y '
         'si la otra persona ya lo leyó.',
+        'De los avisos de la aplicación (notificaciones): para quién es, de qué tipo, el texto '
+        'del aviso (nombres, fecha y hora de la cita o el código), si ya lo leíste, cuándo se '
+        'creó y de qué cita, conversación o código habla. De cada cita, además, para qué fecha '
+        'y hora ya se envió el recordatorio por correo.',
         'De los reportes enviados desde Ayuda: correo de contacto, descripción del problema, '
         'hasta tres imágenes, el folio, tu cuenta si enviaste el reporte con sesión iniciada, '
         'y las notas que agregan Soporte y el Administrador al atenderlo. Quien envió el reporte '
@@ -347,6 +359,9 @@ CLAUSULAS_PRIVACIDAD = [
         'son públicos y revelan que fuiste paciente de ese especialista. También pueden serlo '
         'los mensajes del chat, que solo ven las dos personas de la conversación y, para '
         'moderar, el Administrador.',
+        'Los avisos de la aplicación y el recordatorio por correo revelan que tienes una cita '
+        'con un especialista, por eso solo incluyen nombres, fecha y hora: nunca el motivo de '
+        'la consulta, la especialidad, el texto del chat ni otros datos de salud.',
         'Para tratar estos datos necesitamos tu consentimiento expreso y por escrito. Lo das '
         'al registrarte, marcando la casilla "Acepto el tratamiento de mis datos personales '
         'sensibles (de salud) conforme al Aviso de privacidad", que es distinta de la de los '
@@ -363,7 +378,10 @@ CLAUSULAS_PRIVACIDAD = [
         'datos de la cita; aplicar a tu cita el código de descuento que escribas y mostrar su '
         'beneficio a ti y al especialista; permitirte conversar por chat con un especialista y entregarle tus '
         'mensajes; publicar las reseñas y comentarios que escribas y calcular el '
-        'promedio de cada especialista; enviarte por correo tu usuario o el enlace para recuperar tu '
+        'promedio de cada especialista; avisarte dentro de la aplicación de los cambios en tus '
+        'citas, tus mensajes nuevos, tu verificación y tus códigos de descuento; enviarte por '
+        'correo un recordatorio un día antes de cada cita confirmada; '
+        'enviarte por correo tu usuario o el enlace para recuperar tu '
         'contraseña cuando lo pidas; atender tus reportes de Ayuda; proteger la plataforma '
         'contra accesos indebidos y abusos; moderar el contenido, y cumplir obligaciones '
         'legales y requerimientos de autoridad.',
@@ -406,6 +424,14 @@ CLAUSULAS_PRIVACIDAD = [
         'especialista dueño del código y la cuenta de Marketing que lo creó; el Administrador '
         'puede consultarlo en modo de solo lectura para moderar. El paciente y el '
         'especialista ven el código, el beneficio y a quién va dirigido en su cita.',
+        'Tus avisos de la aplicación solo los ves tú; el Administrador puede consultarlos en '
+        'modo de solo lectura, sin marcarlos como leídos. El aviso que recibe la otra persona '
+        'de una cita, de un mensaje o de un código lleva tu nombre, igual que en su pantalla '
+        'de citas, chat o promociones. El Administrador recibe avisos en el panel interno '
+        'cuando un especialista envía sus documentos de verificación (con el nombre del '
+        'especialista) y cuando Soporte le escala una incidencia o un reporte de usuario '
+        '(solo con el folio y, en un reporte, el motivo); esos avisos nunca incluyen la '
+        'descripción del reporte, datos de salud ni mensajes del chat.',
         'Cualquier persona, con o sin cuenta, puede ver el perfil público de un especialista '
         'verificado: nombre, foto, especialidad, ubicación y dirección del consultorio, '
         'precios, edad (si registró su fecha de nacimiento), credenciales, trayectoria, horario '
@@ -473,6 +499,9 @@ CLAUSULAS_PRIVACIDAD = [
         'se borran las reseñas que recibió; si un paciente elimina su cuenta, se borran sus '
         'reseñas y el especialista deja de ver esos chats. Si un especialista elimina su '
         'cuenta, también se borran sus códigos de descuento y el historial de su negociación.',
+        'Los avisos de la aplicación se guardan mientras exista tu cuenta y se borran con '
+        'ella. También se borran, para ti y para la otra persona, cuando se borra la cita, la '
+        'conversación o el código del que hablan.',
         'Mientras existan las dos cuentas, los mensajes del chat se conservan para que ambas '
         'personas puedan consultarlos.',
         'Las reseñas y comentarios ocultos por el Administrador se conservan, sin mostrar su '
@@ -498,7 +527,7 @@ CLAUSULAS_PRIVACIDAD = [
         f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
         'los formularios contra envíos desde otros sitios.',
         'Cada pantalla que muestra o cambia una cita, un chat, un documento, un perfil, una '
-        'reseña o un reporte revisa que te pertenezca o que tengas permiso para verlo. Los '
+        'reseña, un aviso o un reporte revisa que te pertenezca o que tengas permiso para verlo. Los '
         'textos de las reseñas, los comentarios y los mensajes del chat se muestran siempre '
         'como texto, sin interpretar código. Los documentos de '
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '

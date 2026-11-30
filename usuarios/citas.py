@@ -25,7 +25,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.formats import date_format
 
-from . import agenda
+from . import agenda, notificaciones
 from .models import Cita, Usuario, formato_hora
 from .promociones import codigo_valido
 
@@ -114,9 +114,13 @@ def agendar(paciente, perfil, fecha, hora, codigo=''):
             # (doble clic, dos pestañas) no pueden pasarse del límite juntos.
             revisar_limites(paciente, perfil.usuario)
             descuento = codigo_valido(codigo, perfil.usuario, fecha) if codigo else None
-            return Cita.objects.create(
+            cita = Cita.objects.create(
                 paciente=paciente, especialista=perfil.usuario, fecha_hora=inicio,
                 codigo=descuento)
+            # Aviso al especialista, en la misma transacción: si algo falla, no queda
+            # un aviso de una cita que no existe
+            notificaciones.cita_solicitada(cita)
+            return cita
     except IntegrityError:
         # La base de datos rechazó una cita doble (protección 2)
         raise HorarioNoDisponible
@@ -235,6 +239,7 @@ def reprogramar(cita, fecha, hora, por):
                 actual.codigo = None
             actual.save(update_fields=[
                 'fecha_hora_anterior', 'fecha_hora', 'estado', 'reprogramada_por', 'codigo'])
+            notificaciones.cita_reprogramada(actual, por)  # aviso a la otra parte
     except IntegrityError:
         raise HorarioNoDisponible
     actual.codigo_quitado = codigo_quitado

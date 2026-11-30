@@ -2,7 +2,7 @@ import os
 
 from django.conf import settings
 
-from . import agenda, chat
+from . import agenda, chat, notificaciones
 from .models import Cita, Usuario
 
 
@@ -48,6 +48,21 @@ def mensajes_sin_leer(request):
             return 0
         return chat.total_no_leidos(usuario)
     return {'MENSAJES_SIN_LEER': contar}
+
+
+def notificaciones_sin_leer(request):
+    """{{ NOTIFICACIONES_SIN_LEER }}: cuántos avisos sin leer tiene el usuario con
+    sesión. Lo usa la campana del menú.
+
+    Igual que los anteriores: es una función, así solo se consulta la base en las
+    páginas que muestran la campana. Solo cuenta SUS avisos; sin sesión, 0.
+    """
+    def contar():
+        usuario = getattr(request, 'user', None)
+        if usuario is None:
+            return 0
+        return notificaciones.sin_leer(usuario)
+    return {'NOTIFICACIONES_SIN_LEER': contar}
 
 
 # Solo se toman en cuenta estos archivos para la versión

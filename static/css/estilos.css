@@ -134,6 +134,37 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   color: var(--blanco);
   border-color: var(--azul-medio);
 }
+/* Campana de notificaciones (includes/campana.html): ícono SVG y, si hay avisos
+   sin leer, un número en un círculo oscuro (número, no solo color) */
+.barra-campana {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: var(--alto-tocable);
+  min-height: var(--alto-tocable);
+  border: 1px solid transparent;
+  border-radius: var(--radio);
+  color: var(--oscuro);
+  text-decoration: none;
+}
+.barra-campana[aria-current="page"] { border-color: var(--oscuro); }
+.barra-campana-numero {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 20px;
+  padding: 1px 5px;
+  background: var(--oscuro);
+  color: var(--blanco);
+  border: 1px solid var(--crema);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
 .barra a:focus-visible, .barra button:focus-visible { outline-color: var(--oscuro); }
 .barra-marca img { display: block; height: 36px; width: auto; }
 

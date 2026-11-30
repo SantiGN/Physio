@@ -25,7 +25,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
-from . import agenda
+from . import agenda, notificaciones
 from .agenda import (
     es_horario_libre, fecha_hora_mexico, horarios_libres, leer_fecha, leer_hora,
 )
@@ -506,6 +506,8 @@ class EnviarDocumentosView(MiPerfilView):
             solicitud = form.save(commit=False)
             solicitud.especialista = request.user  # siempre el usuario de la sesión
             solicitud.save()
+            # Aviso en el panel de cada administrador (misma transacción)
+            notificaciones.solicitud_nueva(solicitud)
             if perfil.estado_verificacion == PerfilEspecialista.Verificacion.RECHAZADO:
                 # Mandó documentos nuevos: su perfil vuelve a revisión
                 perfil.estado_verificacion = PerfilEspecialista.Verificacion.PENDIENTE
@@ -1681,8 +1683,14 @@ def cancelar_cita(request, pk):
         return redirect_to_login(reverse('mis_citas'))
     if not es_paciente(request.user):
         raise PermissionDenied
-    cita = get_object_or_404(Cita, pk=pk, paciente=request.user)
-    if cita.cancelar(agenda.ahora_local()):
+    cita = get_object_or_404(Cita.objects.select_related('paciente', 'especialista'),
+                             pk=pk, paciente=request.user)
+    # Cancelar y avisar al especialista van juntos: o pasan los dos o ninguno
+    with transaction.atomic():
+        cancelada = cita.cancelar(agenda.ahora_local())
+        if cancelada:
+            notificaciones.cita_cancelada_por_paciente(cita)
+    if cancelada:
         messages.success(request, f'Cancelaste tu cita del {texto_de_cita(cita)}. '
                                   'El horario quedó libre.')
     else:
@@ -1802,10 +1810,15 @@ def responder_cita(request, pk, accion):
         raise PermissionDenied
     if accion not in ACCIONES_ESPECIALISTA:
         raise Http404
-    cita = get_object_or_404(Cita.objects.select_related('paciente'),
+    cita = get_object_or_404(Cita.objects.select_related('paciente', 'especialista'),
                              pk=pk, especialista=request.user)
     metodo, texto_bien, texto_no = ACCIONES_ESPECIALISTA[accion]
-    if getattr(cita, metodo)(agenda.ahora_local()):
+    # Cambiar el estado y avisar al paciente van juntos (notificaciones.py)
+    with transaction.atomic():
+        hecho = getattr(cita, metodo)(agenda.ahora_local())
+        if hecho:
+            notificaciones.cita_respondida(cita, accion)
+    if hecho:
         messages.success(request, texto_bien.format(
             paciente=cita.paciente.get_full_name(), cuando=texto_de_cita(cita)))
     else:

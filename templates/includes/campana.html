@@ -1,0 +1,12 @@
+{% comment %}
+  Campana de notificaciones de la barra de arriba (base.html), para paciente,
+  especialista y Marketing.
+  - El número sale de context_processors.notificaciones_sin_leer: solo los avisos
+    propios sin leer. Es un número con texto para lectores de pantalla, no solo un color.
+  - Más de 99: muestra "99+".
+  - El ícono es SVG (sin emojis). Usa la variable "actual" de base.html.
+{% endcomment %}{% with sin_leer=NOTIFICACIONES_SIN_LEER %}<a class="barra-campana" href="{% url 'notificaciones' %}"{% if actual == 'notificaciones' %} aria-current="page"{% endif %} title="Notificaciones">
+  <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+  <span class="solo-lector">Notificaciones{% if sin_leer %}: {{ sin_leer }} sin leer{% endif %}</span>
+  {% if sin_leer %}<span class="barra-campana-numero" aria-hidden="true">{% if sin_leer > 99 %}99+{% else %}{{ sin_leer }}{% endif %}</span>{% endif %}
+</a>{% endwith %}

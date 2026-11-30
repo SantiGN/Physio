@@ -1,0 +1,13 @@
+{% autoescape off %}{% comment %}
+  Recordatorio un día antes de una cita confirmada (notificaciones.enviar_recordatorios).
+  Solo nombre, fecha y hora: nunca especialidad, motivo de la consulta ni datos de salud.
+{% endcomment %}Hola{% if usuario.first_name %} {{ usuario.first_name }}{% endif %}:
+
+Te recordamos que mañana tienes una cita confirmada con {{ otro }}: {{ cuando }} (hora del centro de México).
+{% if es_paciente %}
+Si no puedes asistir, cancélala o cámbiala de horario desde Mis citas en {{ NOMBRE_APP }} para liberar el horario.
+{% else %}
+Puedes ver los detalles en la pestaña Citas de {{ NOMBRE_APP }}.
+{% endif %}
+Este es un mensaje automático; no lo respondas.
+{% endautoescape %}

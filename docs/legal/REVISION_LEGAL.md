@@ -3,7 +3,7 @@
 Documento para el abogado que revisará los textos antes de publicar la app.
 
 - **Textos revisados:** `usuarios/legal.py` (se muestran en `/terminos/` y `/privacidad/`).
-- **Fecha de los textos:** 28 de noviembre de 2026 (se agregaron las reseñas y comentarios, el chat, el reporte de usuarios y, por último, los códigos de descuento y el rol de Marketing).
+- **Fecha de los textos:** 29 de noviembre de 2026 (se agregaron las reseñas y comentarios, el chat, el reporte de usuarios, los códigos de descuento y el rol de Marketing y, por último, las notificaciones dentro de la app y el recordatorio de citas por correo).
 - **Qué es este documento:** por cada sección, en qué artículo se basa, qué hace la app hoy (revisado en el código) y qué falta decidir. **No es una opinión legal.** Lo escribió el equipo de desarrollo para facilitar la revisión.
 
 ## Fuentes oficiales consultadas
@@ -78,6 +78,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Modelo `ComentarioResena`:** reseña, paciente, comentario de hasta 300 caracteres, fecha, `visible` y los mismos tres campos de moderación. Uno por paciente por reseña (restricción única).
   - **Modelo `Conversacion`:** paciente, especialista y fecha de creación. Una sola por pareja (restricción única).
   - **Modelo `Mensaje`:** conversación, remitente, texto de 1 a 1000 caracteres, fecha y hora, y `leido`.
+  - **Modelo `Notificacion` (RF-12):** `usuario` (para quién es), `tipo` (lista cerrada), `mensaje` (texto que arma el servidor, hasta 400 caracteres), `leida`, `fecha_creacion` y, opcionales, `cita`, `conversacion`, `codigo`, `solicitud` e `incidencia` (de qué habla; los dos últimos solo en los avisos del panel del Administrador). El texto solo lleva nombres, fecha y hora de la cita o el código: nunca el texto del chat, el motivo de un rechazo, la especialidad ni datos de salud (`usuarios/notificaciones.py`).
+  - **`Cita.recordatorio_paciente_para` y `Cita.recordatorio_especialista_para`:** por separado para cada persona, la fecha y hora de la cita para la que ya se le envió el recordatorio por correo (evita enviárselo dos veces; si a una le falla, solo a ella se le reintenta).
   - **Seguimiento de reportes:** quien reportó ve el estado (nunca las notas) en "Mis reportes" (con sesión) o con folio + correo (sin sesión, con límite de 5 consultas por hora por IP y el mismo aviso si no coincide).
   - **django-axes:** guarda los intentos de inicio de sesión con IP, navegador y usuario. Por defecto también guarda los accesos correctos.
   - **Caché:** contadores por IP de 1 hora.
@@ -96,11 +98,13 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Casilla obligatoria nueva** en los dos registros, separada de la de términos: "Acepto el tratamiento de mis datos personales sensibles (de salud) conforme al Aviso de privacidad".
   - **Fecha guardada:** se guarda en `Usuario.datos_sensibles_aceptados_en`. En el admin es de solo lectura.
   - **Qué datos se tratan como sensibles:** que una persona pida cita con un fisioterapeuta, el historial de citas, el texto libre de las incidencias, las reseñas y comentarios (son públicos y revelan que la persona fue paciente de ese especialista) y los mensajes del chat (privados, pero pueden describir síntomas o tratamientos).
+  - **Notificaciones y recordatorio:** los avisos de citas y el correo de recordatorio revelan que la persona tiene una cita con un especialista. Por eso solo llevan nombres, fecha y hora; el correo no menciona la especialidad, el motivo ni la palabra "fisioterapia" en el asunto (`templates/usuarios/recordatorio_*.txt`).
 - **Pendiente:**
   - **Clave:** ¿una casilla marcada dentro de una cuenta con usuario y contraseña cumple con el "mecanismo de autenticación" del art. 8? ¿O se necesita algo más, como volver a escribir la contraseña o una firma electrónica?
   - ¿Debe pedirse también a los especialistas? Hoy se pide en los dos registros porque comparten formulario. Es fácil quitarla del de especialista.
   - Las cuentas creadas **antes** de este cambio tienen `datos_sensibles_aceptados_en` vacío. ¿Hay que pedirles el consentimiento al iniciar sesión? Eso no está programado.
   - ¿Es válido que la casilla sea obligatoria para crear cuenta? El texto lo justifica en que el servicio de citas implica esos datos.
+  - **Recordatorio por correo:** el correo pasa por el proveedor de correo y queda en el buzón de la persona (que puede ser compartido o de trabajo). ¿Basta con limitar su contenido a nombre, fecha y hora, o el paciente debe poder desactivarlo? Hoy no hay opción para desactivarlo.
   - **Reseñas:** publicar una reseña hace público que la persona fue paciente de un fisioterapeuta (dato de salud), aunque solo se muestre nombre e inicial del apellido. ¿Basta el consentimiento general del registro, o se debe pedir un consentimiento específico al enviar cada reseña? Hoy la pantalla de calificar muestra, arriba del botón de enviar, el aviso "Tu reseña será pública en el perfil del especialista con tu nombre y la inicial de tu apellido". También ofrece la casilla opcional "Publicar sin mi nombre"; con ella marcada, el aviso cambia a "Tu reseña será pública sin tu nombre" y la reseña sale como "Paciente de Physio". ¿Debería estar marcada por defecto (privacidad por defecto)?
 
 ### 4. Para qué usamos tus datos
@@ -110,13 +114,16 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - Art. 9, fr. IV: excepción por relación jurídica.
   - Art. 11: nueva finalidad requiere nuevo consentimiento.
 - **En la app:**
-  - **Finalidades necesarias:** cuenta, inicio de sesión, perfil público, verificación, citas, correos de recuperación, incidencias, seguridad, moderación y obligaciones legales.
+  - **Finalidades necesarias:** cuenta, inicio de sesión, perfil público, verificación, citas, avisos dentro de la app (notificaciones), recordatorio de citas por correo, correos de recuperación, incidencias, seguridad, moderación y obligaciones legales.
+  - **Notificaciones (RF-12):** se crean en `usuarios/notificaciones.py` cuando una cita se solicita (al especialista), se confirma, se rechaza, se cancela o se reprograma (a la otra parte) o se completa (al paciente, con invitación a calificar); cuando llega un mensaje nuevo (al otro participante, sin repetir si ya hay uno sin leer de esa conversación); cuando el administrador aprueba o rechaza una verificación (al especialista); y en cada paso de la negociación de un código (a Marketing o al especialista).
+  - **Recordatorio por correo:** comando `python manage.py enviar_recordatorios`, una vez al día: un correo al paciente y otro al especialista de cada cita confirmada de mañana, una sola vez por fecha y hora. No se envía a cuentas desactivadas.
   - **Finalidad con consentimiento expreso:** el tratamiento de los datos sensibles.
   - **Finalidades secundarias:** ninguna. No hay publicidad ni analítica.
   - **Códigos de descuento:** aplicar el código a la cita es una finalidad necesaria (lo pide el propio paciente al escribirlo). Marketing no recibe datos de pacientes: solo el número de usos de cada código (`promociones.contar_usos`: cuenta solo las citas solicitadas, confirmadas o completadas; las canceladas y rechazadas no).
 - **Pendiente:**
   - Hoy los códigos no usan datos de pacientes. Si después Marketing quisiera enviar códigos a pacientes (por correo, por ejemplo) o ver quién los usa, habrá que agregar una finalidad secundaria con un mecanismo para negarse (art. 15, fr. III) y respetar el art. 76 Bis, fr. VI LFPC.
   - ¿El número de usos de un código, que es un dato agregado, puede revelar algo de un paciente cuando el número es muy pequeño (por ejemplo, 1)?
+  - ¿El recordatorio por correo es una finalidad necesaria (ayuda a cumplir la cita que la persona pidió) o una secundaria que requiere un mecanismo para negarse (art. 15, fr. III)? El texto lo trata como necesaria.
 
 ### 5. Documentos de especialistas
 
@@ -146,9 +153,11 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Perfil público (sin sesión):** solo especialistas verificados y activos. El teléfono aparece solo si `mostrar_telefono` está activo. El correo nunca se muestra.
   - **Chat:** solo los dos participantes ven la conversación (`usuarios/chat.py`, `conversacion_de`); cualquier otro usuario, incluidos Soporte y un administrador desde la app, recibe 404. El especialista ve el nombre completo del paciente que le escribe. El administrador la consulta en el panel en modo lectura (`ConversacionAdmin`): no puede crear, editar ni borrar mensajes, y consultar no cambia `leido` ni avisa a nadie. El JSON de mensajes nuevos no incluye nombres, correos ni teléfonos.
   - **Reseñas (sin sesión):** el perfil muestra las reseñas y comentarios con nombre e inicial del apellido del autor (`nombre_abreviado` en `usuarios/models.py`), o "Paciente de Physio" si se publicó sin nombre, más fecha y estrellas. De las ocultas solo se muestra "ocultada por moderación" y el motivo. El especialista ve lo mismo que el público. El administrador ve en el panel al autor real y el texto de las ocultas. El buscador muestra el promedio. Ninguna ruta devuelve reseñas en JSON.
+  - **Notificaciones:** la página `/notificaciones/` solo muestra los avisos de la persona con sesión; abrir el aviso de otra persona da 404 (`views_notificaciones.py`, con prueba en `usuarios/tests_notificaciones.py`). "Marcar todas como leídas" es POST con CSRF. El enlace de cada aviso lo arma el servidor. El aviso que recibe la otra parte de una cita, mensaje o código lleva el nombre de quien actuó (el mismo que ya ve en su pantalla). El administrador las consulta en el panel en solo lectura (`NotificacionAdmin`): no las crea, cambia ni borra, y consultarlas no las marca como leídas. Ninguna ruta devuelve notificaciones en JSON.
+  - **Avisos del Administrador ("Novedades" en la portada del panel):** cada administrador (`es_administrador`, cuenta activa) recibe un aviso cuando un especialista envía documentos (texto: el nombre del especialista; enlace a la solicitud) y cuando Soporte escala una incidencia o un reporte de usuario (texto: el folio, el tipo y, en un reporte, el motivo de la lista cerrada; enlace a la incidencia). Nunca llevan la descripción, las notas de Soporte, datos de salud ni nada del chat. Cada administrador solo ve y abre los suyos (el de otro da 404); "Marcar todas como leídas" es POST con CSRF. Se borran con la solicitud o la incidencia (CASCADE).
   - **Google Fonts:** `base.html` carga Poppins desde Google Fonts, lo que envía la IP del visitante a Google.
   - **Google Maps:** solo se abre si se pulsa "Ver en Maps".
-  - **Correo:** el envío está en modo consola en desarrollo; no hay proveedor contratado.
+  - **Correo:** el envío está en modo consola en desarrollo; no hay proveedor contratado. Con el recordatorio de citas, el proveedor de correo recibirá el nombre de las dos personas y la fecha y hora de cada cita confirmada.
 - **Pendiente:**
   - ¿Comunicar el nombre del paciente al especialista es una **transferencia**? El especialista es un tercero, no un encargado. ¿Basta el art. 36, fr. IV o VII, o se necesita la cláusula de aceptación del art. 35?
   - Al tratarse de datos que pueden revelar el estado de salud, ¿cambia la respuesta?
@@ -202,6 +211,7 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 - **En la app:**
   - **Eliminación inmediata:** `EliminarCuentaView` hace `usuario.delete()` al instante. Por CASCADE se borran el perfil, la foto, las solicitudes con sus archivos, el horario y **todas las citas**, también las del otro participante. Con cada cita se borra su reseña y, con la reseña, sus comentarios. Los comentarios del paciente también se borran con su cuenta. Las **conversaciones del chat** y todos sus mensajes se borran también para la otra persona.
   - **Chat:** los mensajes se conservan mientras existan las dos cuentas. No hay un plazo de borrado automático ni el usuario puede borrar un mensaje suelto.
+  - **Notificaciones:** se borran con la cuenta de su dueño (CASCADE) y también con la cita, la conversación o el código del que hablan (CASCADE): al eliminar una cuenta, a la otra persona no le queda un aviso con su nombre. Las leídas no se borran solas; la persona no puede borrar un aviso suelto.
   - **Códigos de descuento:** se borran con la cuenta del especialista (CASCADE), junto con su historial de negociación. Si se borra la cuenta de quien escribió un paso, el paso se queda sin autor. Si se borra la cuenta de Marketing que los creó, se quedan sin `creado_por` (SET_NULL). Si se borra la cita, el código se queda y su número de usos baja. Los códigos vencidos no se borran nunca.
   - **Reseñas ocultas:** se conservan (con `visible = False`, motivo, quién y cuándo) mientras existan la cita y las cuentas. El administrador no las puede borrar desde el panel, solo ocultar o mostrar.
   - **Lo que se conserva (`SET_NULL`):**
@@ -214,7 +224,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Clave:** el art. 24 habla de un periodo de bloqueo. La app borra sin bloqueo. ¿Es aceptable, o se debe conservar un registro mínimo bloqueado, como la prueba del consentimiento o las citas, por el plazo de prescripción?
   - Plazo de conservación de las incidencias, los registros de acceso y el historial del admin. Hoy no se borran nunca.
   - Copias de respaldo de la base de datos: dependen del alojamiento, que aún no está definido.
-  - Al borrarse la cuenta de un especialista, el paciente pierde sus citas sin aviso. ¿Hace falta avisarle?
+  - Al borrarse la cuenta de un especialista, el paciente pierde sus citas sin aviso. ¿Hace falta avisarle? (Ahora existe la campana de notificaciones, pero eliminar una cuenta no crea avisos.)
+  - ¿Se deben borrar las notificaciones leídas después de un tiempo (por ejemplo, 6 meses)? Hoy se guardan mientras exista la cuenta.
 
 ### 10. Medidas de seguridad
 
@@ -228,7 +239,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Códigos de descuento:** máximo 5 códigos no válidos por cuenta en una hora (`MAX_INTENTOS_FALLIDOS` en `usuarios/promociones.py`). Después no se revisa ningún código durante esa hora. El aviso de "no válido" es el mismo sea cual sea la causa, para no revelar si un código existe para otro especialista. El código se vuelve a revisar dentro de la transacción que guarda la cita.
   - **Sesión:** se cierra tras 30 minutos sin actividad, con aviso previo.
   - **Formularios:** protección CSRF.
-  - **Permisos:** cada objeto se comprueba por dueño o permiso; a los demás se responde 404.
+  - **Permisos:** cada objeto se comprueba por dueño o permiso; a los demás se responde 404. También las notificaciones.
+  - **Recordatorios:** el comando aparta el envío de cada persona con un `UPDATE` condicional antes de enviar, así dos corridas al mismo tiempo no le mandan el mismo recordatorio dos veces a nadie.
   - **Archivos:** carpeta privada.
   - **Admin:** en la ruta `ADMIN_URL`, no en `/admin/`.
   - **HTTPS:** se activa por `.env` (`SECURE_SSL_REDIRECT`, cookies seguras).
@@ -317,7 +329,9 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
     - El paciente lo escribe, si quiere, en "Confirmar cita". Vale solo si es del mismo especialista, está aceptado, su vigencia ya empezó y la fecha de la cita está dentro de ella. Si no vale, no se guarda la cita y se muestra un aviso.
     - La app no cobra: el beneficio es un texto que ven el paciente y el especialista en la cita.
     - **Reprogramar:** si la fecha nueva queda fuera de la vigencia del código, la pantalla "Antes / Ahora" lo avisa antes de confirmar (con el beneficio que se pierde) y, al confirmar, `citas.reprogramar` quita el código de la cita dentro de la misma transacción. Vale igual si reprograma el paciente o el especialista.
+  - **Avisos (RF-12, `usuarios/notificaciones.py`):** cada cambio de una cita crea un aviso en la campana de la otra parte, dentro de la misma transacción que el cambio. Un día antes de cada cita confirmada, el comando `enviar_recordatorios` manda un correo a las dos partes. El texto de los Términos lo describe en la sección 5 ("Avisos").
 - **Pendiente:**
+  - El recordatorio es un aviso de cortesía: si el correo no llega (servidor caído, correo equivocado), ¿hace falta aclarar en los Términos que Physio no responde por una cita perdida? Hoy la cláusula 10 ya dice que Physio no responde si alguien no asiste.
   - **Promoción (art. 48 LFPC):** cada código muestra su beneficio y su vigencia. ¿Basta un texto libre de beneficio, o hay que exigir que indique condiciones y restricciones (por ejemplo, "solo primera consulta")?
   - **Clave:** ¿quién responde si un especialista no respeta un descuento que aceptó? Según el art. 50 LFPC responde el autor de la promoción. ¿Es Physio (Marketing lo propone) o el especialista (lo acepta y lo aplica)? Los Términos dicen que el especialista aplica el beneficio, pero no le imponen expresamente la obligación de respetarlo.
   - Si el **especialista** reprograma una cita con código a una fecha fuera de la vigencia, el paciente pierde el beneficio por una decisión que no tomó (solo se le avisa con el cambio en Mis citas). ¿Debe el especialista respetar el beneficio en ese caso, o hace falta pedirle confirmación al paciente?

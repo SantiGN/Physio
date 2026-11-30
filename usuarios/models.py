@@ -270,15 +270,29 @@ class SolicitudVerificacion(models.Model):
                 estado_verificacion=estado_perfil, motivo_rechazo=motivo)
         return True
 
+    def _revisar_y_avisar(self, *datos):
+        """Cambia el estado y, si cambió, avisa al especialista (campana), todo junto.
+
+        El import va aquí adentro porque notificaciones.py importa este archivo
+        (si fuera arriba se harían un círculo).
+        """
+        from . import notificaciones
+        with transaction.atomic():
+            cambio = self._cambiar_estado(*datos)
+            if cambio:
+                notificaciones.verificacion_revisada(self)
+        return cambio
+
     def aprobar(self, admin):
         """Solicitud aprobada y perfil verificado (se borra el motivo de un rechazo anterior)."""
-        return self._cambiar_estado(
+        return self._revisar_y_avisar(
             [self.Estado.PENDIENTE], self.Estado.APROBADA,
             PerfilEspecialista.Verificacion.VERIFICADO, admin, timezone.now())
 
     def rechazar(self, admin, motivo):
-        """Solicitud rechazada y perfil rechazado con el motivo que verá el especialista."""
-        return self._cambiar_estado(
+        """Solicitud rechazada y perfil rechazado con el motivo que verá el especialista.
+        El aviso de la campana no lleva el motivo: lo ve en Mi perfil y verificación."""
+        return self._revisar_y_avisar(
             [self.Estado.PENDIENTE], self.Estado.RECHAZADA,
             PerfilEspecialista.Verificacion.RECHAZADO, admin, timezone.now(), motivo)
 
@@ -594,9 +608,18 @@ class PropuestaCodigo(models.Model):
 
     @classmethod
     def anotar(cls, codigo, tipo, autor, cambios='', nota=''):
-        """Agrega un paso con los términos que el código tiene AHORA."""
-        return cls.objects.create(codigo=codigo, tipo=tipo, autor=autor, cambios=cambios,
+        """Agrega un paso con los términos que el código tiene AHORA y avisa al otro
+        lado (campana de Marketing o del especialista).
+
+        Todos los pasos (crear, contraproponer, nueva propuesta, aceptar, rechazar)
+        pasan por aquí, siempre dentro de una transacción. El import va aquí
+        adentro porque notificaciones.py importa este archivo.
+        """
+        from . import notificaciones
+        paso = cls.objects.create(codigo=codigo, tipo=tipo, autor=autor, cambios=cambios,
                                   nota=nota, **codigo.terminos())
+        notificaciones.codigo_cambio(paso)
+        return paso
 
 
 class Cita(models.Model):
@@ -662,6 +685,14 @@ class Cita(models.Model):
     reprogramada_por = models.CharField(
         'reprogramada por', max_length=12, choices=ReprogramadaPor.choices,
         blank=True, default='', editable=False)
+    # Recordatorio por correo un día antes (comando enviar_recordatorios, RF-12).
+    # Uno por persona: guardan la fecha y hora de la cita PARA LA QUE ya se le mandó
+    # el recordatorio. Si a una le falla el correo, al reintentar solo se le manda a
+    # ella. Si la cita se reprograma, ya no coinciden y se avisa para la hora nueva.
+    recordatorio_paciente_para = models.DateTimeField(
+        'recordatorio al paciente enviado para', null=True, blank=True, editable=False)
+    recordatorio_especialista_para = models.DateTimeField(
+        'recordatorio al especialista enviado para', null=True, blank=True, editable=False)
 
     # Columna que CALCULA la propia base de datos (no se escribe a mano):
     #   1    si la cita está solicitada o confirmada (ocupa la hora)
@@ -1248,3 +1279,81 @@ def borrar_imagen_incidencia_del_disco(sender, instance, **kwargs):
     """Al borrar la imagen (o su incidencia) también se borra el archivo del disco."""
     archivo = instance.archivo
     transaction.on_commit(lambda: borrar_archivo(archivo))
+
+
+# ===== Notificaciones (RF-12) =====
+
+class Notificacion(models.Model):
+    """Aviso dentro de la app para UNA persona (la campana del menú).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idNotificacion -> id (lo crea Django)   usuarioID     -> usuario
+      tipo           -> tipo                  mensaje       -> mensaje
+      leida          -> leida                 fechaCreacion -> fecha_creacion
+    Agregados en esta rama (anotarlos en la Fase 3): cita, conversacion, codigo,
+    solicitud e incidencia. Dicen de qué trata el aviso, para armar el enlace
+    (notificaciones.enlace_de) y para no repetir avisos del chat. Son opcionales y
+    en CASCADE: si se borra lo que mencionan (por ejemplo, al eliminar una cuenta),
+    su aviso se borra también y no queda el nombre de la otra persona.
+    Los de tipo TIPOS_DEL_PANEL son para el Administrador y se ven en la portada
+    del panel interno ("Novedades"), no en la app.
+    Las crea SOLO usuarios/notificaciones.py, nunca un formulario. El mensaje
+    nunca lleva datos de salud ni el texto del chat.
+    """
+
+    class Tipo(models.TextChoices):
+        CITA_SOLICITADA = 'cita_solicitada', 'Cita solicitada'
+        CITA_CONFIRMADA = 'cita_confirmada', 'Cita confirmada'
+        CITA_RECHAZADA = 'cita_rechazada', 'Cita rechazada'
+        CITA_CANCELADA = 'cita_cancelada', 'Cita cancelada'
+        CITA_REPROGRAMADA = 'cita_reprogramada', 'Cita reprogramada'
+        CITA_COMPLETADA = 'cita_completada', 'Cita completada'
+        MENSAJE = 'mensaje', 'Mensaje nuevo'
+        VERIFICACION_APROBADA = 'verificacion_aprobada', 'Verificación aprobada'
+        VERIFICACION_RECHAZADA = 'verificacion_rechazada', 'Verificación rechazada'
+        CODIGO = 'codigo', 'Código de descuento'
+        # Solo para el Administrador: se ven en la portada del panel ("Novedades")
+        SOLICITUD_VERIFICACION = 'solicitud_verificacion', 'Solicitud de verificación nueva'
+        INCIDENCIA_ESCALADA = 'incidencia_escalada', 'Incidencia escalada'
+        REPORTE_ESCALADO = 'reporte_escalado', 'Reporte de usuario escalado'
+
+    # Los avisos del panel interno (Administrador)
+    TIPOS_DEL_PANEL = (Tipo.SOLICITUD_VERIFICACION, Tipo.INCIDENCIA_ESCALADA,
+                       Tipo.REPORTE_ESCALADO)
+
+    MAX_MENSAJE = 400
+
+    # Si se borra la cuenta, se borran sus notificaciones
+    usuario = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='notificaciones',
+        verbose_name='para')
+    tipo = models.CharField('tipo', max_length=25, choices=Tipo.choices)
+    mensaje = models.CharField('mensaje', max_length=MAX_MENSAJE)
+    leida = models.BooleanField('leída', default=False)
+    fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
+    cita = models.ForeignKey(
+        Cita, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    conversacion = models.ForeignKey(
+        Conversacion, on_delete=models.CASCADE, null=True, blank=True, related_name='+',
+        verbose_name='conversación')
+    codigo = models.ForeignKey(
+        CodigoDescuento, on_delete=models.CASCADE, null=True, blank=True, related_name='+',
+        verbose_name='código de descuento')
+    # Avisos del panel: la solicitud o la incidencia de la que hablan
+    solicitud = models.ForeignKey(
+        SolicitudVerificacion, on_delete=models.CASCADE, null=True, blank=True,
+        related_name='+', verbose_name='solicitud de verificación')
+    incidencia = models.ForeignKey(
+        Incidencia, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+
+    class Meta:
+        verbose_name = 'notificación'
+        verbose_name_plural = 'notificaciones'
+        ordering = ['-fecha_creacion', '-pk']
+        indexes = [
+            # La campana cuenta "las no leídas de esta persona" en cada página
+            models.Index(fields=['usuario', 'leida'], name='notificacion_usuario_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} para {self.usuario}'
