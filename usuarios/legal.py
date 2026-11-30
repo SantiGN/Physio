@@ -527,6 +527,7 @@ CLAUSULAS_PRIVACIDAD = [
         'entre ellas:',
         'Contraseñas guardadas cifradas con un algoritmo diseñado para ser lento de adivinar; '
         'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
+        'intentos por conexión al iniciar sesión y al crear una cuenta; límites de '
         'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, de mensajes '
         'por minuto en el chat, de reportes a usuarios por día y de códigos de descuento no '
         'válidos por hora; cierre '
@@ -535,7 +536,8 @@ CLAUSULAS_PRIVACIDAD = [
         'Cada pantalla que muestra o cambia una cita, un chat, un documento, un perfil, una '
         'reseña, un aviso o un reporte revisa que te pertenezca o que tengas permiso para verlo. Los '
         'textos de las reseñas, los comentarios y los mensajes del chat se muestran siempre '
-        'como texto, sin interpretar código. Los documentos de '
+        'como texto, sin interpretar código, y el navegador solo ejecuta código del propio '
+        'sitio de Physio. Los documentos de '
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
         'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
         'tiene permiso. Las imágenes de los reportes solo las ven Soporte y el Administrador.',

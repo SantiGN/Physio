@@ -30,6 +30,10 @@ DEBUG = config('DEBUG', default=True, cast=bool)
 SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
 SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
 CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
+# HSTS: el navegador recuerda que el sitio SOLO se abre con HTTPS durante estos segundos.
+# 0 = apagado (desarrollo y presentación en tu computadora, que es http://).
+# Actívalo solo cuando todo el sitio tenga HTTPS: el navegador no deja volver a http.
+SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=0, cast=int)
 # Página propia cuando falla la comprobación CSRF (en vez de la de Django)
 CSRF_FAILURE_VIEW = 'usuarios.views.error_csrf'
 
@@ -60,8 +64,12 @@ AUTH_USER_MODEL = 'usuarios.Usuario'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Content-Security-Policy: el navegador solo ejecuta JS de este sitio (ver SECURE_CSP)
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
     # Sirve los CSS/JS desde staticfiles/ con DEBUG=False (necesita collectstatic)
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    # Rechaza (413) las peticiones más grandes que PETICION_MAX_BYTES antes de leerlas
+    'usuarios.middleware.LimiteTamanoPeticionMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -229,6 +237,38 @@ AXES_LOCKOUT_TEMPLATE = 'usuarios/bloqueado.html'
 
 # Recuperar contraseña: solicitudes máximas por IP en una hora
 RECUPERAR_MAX_POR_HORA = 5
+# Entrar: envíos máximos por IP cada 5 minutos, sea cual sea el usuario. axes bloquea
+# usuario + IP; esto frena a quien prueba UNA contraseña con cientos de usuarios
+# (cada intento hace trabajar al servidor medio segundo cifrando la contraseña).
+ENTRAR_MAX_POR_IP = 20
+ENTRAR_VENTANA_SEGUNDOS = 5 * 60
+# Crear cuenta: envíos máximos por IP en una hora (evita crear miles de cuentas falsas)
+REGISTRO_MAX_POR_HORA = 10
+
+# Tamaño máximo de UNA petición (formulario + archivos). La más grande legítima es una
+# incidencia con 3 fotos de 5 MB. Si alguien anuncia más, se responde 413 sin leerla:
+# así no llena el disco con archivos temporales antes de que el formulario la revise.
+PETICION_MAX_BYTES = 20 * 1024 * 1024
+
+# --- Content-Security-Policy (CSP) ---
+# Segunda defensa contra XSS: aunque algún texto se colara como HTML, el navegador
+# solo ejecuta scripts de este mismo sitio (no <script> escritos en la página ni de
+# otros dominios). Los estilos permiten 'unsafe-inline' porque el panel de Django los usa.
+from django.utils.csp import CSP  # noqa: E402
+
+SECURE_CSP = {
+    'default-src': [CSP.SELF],
+    'script-src': [CSP.SELF],
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE, 'https://fonts.googleapis.com'],
+    'font-src': [CSP.SELF, 'https://fonts.gstatic.com'],
+    # blob: es la vista previa de la foto de perfil antes de subirla (foto-perfil.js)
+    'img-src': [CSP.SELF, 'data:', 'blob:'],
+    'connect-src': [CSP.SELF],   # fetch de sesion.js y chat.js
+    'form-action': [CSP.SELF],   # los formularios solo se envían a este sitio
+    'frame-ancestors': [CSP.NONE],  # nadie puede meter Physio en un iframe
+    'base-uri': [CSP.SELF],
+    'object-src': [CSP.NONE],
+}
 
 # --- Documentos de verificación (fotos de título y cédula) ---
 # Carpeta PRIVADA: no está dentro de static/ ni tiene una URL pública, y está en

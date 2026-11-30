@@ -235,7 +235,10 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 - **En la app:**
   - **Contraseñas:** PBKDF2.
   - **Inicio de sesión:** django-axes bloquea 15 minutos tras 5 intentos fallidos (usuario + IP).
-  - **Límites por IP:** 5 por hora en recuperar contraseña, Olvidé mi usuario e incidencias.
+  - **Límites por IP:** 5 por hora en recuperar contraseña, Olvidé mi usuario e incidencias. Además (`usuarios/limites.py`, valores en `config/settings.py`): 20 envíos de Entrar cada 5 minutos con cualquier usuario (`ENTRAR_MAX_POR_IP`) y 10 envíos de Crear cuenta por hora (`REGISTRO_MAX_POR_HORA`). Solo se guarda en la caché la IP y un número, nunca lo escrito, y se borra solo al terminar el plazo. Ya está cubierto por la cláusula de "contadores temporales por dirección IP" del aviso.
+  - **Tamaño de las peticiones:** más de 20 MB (`PETICION_MAX_BYTES`) se rechaza con 413 antes de recibir el archivo.
+  - **Content-Security-Policy:** el navegador solo ejecuta scripts del propio sitio (`SECURE_CSP` en `config/settings.py`). No cambia qué datos se tratan.
+  - **Perfil público:** credenciales máximo 500 caracteres y trayectoria máximo 1500.
   - **Reportes de usuario:** máximo 5 por persona al día (hora de México) y uno abierto a la vez por pareja (`usuarios/reportes.py`), revisado dentro de la transacción que guarda el reporte.
   - **Chat:** máximo 30 mensajes por minuto por usuario (`MAX_MENSAJES_POR_MINUTO` en `usuarios/chat.py`), revisado dentro de la transacción que guarda el mensaje. El texto siempre se escapa.
   - **Códigos de descuento:** máximo 5 códigos no válidos por cuenta en una hora (`MAX_INTENTOS_FALLIDOS` en `usuarios/promociones.py`). Después no se revisa ningún código durante esa hora. El aviso de "no válido" es el mismo sea cual sea la causa, para no revelar si un código existe para otro especialista. El código se vuelve a revisar dentro de la transacción que guarda la cita.

@@ -52,7 +52,18 @@ def datos_registro(**cambios):
     return datos
 
 
-class RegistroPacienteTests(TestCase):
+class CacheLimpiaMixin:
+    """Los límites por IP (Entrar, Crear cuenta) cuentan en la caché, que se comparte
+    entre pruebas. Con esto cada prueba empieza con los contadores en cero."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+        super().setUp()
+
+
+class RegistroPacienteTests(CacheLimpiaMixin, TestCase):
     url = reverse('registro_paciente')
 
     def test_registro_correcto_crea_paciente_con_terminos(self):
@@ -145,7 +156,7 @@ def datos_especialista(**cambios):
     return datos
 
 
-class RegistroEspecialistaTests(TestCase):
+class RegistroEspecialistaTests(CacheLimpiaMixin, TestCase):
     url = reverse('registro_especialista')
 
     def test_registro_correcto_crea_doctor_y_perfil_pendiente(self):
@@ -343,7 +354,7 @@ class PaginasDeErrorTests(TestCase):
         self.assertIn('Physio', contenido)
 
 
-class SeguridadRegistroTests(TestCase):
+class SeguridadRegistroTests(CacheLimpiaMixin, TestCase):
     """El registro no debe dejar que el usuario se asigne privilegios."""
 
     CAMPOS_EXTRA = {
@@ -410,12 +421,13 @@ class SeguridadAdminTests(TestCase):
         self.assertEqual(self.client.get(self.url_admin).status_code, 200)
 
 
-class BloqueoLoginTests(TestCase):
+class BloqueoLoginTests(CacheLimpiaMixin, TestCase):
     """RNF-16: 5 intentos fallidos bloquean 15 minutos, por usuario + IP."""
 
     url = reverse('entrar')
 
     def setUp(self):
+        super().setUp()  # contadores de la caché en cero (CacheLimpiaMixin)
         self.ana = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
         Usuario.objects.create_user('beto', 'beto@example.com', CONTRASENA)
 
