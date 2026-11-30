@@ -26,13 +26,25 @@ from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from . import citas
+from . import auditoria, citas
 from .almacen import borrar_archivo
 from .models import AccionModeracion, Incidencia, PerfilEspecialista, Usuario
 
 logger = logging.getLogger(__name__)
 
 Accion = AccionModeracion.Accion
+
+# Cómo se llama cada acción en el registro de auditoría (usuarios/auditoria.py)
+AUDITORIA_DE = {
+    Accion.OCULTAR_PERFIL: auditoria.Accion.OCULTAR_PERFIL,
+    Accion.SUSPENDER: auditoria.Accion.SUSPENDER,
+    Accion.QUITAR_FOTO: auditoria.Accion.QUITAR_FOTO,
+    Accion.NADA: auditoria.Accion.NO_HACER_NADA,
+}
+AUDITORIA_REVERTIR = {
+    Accion.OCULTAR_PERFIL: auditoria.Accion.REVERTIR_OCULTAR_PERFIL,
+    Accion.SUSPENDER: auditoria.Accion.REVERTIR_SUSPENSION,
+}
 
 # Lista cerrada: el valor de la dirección (…/accion/<esto>/) -> acción. Otro valor da 404.
 ACCIONES = {
@@ -181,6 +193,7 @@ def aplicar(incidencia_pk, accion, admin, motivo):
         registro = AccionModeracion.objects.create(
             incidencia=incidencia, afectado=afectado, accion=accion, motivo=motivo,
             realizada_por=admin, citas_canceladas=canceladas)
+        auditoria.registrar(admin, AUDITORIA_DE[accion], afectado)
         incidencia.cambiar_estado(
             Incidencia.Estado.RESUELTA, admin, f'{Accion(accion).label}. Motivo: {motivo}',
             solo_si_soporte=False)
@@ -234,6 +247,7 @@ def revertir(registro_pk, admin):
         registro.revertida_por = admin
         registro.revertida_en = timezone.now()
         registro.save(update_fields=['revertida_por', 'revertida_en'])
+        auditoria.registrar(admin, AUDITORIA_REVERTIR[registro.accion], afectado)
     return registro
 
 

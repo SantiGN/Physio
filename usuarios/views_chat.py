@@ -274,7 +274,7 @@ class ConversacionView(PantallaConversacionMixin):
 @never_cache
 @require_GET
 def mensajes_nuevos(request, pk):
-    """/chat/<conversación>/nuevos/?despues=<número>: lo consulta chat.js cada 5 segundos.
+    """/chat/<conversación>/nuevos/?despues=<número>: lo consulta chat.js cada 1.5 segundos.
 
     Devuelve SOLO los mensajes de esta conversación con número mayor a "despues"
     (máximo 50 por consulta) y marca como leídos los del otro, porque la persona

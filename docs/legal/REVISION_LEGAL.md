@@ -80,6 +80,7 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Modelo `Mensaje`:** conversación, remitente, texto de 1 a 1000 caracteres, fecha y hora, y `leido`.
   - **Modelo `Notificacion` (RF-12):** `usuario` (para quién es), `tipo` (lista cerrada), `mensaje` (texto que arma el servidor, hasta 400 caracteres), `leida`, `fecha_creacion` y, opcionales, `cita`, `conversacion`, `codigo`, `solicitud` e `incidencia` (de qué habla; `solicitud` solo en los avisos del panel del Administrador, e `incidencia` también en los avisos de Soporte y de quien envió el reporte). El texto solo lleva nombres, fecha y hora de la cita o el código: nunca el texto del chat, el motivo de un rechazo, la especialidad ni datos de salud (`usuarios/notificaciones.py`).
   - **`Cita.recordatorio_paciente_para` y `Cita.recordatorio_especialista_para`:** por separado para cada persona, la fecha y hora de la cita para la que ya se le envió el recordatorio por correo (evita enviárselo dos veces; si a una le falla, solo a ella se le reintenta).
+  - **Modelo `RegistroAuditoria` (RNF-11):** bitácora del Administrador: `admin` (`SET_NULL`), `admin_usuario` (su nombre de usuario como texto, para que el registro siga siendo legible si se borra la cuenta), `accion` (lista cerrada: consultar chat, ocultar, mostrar, borrar, aprobar, rechazar, volver a pendiente, ocultar perfil, suspender, quitar foto, cerrar reporte sin cambios y las dos reversiones), `tipo_objeto`, `objeto_id` (número, sin llave foránea) y `fecha_hora`. Solo se inserta: `save()` de uno existente, `delete()` y `update()`/`delete()` en bloque dan error, y en el panel es de solo lectura y solo para el Administrador. **No guarda** texto de mensajes, motivos escritos ni datos de salud. Se anota dentro de la misma transacción que la acción (`usuarios/auditoria.py`). Cubre: abrir una conversación en el panel, ocultar o mostrar reseñas y comentarios, aprobar, rechazar o volver a pendiente una verificación, las medidas sobre un reporte y su reversión, suspender o reactivar una cuenta desde Usuarios y lo que se borra desde el panel (usuarios, perfiles, horarios e incidencias). Un borrado de la cuenta por su dueño no es acción del administrador y no se anota.
   - **Seguimiento de reportes:** quien reportó ve el estado (nunca las notas) en "Mis reportes" (con sesión) o con folio + correo (sin sesión, con límite de 5 consultas por hora por IP y el mismo aviso si no coincide).
   - **django-axes:** guarda los intentos de inicio de sesión con IP, navegador y usuario. Por defecto también guarda los accesos correctos.
   - **Caché:** contadores por IP de 1 hora.
@@ -222,6 +223,7 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
     - Incidencias: correo de contacto, descripción, imágenes y notas. También los reportes de usuario: si se borra la cuenta del reportado o la conversación, el reporte se queda sin esa referencia.
     - Registros de axes, que guardan el usuario como texto.
     - `LogEntry` del admin.
+    - `RegistroAuditoria`: no se borra con la cuenta del administrador (`admin` pasa a nulo; queda `admin_usuario`) ni con el objeto (solo guarda su tipo y número). No contiene datos del contenido.
   - **Sin periodo de bloqueo:** la app no implementa ninguno.
   - **Aviso al titular:** se muestra el mensaje "Tu cuenta se eliminó."
 - **Pendiente:**
@@ -242,7 +244,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Content-Security-Policy:** el navegador solo ejecuta scripts del propio sitio (`SECURE_CSP` en `config/settings.py`). No cambia qué datos se tratan.
   - **Perfil público:** credenciales máximo 500 caracteres y trayectoria máximo 1500.
   - **Reportes de usuario:** máximo 5 por persona al día (hora de México) y uno abierto a la vez por pareja (`usuarios/reportes.py`), revisado dentro de la transacción que guarda el reporte.
-  - **Chat:** máximo 30 mensajes por minuto por usuario (`MAX_MENSAJES_POR_MINUTO` en `usuarios/chat.py`), revisado dentro de la transacción que guarda el mensaje. El texto siempre se escapa.
+  - **Chat:** máximo 30 mensajes por minuto por usuario (`MAX_MENSAJES_POR_MINUTO` en `usuarios/chat.py`), revisado dentro de la transacción que guarda el mensaje. El texto siempre se escapa. La pantalla pregunta por mensajes nuevos cada 1.5 segundos solo con la pestaña visible; esas consultas no tienen límite propio, no renuevan la sesión y no guardan nada.
+  - **Auditoría del Administrador:** `RegistroAuditoria` anota cada consulta de chat y cada acción de moderación o verificación (ver sección 2). Solo inserción desde la aplicación; la protección frente a quien tenga acceso directo a la base de datos depende de los permisos de MariaDB.
   - **Códigos de descuento:** máximo 5 códigos no válidos por cuenta en una hora (`MAX_INTENTOS_FALLIDOS` en `usuarios/promociones.py`). Después no se revisa ningún código durante esa hora. El aviso de "no válido" es el mismo sea cual sea la causa, para no revelar si un código existe para otro especialista. El código se vuelve a revisar dentro de la transacción que guarda la cita.
   - **Sesión:** se cierra tras 30 minutos sin actividad, con aviso previo.
   - **Formularios:** protección CSRF.
@@ -440,4 +443,4 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 8. Edad mínima y menores de edad.
 9. Quién responde por los descuentos de los códigos (art. 50 LFPC) y si el beneficio necesita condiciones escritas (art. 48 LFPC).
 10. Proveedores (alojamiento, correo, Google Fonts) y sus contratos de encargo.
-11. Condiciones para que el Administrador lea chats con datos de salud y si se debe registrar quién los leyó.
+11. Condiciones para que el Administrador lea chats con datos de salud. Ya se registra quién abre cada conversación y cuándo (`RegistroAuditoria`, acción `consultar_chat`, sin copiar los mensajes); falta decidir las condiciones y por cuánto tiempo se conserva ese registro.

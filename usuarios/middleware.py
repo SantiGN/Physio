@@ -13,7 +13,7 @@ CLAVE_ULTIMA_ACTIVIDAD = 'ultima_actividad'
 # tiempo, sin que la persona haga nada. NO renuevan la hora de la sesión: si lo
 # hicieran, la sesión nunca vencería con la pestaña abierta.
 #   sesion_estado: js/sesion.js pregunta cuánto falta.
-#   chat_nuevos:   js/chat.js pregunta si hay mensajes nuevos (cada 5 segundos).
+#   chat_nuevos:   js/chat.js pregunta si hay mensajes nuevos (cada 1.5 segundos).
 # Si agregas otra página que se actualice sola (por ejemplo, el calendario), agrega su ruta aquí.
 RUTAS_SIN_RENOVAR = {'sesion_estado', 'chat_nuevos'}
 
