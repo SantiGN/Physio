@@ -3,7 +3,8 @@
 Avisos dentro de la app (tabla Notificacion, la campana del menú):
 - Citas: se solicita (al especialista); se confirma, se rechaza o se cancela (a la
   otra parte); se reprograma (a la otra parte); se marca completada (al paciente,
-  invitándolo a calificar).
+  invitándolo a calificar); se cancela porque se suspendió una de las cuentas (a la
+  otra persona; no se dice el motivo de la suspensión).
 - Chat: llega un mensaje nuevo (al otro participante). Si ya tiene un aviso SIN LEER
   de esa conversación, no se crea otro: así 10 mensajes seguidos no llenan la lista.
   Al abrir la conversación, su aviso se marca como leído (marcar_leidas_de_conversacion).
@@ -107,6 +108,23 @@ def cita_cancelada_por_paciente(cita):
     return crear(cita.especialista, Tipo.CITA_CANCELADA,
                  f'{nombre(cita.paciente)} canceló la cita del {cuando(cita)}. '
                  'El horario quedó libre.', cita=cita)
+
+
+def cita_cancelada_por_suspension(cita, suspendido):
+    """Se suspendió una cuenta y su cita se canceló: avisa a la OTRA persona.
+
+    suspendido: el paciente o el especialista de la cita cuya cuenta se suspendió.
+    El texto NO dice por qué (puede ser por un reporte): solo que la cuenta ya no está
+    disponible y que el horario quedó libre. A quien se suspendió no se le avisa aquí:
+    ya no puede entrar. Si la otra cuenta está desactivada, tampoco (no lo vería).
+    Usa el tipo CITA_CANCELADA, así el enlace ya lleva a Mis citas o a Citas.
+    """
+    otra = cita.especialista if suspendido.pk == cita.paciente_id else cita.paciente
+    if not otra.is_active:
+        return None
+    return crear(otra, Tipo.CITA_CANCELADA,
+                 f'La cuenta de {nombre(suspendido)} ya no está disponible en Physio y se '
+                 f'canceló la cita del {cuando(cita)}. El horario quedó libre.', cita=cita)
 
 
 def cita_reprogramada(cita, por):
