@@ -8,7 +8,7 @@
  *   data-nombre-otro   nombre de la otra persona (el JSON no trae nombres)
  *
  * Funcionamiento:
- * 1. Cada 5 segundos, SOLO mientras la página está visible, pregunta al
+ * 1. Cada 1.5 segundos, SOLO mientras la página está visible, pregunta al
  *    servidor por los mensajes con número mayor a data-ultimo.
  * 2. Si hay nuevos, los agrega al final con la misma forma que las burbujas
  *    de la plantilla. Se arman con createElement y textContent: nunca se
@@ -22,7 +22,7 @@
 (function () {
   'use strict';
 
-  var INTERVALO_MS = 5000;
+  var INTERVALO_MS = 1500;
 
   // ----- Contador "0 / 1000" de la caja de texto -----
   var contador = document.getElementById('contador-mensaje');

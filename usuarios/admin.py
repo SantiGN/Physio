@@ -15,12 +15,12 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import moderacion, notificaciones
+from . import auditoria, moderacion, notificaciones
 from .citas import cancelar_por_suspension
 from .promociones import contar_usos
 from .models import (
     AccionModeracion, AlertaChat, Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
-    Notificacion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
+    Notificacion, PerfilEspecialista, RegistroAuditoria, Resena, SolicitudVerificacion, Usuario,
 )
 
 # Sin el enlace "Ver el sitio" de arriba: el administrador trabaja solo en el panel
@@ -29,8 +29,25 @@ from .models import (
 admin.site.site_url = None
 
 
+class AuditaBorradoMixin:
+    """Todo lo que el administrador borra desde el panel queda en el registro de auditoría
+    (acción "borrar", tipo y número del objeto), en la misma transacción que el borrado.
+    Va ANTES de la clase del panel: class XAdmin(AuditaBorradoMixin, admin.ModelAdmin)."""
+
+    def delete_model(self, request, obj):
+        with transaction.atomic():
+            auditoria.registrar(request.user, auditoria.Accion.BORRAR, obj)
+            super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        with transaction.atomic():
+            for obj in list(queryset):
+                auditoria.registrar(request.user, auditoria.Accion.BORRAR, obj)
+            super().delete_queryset(request, queryset)
+
+
 @admin.register(Usuario)
-class UsuarioAdmin(UserAdmin):
+class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
     # Formulario para editar un usuario existente
     fieldsets = UserAdmin.fieldsets + (
         ('Rol en el sistema', {'fields': ('rol',)}),
@@ -57,6 +74,11 @@ class UsuarioAdmin(UserAdmin):
         with transaction.atomic():
             super().save_model(request, obj, form, change)
             canceladas = cancelar_por_suspension(obj) if suspendida else 0
+            if cambio_activa:
+                auditoria.registrar(
+                    request.user,
+                    auditoria.Accion.REVERTIR_SUSPENSION if obj.is_active
+                    else auditoria.Accion.SUSPENDER, obj)
             if cambio_activa and obj.is_active:
                 # Si la suspendió una acción sobre un reporte, queda anotado como revertida
                 moderacion.cerrar_suspensiones(obj, request.user)
@@ -94,7 +116,7 @@ class UsuarioAdmin(UserAdmin):
 
 
 @admin.register(PerfilEspecialista)
-class PerfilEspecialistaAdmin(admin.ModelAdmin):
+class PerfilEspecialistaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
     list_display = ('usuario', 'especialidad', 'estado', 'ciudad', 'municipio',
                     'estado_verificacion', 'oculto')
     list_filter = ('estado_verificacion', 'oculto', 'estado')
@@ -105,7 +127,7 @@ class PerfilEspecialistaAdmin(admin.ModelAdmin):
 
 
 @admin.register(HorarioAtencion)
-class HorarioAtencionAdmin(admin.ModelAdmin):
+class HorarioAtencionAdmin(AuditaBorradoMixin, admin.ModelAdmin):
     """Horarios de atención (RF-14). Al guardar, Django revisa HorarioAtencion.clean():
     fin después del inicio, al menos una hora y sin encimarse con otro rango."""
 
@@ -348,7 +370,12 @@ class OcultarMostrarAdmin(admin.ModelAdmin):
             obj.oculta_en = timezone.now()
         elif obj.visible:
             obj.motivo_oculta, obj.oculta_por, obj.oculta_en = '', None, None
-        super().save_model(request, obj, form, change)
+        with transaction.atomic():
+            super().save_model(request, obj, form, change)
+            if change and {'visible', 'motivo_oculta'} & set(form.changed_data):
+                auditoria.registrar(
+                    request.user,
+                    auditoria.Accion.MOSTRAR if obj.visible else auditoria.Accion.OCULTAR, obj)
 
     def construct_change_message(self, request, form, formsets, add=False):
         # El historial dice qué pasó y el motivo, no solo "se cambió visible"
@@ -358,21 +385,25 @@ class OcultarMostrarAdmin(admin.ModelAdmin):
 
     def ocultar_varios(self, request, queryset, motivo):
         cambiados = 0
-        for objeto in queryset:
-            if objeto.visible or objeto.motivo_oculta != motivo:
-                objeto.ocultar(motivo, request.user)
-                self.log_change(request, objeto, self.texto_historial(objeto))
-                cambiados += 1
+        with transaction.atomic():
+            for objeto in queryset:
+                if objeto.visible or objeto.motivo_oculta != motivo:
+                    objeto.ocultar(motivo, request.user)
+                    auditoria.registrar(request.user, auditoria.Accion.OCULTAR, objeto)
+                    self.log_change(request, objeto, self.texto_historial(objeto))
+                    cambiados += 1
         self.message_user(request, f'{cambiados} elemento(s) ocultado(s). Motivo: '
                                    f'{motivo.label.lower()}.', messages.SUCCESS)
 
     @admin.action(description='Mostrar otra vez', permissions=['change'])
     def mostrar(self, request, queryset):
         cambiados = 0
-        for objeto in queryset.filter(visible=False):
-            objeto.mostrar()
-            self.log_change(request, objeto, self.texto_historial(objeto))
-            cambiados += 1
+        with transaction.atomic():
+            for objeto in queryset.filter(visible=False):
+                objeto.mostrar()
+                auditoria.registrar(request.user, auditoria.Accion.MOSTRAR, objeto)
+                self.log_change(request, objeto, self.texto_historial(objeto))
+                cambiados += 1
         self.message_user(request, f'{cambiados} elemento(s) visible(s) otra vez.',
                           messages.SUCCESS)
 
@@ -445,6 +476,15 @@ class ConversacionAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(total=Count('mensajes'))
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        """Abrir una conversación para leerla queda en el registro de auditoría (RNF-11).
+        Solo se anota el número de la conversación, nunca los mensajes. La lista de
+        conversaciones solo muestra cuántos mensajes hay, así que no se anota."""
+        conversacion = self.get_object(request, unquote(object_id))
+        if conversacion is not None and self.has_view_permission(request, conversacion):
+            auditoria.registrar(request.user, auditoria.Accion.CONSULTAR_CHAT, conversacion)
+        return super().change_view(request, object_id, form_url, extra_context)
 
     @admin.display(description='Mensajes', ordering='total')
     def total_mensajes(self, obj):
@@ -848,7 +888,8 @@ class SolicitudVerificacionAdmin(admin.ModelAdmin):
         hacer, hecho = {
             'aprobar': (lambda s: s.aprobar(request.user), 'aprobada'),
             'rechazar': (lambda s: s.rechazar(request.user, motivo), 'rechazada'),
-            'volver_a_pendiente': (lambda s: s.volver_a_pendiente(), 'vuelta a pendiente'),
+            'volver_a_pendiente': (lambda s: s.volver_a_pendiente(request.user),
+                                   'vuelta a pendiente'),
         }[accion]
         cambiadas = omitidas = 0
         for solicitud in solicitudes:
@@ -1011,7 +1052,7 @@ class IncidenciaAdminForm(forms.ModelForm):
 
 
 @admin.register(Incidencia)
-class IncidenciaAdmin(admin.ModelAdmin):
+class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
     """Incidencias de Ayuda. Por defecto muestra las escaladas.
 
     No se crean desde aquí (llegan del formulario público de Ayuda). Al cambiar el
@@ -1265,3 +1306,40 @@ class AccionModeracionAdmin(admin.ModelAdmin):
             'registro': registro,
             'cancelar': url_registro,
         })
+
+
+# --- Registro de auditoría (RNF-11): solo lo ve el Administrador, solo lectura ---
+
+@admin.register(RegistroAuditoria)
+class RegistroAuditoriaAdmin(admin.ModelAdmin):
+    """Bitácora de lo que hace el administrador. Nadie la crea, edita ni borra desde aquí."""
+
+    list_display = ('fecha_hora', 'accion', 'tipo_objeto', 'objeto_id', 'usuario_admin')
+    list_filter = ('accion', 'tipo_objeto')
+    search_fields = ('admin_usuario', 'objeto_id')
+    fields = ('fecha_hora', 'usuario_admin', 'accion', 'tipo_objeto', 'objeto_id')
+    readonly_fields = fields
+
+    # getattr: la pantalla de entrar del panel pregunta esto con un visitante sin sesión
+    def es_el_administrador(self, request):
+        return getattr(request.user, 'es_administrador', False)
+
+    def has_module_permission(self, request):
+        return self.es_el_administrador(request) and super().has_module_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self.es_el_administrador(request) and super().has_view_permission(request, obj)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # se ve en modo lectura
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='Administrador', ordering='admin_usuario')
+    def usuario_admin(self, obj):
+        # Si la cuenta se borró, queda el nombre de usuario que se guardó al anotar
+        return obj.admin_usuario or '(cuenta eliminada)'

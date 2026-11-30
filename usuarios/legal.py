@@ -377,6 +377,13 @@ CLAUSULAS_PRIVACIDAD = [
         'quién y cuándo. Ese motivo se envía también por correo a la persona afectada. El '
         'registro no guarda quién reportó. Si se elimina la cuenta de la persona afectada, '
         'el registro se conserva sin ligarse a ella.',
+        'Del registro de auditoría del Administrador: cada vez que el Administrador consulta '
+        'una conversación del chat, oculta o muestra una reseña o un comentario, aprueba, '
+        'rechaza o devuelve a pendiente una verificación, aplica o revierte una medida sobre '
+        'una cuenta o borra algo desde el panel, se anota quién lo hizo, qué hizo, sobre qué '
+        'objeto (su tipo y su número) y cuándo. Ese registro no guarda el texto de los '
+        'mensajes, el motivo escrito ni datos de salud, y no se puede modificar ni borrar '
+        'desde la aplicación.',
         'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
         'sesión, contadores temporales por dirección IP o por cuenta para limitar intentos (por '
         'ejemplo, de códigos de descuento no válidos), y las cookies '
@@ -390,7 +397,8 @@ CLAUSULAS_PRIVACIDAD = [
         'que escribas sobre tu salud en un reporte de Ayuda, y tus reseñas y comentarios, que '
         'son públicos y revelan que fuiste paciente de ese especialista. También pueden serlo '
         'los mensajes del chat, que solo ven las dos personas de la conversación y, para '
-        'moderar, el Administrador.',
+        'moderar, el Administrador; cada vez que el Administrador abre una conversación '
+        'queda anotado en su registro de auditoría (sin copiar los mensajes).',
         'Los avisos de la aplicación y el recordatorio por correo revelan que tienes una cita '
         'con un especialista, por eso solo incluyen nombres, fecha y hora: nunca el motivo de '
         'la consulta, la especialidad, el texto del chat ni otros datos de salud.',
@@ -541,8 +549,9 @@ CLAUSULAS_PRIVACIDAD = [
         'Se conservan después de eliminar la cuenta, sin vínculo con ella: los reportes que '
         'hayas enviado desde Ayuda o contra un usuario (con su correo de contacto, descripción '
         'e imágenes), los reportes en tu contra (sin tu cuenta ligada), los '
-        'registros técnicos de inicio de sesión y el historial de cambios del panel de '
-        'administración. Los contadores temporales por dirección IP o por cuenta se borran '
+        'registros técnicos de inicio de sesión, el historial de cambios del panel de '
+        'administración y el registro de auditoría del Administrador (que solo guarda el tipo '
+        'y el número del objeto, no a quién pertenecía). Los contadores temporales por dirección IP o por cuenta se borran '
         'solos en una hora.',
         'Los datos que se conservan solo se usan para atender reportes, para la seguridad de '
         'la plataforma y para cumplir obligaciones legales, y se suprimirán cuando dejen de ser '

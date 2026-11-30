@@ -259,12 +259,16 @@ class SolicitudVerificacion(models.Model):
         """True si ya está aprobada o rechazada (se puede "volver a pendiente")."""
         return self.estado in (self.Estado.APROBADA, self.Estado.RECHAZADA)
 
-    def _cambiar_estado(self, desde, estado_solicitud, estado_perfil, admin, fecha, motivo=''):
+    def _cambiar_estado(self, desde, estado_solicitud, estado_perfil, admin, fecha, motivo='',
+                        actor=None, accion=''):
         """Cambia la solicitud y el perfil JUNTOS (si algo falla, no cambia ninguno).
 
         desde: estados en los que debe estar la solicitud para poder cambiarla.
         Devuelve False (y no cambia nada) si ya estaba en otro estado.
+        actor y accion: quién del panel lo hizo y qué hizo; se anota en el registro de
+        auditoría dentro de la misma transacción (usuarios/auditoria.py).
         """
+        from . import auditoria  # aquí adentro: auditoria.py importa este archivo
         with transaction.atomic():
             # select_for_update "aparta" la fila: si dos administradores revisan
             # al mismo tiempo, el segundo espera y ve que el estado ya cambió.
@@ -277,9 +281,11 @@ class SolicitudVerificacion(models.Model):
             self.save(update_fields=['estado', 'admin', 'fecha_revision'])
             PerfilEspecialista.objects.filter(usuario_id=self.especialista_id).update(
                 estado_verificacion=estado_perfil, motivo_rechazo=motivo)
+            if actor is not None:
+                auditoria.registrar(actor, accion, self)
         return True
 
-    def _revisar_y_avisar(self, *datos):
+    def _revisar_y_avisar(self, *datos, **extra):
         """Cambia el estado y, si cambió, avisa al especialista (campana), todo junto.
 
         El import va aquí adentro porque notificaciones.py importa este archivo
@@ -287,7 +293,7 @@ class SolicitudVerificacion(models.Model):
         """
         from . import notificaciones
         with transaction.atomic():
-            cambio = self._cambiar_estado(*datos)
+            cambio = self._cambiar_estado(*datos, **extra)
             if cambio:
                 notificaciones.verificacion_revisada(self)
         return cambio
@@ -296,16 +302,18 @@ class SolicitudVerificacion(models.Model):
         """Solicitud aprobada y perfil verificado (se borra el motivo de un rechazo anterior)."""
         return self._revisar_y_avisar(
             [self.Estado.PENDIENTE], self.Estado.APROBADA,
-            PerfilEspecialista.Verificacion.VERIFICADO, admin, timezone.now())
+            PerfilEspecialista.Verificacion.VERIFICADO, admin, timezone.now(),
+            actor=admin, accion=RegistroAuditoria.Accion.APROBAR)
 
     def rechazar(self, admin, motivo):
         """Solicitud rechazada y perfil rechazado con el motivo que verá el especialista.
         El aviso de la campana no lleva el motivo: lo ve en Mi perfil y verificación."""
         return self._revisar_y_avisar(
             [self.Estado.PENDIENTE], self.Estado.RECHAZADA,
-            PerfilEspecialista.Verificacion.RECHAZADO, admin, timezone.now(), motivo)
+            PerfilEspecialista.Verificacion.RECHAZADO, admin, timezone.now(), motivo,
+            actor=admin, accion=RegistroAuditoria.Accion.RECHAZAR)
 
-    def volver_a_pendiente(self):
+    def volver_a_pendiente(self, admin):
         """Deshace una revisión: solicitud y perfil vuelven a pendiente.
 
         El perfil sale del buscador (solo se ven los verificados) y se borra el
@@ -314,6 +322,7 @@ class SolicitudVerificacion(models.Model):
         por qué queda en el historial del admin (lo anota SolicitudVerificacionAdmin).
         No se permite si el especialista ya tiene OTRA solicitud pendiente
         (solo puede haber una a la vez).
+        admin: quien lo hace; solo se usa para el registro de auditoría.
         """
         otra_pendiente = SolicitudVerificacion.objects.filter(
             especialista_id=self.especialista_id, estado=self.Estado.PENDIENTE,
@@ -322,7 +331,8 @@ class SolicitudVerificacion(models.Model):
             return False
         return self._cambiar_estado(
             [self.Estado.APROBADA, self.Estado.RECHAZADA], self.Estado.PENDIENTE,
-            PerfilEspecialista.Verificacion.PENDIENTE, None, None)
+            PerfilEspecialista.Verificacion.PENDIENTE, None, None,
+            actor=admin, accion=RegistroAuditoria.Accion.VOLVER_A_PENDIENTE)
 
 
 def formato_hora(hora):
@@ -1420,6 +1430,88 @@ class AccionModeracion(models.Model):
     @property
     def se_puede_revertir(self):
         return self.accion in self.REVERSIBLES and self.revertida_en is None
+
+
+# ===== Registro de auditoría del administrador (RNF-11) =====
+
+class RegistroAuditoriaQuerySet(models.QuerySet):
+    """Un registro de auditoría se inserta y ya: la aplicación no lo cambia ni lo borra."""
+
+    def update(self, **campos):
+        raise NotImplementedError('El registro de auditoría no se puede modificar.')
+
+    def delete(self):
+        raise NotImplementedError('El registro de auditoría no se puede borrar.')
+
+
+class RegistroAuditoria(models.Model):
+    """Bitácora de lo que hace el administrador en el panel: quién, qué, sobre qué y cuándo.
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idRegistro -> id (lo crea Django)   adminID    -> admin
+      accion     -> accion                tipoObjeto -> tipo_objeto
+      objetoID   -> objeto_id             fechaHora  -> fecha_hora
+    Agregado: admin_usuario (el nombre de usuario de quien actuó, por si después se borra
+    su cuenta: admin pasa a nulo, pero el registro se queda).
+
+    SOLO INSERCIÓN desde la aplicación: save() sobre un registro que ya existe, delete()
+    y los update()/delete() en bloque dan error, y en el panel solo se consulta. (Quien
+    entre directo a la base de datos sí podría cambiarlo: eso se cuida con los permisos
+    de MariaDB, no con Django.)
+    NUNCA guarda el texto de un mensaje, la descripción de un reporte, el motivo escrito
+    ni datos de salud: solo qué se hizo y el número del objeto. Se crea solo con
+    usuarios/auditoria.py (registrar), dentro de la misma transacción que la acción.
+    """
+
+    class Accion(models.TextChoices):
+        CONSULTAR_CHAT = 'consultar_chat', 'Consultar chat'
+        OCULTAR = 'ocultar', 'Ocultar'
+        MOSTRAR = 'mostrar', 'Mostrar otra vez'
+        BORRAR = 'borrar', 'Borrar'
+        APROBAR = 'aprobar', 'Aprobar'
+        RECHAZAR = 'rechazar', 'Rechazar'
+        VOLVER_A_PENDIENTE = 'volver_a_pendiente', 'Volver a pendiente'
+        OCULTAR_PERFIL = 'ocultar_perfil', 'Ocultar perfil'
+        SUSPENDER = 'suspender', 'Suspender cuenta'
+        QUITAR_FOTO = 'quitar_foto', 'Quitar foto'
+        NO_HACER_NADA = 'no_hacer_nada', 'Cerrar reporte sin cambios'
+        REVERTIR_OCULTAR_PERFIL = 'revertir_ocultar_perfil', 'Revertir: ocultar perfil'
+        REVERTIR_SUSPENSION = 'revertir_suspension', 'Revertir: suspender cuenta'
+
+    admin = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
+        related_name='+', verbose_name='administrador')
+    admin_usuario = models.CharField(
+        'usuario del administrador', max_length=150, blank=True, editable=False)
+    accion = models.CharField('acción', max_length=30, choices=Accion.choices, editable=False)
+    # El tipo de objeto es el nombre del modelo ('solicitudverificacion', 'resena',
+    # 'comentarioresena', 'conversacion', 'usuario', 'incidencia'...). Sin llave foránea:
+    # si el objeto se borra, el registro se queda con su número.
+    tipo_objeto = models.CharField('tipo de objeto', max_length=40, editable=False)
+    objeto_id = models.PositiveBigIntegerField('número del objeto', editable=False)
+    fecha_hora = models.DateTimeField('fecha y hora', auto_now_add=True)
+
+    objects = RegistroAuditoriaQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = 'registro de auditoría'
+        verbose_name_plural = 'registros de auditoría'
+        ordering = ['-fecha_hora', '-pk']
+        indexes = [
+            models.Index(fields=['tipo_objeto', 'objeto_id'], name='auditoria_objeto_idx'),
+            models.Index(fields=['accion'], name='auditoria_accion_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.get_accion_display()}: {self.tipo_objeto} {self.objeto_id}'
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise NotImplementedError('El registro de auditoría no se puede modificar.')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise NotImplementedError('El registro de auditoría no se puede borrar.')
 
 
 # ===== Notificaciones (RF-12) =====
