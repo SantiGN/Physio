@@ -7,6 +7,9 @@
   - Caja de texto con contador (máximo {{ max_texto }}) y botón Enviar: POST con CSRF.
   - "nueva": el paciente llegó desde "¡Escríbeme!" y todavía no hay conversación.
     No se crea nada hasta que envía el primer mensaje.
+  - Diseño (css/chat-conversacion.css): en computadora (desde 900 px) mide unos 800 px y va
+    centrado; la lista de mensajes llena el alto de la ventana con su propio scroll y abre
+    en el último mensaje; el encabezado queda arriba y la caja con Enviar, abajo.
   - Mensajes nuevos sin recargar: js/chat.js consulta url_nuevos cada 5 segundos
     mientras la página está visible. Sin JavaScript, recargar muestra los nuevos.
   De la otra persona solo se muestran su nombre y, al paciente, la especialidad.
@@ -14,8 +17,12 @@
 
 {% block titulo %}Chat con {{ otro.get_full_name }}{% endblock %}
 
+{# chat-conversacion: la pantalla mide el alto de la ventana (css/chat-conversacion.css, solo aquí) #}
+{% block clase_body %}chat-conversacion{% endblock %}
+
 {% block estilos %}
   {% include 'chat/estilos.html' %}
+  <link rel="stylesheet" href="{% static 'css/chat-conversacion.css' %}{{ VERSION_ESTATICOS }}">
   {% if url_reportar %}{% include 'reportes/estilos.html' %}{% endif %}
 {% endblock %}
 
@@ -84,4 +91,8 @@
   {% endif %}
 {% endblock %}
 
-{% block scripts %}<script src="{% static 'js/chat.js' %}{{ VERSION_ESTATICOS }}" defer></script>{% endblock %}
+{% block scripts %}
+  <script src="{% static 'js/chat.js' %}{{ VERSION_ESTATICOS }}" defer></script>
+  {# Solo cuida que la lista siga en el último mensaje (no es lógica del chat) #}
+  <script src="{% static 'js/chat-pantalla.js' %}{{ VERSION_ESTATICOS }}" defer></script>
+{% endblock %}
