@@ -22,6 +22,7 @@ Cómo evitamos las citas dobles (dos protecciones):
 """
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.formats import date_format
 
@@ -124,6 +125,31 @@ def agendar(paciente, perfil, fecha, hora, codigo=''):
     except IntegrityError:
         # La base de datos rechazó una cita doble (protección 2)
         raise HorarioNoDisponible
+
+
+def cancelar_por_suspension(usuario):
+    """Cancela las citas FUTURAS (solicitadas o confirmadas) de una cuenta suspendida,
+    del paciente o del especialista, y avisa a la otra persona de cada una.
+
+    La llama el panel interno al desactivar una cuenta (UsuarioAdmin.save_model).
+    Cada cita se cancela con Cita.cancelar (revisa otra vez el estado con la fila
+    apartada) y su aviso se crea en la misma transacción: o pasan los dos o ninguno.
+    Las completadas, rechazadas o canceladas y las que ya pasaron no se tocan.
+    Devuelve cuántas citas canceló.
+    """
+    ahora = agenda.ahora_local()
+    futuras = (Cita.objects
+               .filter(Q(paciente=usuario) | Q(especialista=usuario),
+                       estado__in=Cita.ESTADOS_QUE_OCUPAN, fecha_hora__gt=ahora)
+               .select_related('paciente', 'especialista')
+               .order_by('fecha_hora', 'pk'))
+    canceladas = 0
+    with transaction.atomic():
+        for cita in futuras:
+            if cita.cancelar(ahora):
+                notificaciones.cita_cancelada_por_suspension(cita, usuario)
+                canceladas += 1
+    return canceladas
 
 
 def texto_de_cita(cita):

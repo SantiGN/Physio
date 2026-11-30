@@ -4,6 +4,7 @@ from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect
@@ -15,6 +16,7 @@ from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_GET, require_POST
 
 from . import notificaciones
+from .citas import cancelar_por_suspension
 from .promociones import contar_usos
 from .models import (
     Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
@@ -44,6 +46,23 @@ class UsuarioAdmin(UserAdmin):
     list_filter = ('rol', 'is_staff', 'is_active')
     # Son la prueba de cuándo aceptó la persona: nadie las cambia a mano, ni el administrador
     readonly_fields = ('terminos_aceptados_en', 'datos_sensibles_aceptados_en')
+
+    def save_model(self, request, obj, form, change):
+        """Al desactivar una cuenta (suspenderla), sus citas futuras se cancelan y la otra
+        persona de cada una recibe un aviso (citas.cancelar_por_suspension). Todo en una
+        transacción: si algo falla, la cuenta tampoco se desactiva. Al reactivarla las
+        citas canceladas NO se restauran."""
+        suspendida = change and 'is_active' in form.changed_data and not obj.is_active
+        with transaction.atomic():
+            super().save_model(request, obj, form, change)
+            canceladas = cancelar_por_suspension(obj) if suspendida else 0
+        if canceladas == 1:
+            self.message_user(request, 'Se canceló 1 cita futura de esta cuenta y se avisó '
+                                       'a la otra persona.', messages.INFO)
+        elif canceladas:
+            self.message_user(request, f'Se cancelaron {canceladas} citas futuras de esta '
+                                       'cuenta y se avisó a la otra persona de cada una.',
+                              messages.INFO)
 
     def get_deleted_objects(self, objs, request):
         """Permite eliminar la cuenta de un especialista aunque tenga solicitudes o citas.
