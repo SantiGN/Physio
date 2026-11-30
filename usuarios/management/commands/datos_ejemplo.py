@@ -13,7 +13,8 @@ Excepción: las fechas de las citas se calculan desde hoy (las de ejemplo_ana:
 También crea reseñas (dos ocultas por moderación y una sin nombre) y comentarios
 para varios especialistas verificados, y 3 conversaciones de chat de ejemplo_ana
 (con Laura, Carlos y Sofía; las fechas de los mensajes se calculan desde ahora).
-Además crea la cuenta ejemplo_marketing (rol Marketing) y 5 códigos de descuento
+Además crea la cuenta ejemplo_soporte (rol Soporte, para atender reportes) y la cuenta
+ejemplo_marketing (rol Marketing) con 5 códigos de descuento
 (propuesto, contrapropuesta, aceptado, rechazado y vencido, con su historial de
 negociación; su vigencia se calcula desde hoy).
 Por último crea notificaciones de ejemplo para ejemplo_ana (cita confirmada,
@@ -432,6 +433,10 @@ CONVERSACIONES_DE_ANA = {
 # usuario, nombre, apellidos
 MARKETING = ('ejemplo_marketing', 'Mónica', 'Mercado Ruiz')
 
+# Cuenta de Soporte (panel de incidencias y reportes). NO hay cuenta de administrador de
+# ejemplo: el administrador se crea con createsuperuser.
+SOPORTE = ('ejemplo_soporte', 'Sofía', 'Soria Vega')
+
 # código, especialista, beneficio, dirigido a, vigencia desde (días), hasta (días), estado
 PROPUESTO = CodigoDescuento.Estado.PROPUESTO
 ACEPTADO = CodigoDescuento.Estado.ACEPTADO
@@ -603,6 +608,7 @@ class Command(BaseCommand):
             citas = self._citas_de_ana()
             resenas, ocultas, comentarios = self._resenas()
             conversaciones, mensajes = self._chat_de_ana()
+            self._cuenta(SOPORTE[0], SOPORTE[1], SOPORTE[2], Usuario.Rol.SOPORTE)
             codigos = self._promociones()
             # Al final: las citas, el chat y los códigos ya existen
             avisos = self._notificaciones()
@@ -615,6 +621,8 @@ class Command(BaseCommand):
                           f'nombre), cada una con su cita completada. Comentarios: {comentarios}.')
         self.stdout.write(f'Chat de ejemplo_ana: {conversaciones} conversaciones con {mensajes} '
                           'mensajes (Laura, Carlos y Sofía; algunos sin leer).')
+        self.stdout.write(f'Soporte: {SOPORTE[0]} (rol Soporte). No se crea un administrador de '
+                          'ejemplo: usa createsuperuser.')
         self.stdout.write(f'Marketing: {MARKETING[0]} con {codigos} códigos de descuento '
                           '(propuesto, contrapropuesta, aceptado, rechazado y vencido, '
                           'cada uno con su historial). '
@@ -836,7 +844,7 @@ class Command(BaseCommand):
             f'Listo: {len(especialistas)} especialistas y {len(PACIENTES)} pacientes de ejemplo.'))
         self.stdout.write(f'Contraseña de todas las cuentas: {CONTRASENA_EJEMPLO}')
         self.stdout.write('Usuarios: ejemplo_<nombre> (por ejemplo ejemplo_laura, ejemplo_ana, '
-                          'ejemplo_marketing).')
+                          'ejemplo_marketing, ejemplo_soporte).')
         self.stdout.write('Los especialistas verificados tienen horario de atención '
                           '(mañanas, tardes, algunos con sábado).')
 

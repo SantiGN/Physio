@@ -1,0 +1,14 @@
+{% extends "admin/change_form.html" %}
+{% comment %}
+  Detalle de una acción de moderación (solo lectura). Si se puede revertir (ocultar perfil o
+  suspender, y solo el Administrador), muestra "Revertir": un enlace a su confirmación.
+{% endcomment %}
+
+{% block content %}
+  {{ block.super }}
+  {% if url_revertir %}
+    <div class="submit-row">
+      <a class="button" href="{{ url_revertir }}">Revertir</a>
+    </div>
+  {% endif %}
+{% endblock %}

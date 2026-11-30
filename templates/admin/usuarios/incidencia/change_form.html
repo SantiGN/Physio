@@ -1,0 +1,93 @@
+{% extends "admin/change_form.html" %}
+{% comment %}
+  Detalle de una incidencia. En un REPORTE DE USUARIO, solo para el Administrador, muestra
+  los datos y la foto de la persona reportada y las acciones (IncidenciaAdmin.change_view):
+  ocultar perfil, suspender cuenta, quitar foto y no hacer nada. Cada botón es un ENLACE a
+  su pantalla de confirmación (GET); lo que cambia algo es el POST de esa pantalla.
+  Todo se muestra escapado (nunca |safe). Una acción no disponible dice por qué, con texto.
+{% endcomment %}
+
+{% block content %}
+  {{ block.super }}
+  {% if moderacion %}
+    <div class="module moderacion">
+      <h2>Persona reportada</h2>
+      {% if moderacion.afectado %}
+        {% with a=moderacion.afectado p=moderacion.perfil %}
+        <div class="moderacion-ficha">
+          {% if moderacion.foto_url %}
+            <img src="{{ moderacion.foto_url }}" alt="Foto de perfil de {{ a.get_full_name|default:a.username }}" width="120" height="120">
+          {% else %}
+            <p class="moderacion-sinfoto">Sin foto de perfil</p>
+          {% endif %}
+          <dl>
+            <dt>Nombre</dt><dd>{{ a.get_full_name|default:"(sin nombre)" }}</dd>
+            <dt>Usuario</dt><dd>{{ a.username }}</dd>
+            <dt>Correo</dt><dd>{{ a.email|default:"(sin correo)" }}</dd>
+            <dt>Rol</dt><dd>{{ a.get_rol_display }}</dd>
+            <dt>Cuenta</dt><dd>{% if a.is_active %}Activa{% else %}Suspendida (desactivada){% endif %}</dd>
+            {% if p %}
+              <dt>Verificación</dt><dd>{{ p.get_estado_verificacion_display }}</dd>
+              <dt>Perfil público</dt><dd>{% if p.oculto %}Oculto{% else %}Visible (si está verificado y activo){% endif %}</dd>
+            {% endif %}
+          </dl>
+        </div>
+        {% endwith %}
+
+        <h3>Acciones</h3>
+        {% if moderacion.intocable %}
+          <p><strong>No se puede actuar sobre un administrador.</strong></p>
+        {% elif not moderacion.escalada %}
+          <p>Solo se actúa sobre reportes escalados que siguen sin resolver.</p>
+        {% else %}
+          <ul class="moderacion-acciones">
+            {% for opcion in moderacion.acciones %}
+              <li>
+                {% if opcion.disponible %}
+                  <a class="button" href="{{ opcion.url }}">{{ opcion.boton }}</a>
+                  <span>{{ opcion.ayuda }}</span>
+                {% else %}
+                  <span class="button" aria-disabled="true">{{ opcion.boton }}</span>
+                  <span>No disponible: {{ opcion.razon }}</span>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      {% else %}
+        <p>La cuenta reportada ya no existe.</p>
+      {% endif %}
+
+      {% if moderacion.historial %}
+        <h3>Decisión registrada</h3>
+        <ul>
+          {% for registro in moderacion.historial %}
+            <li>
+              {{ registro.get_accion_display }} · {{ registro.fecha|date:"d/m/Y H:i" }} ·
+              {{ registro.realizada_por.username|default:"(cuenta eliminada)" }} ·
+              Motivo: {{ registro.motivo }}
+              {% if registro.revertida_en %} · Revertida el {{ registro.revertida_en|date:"d/m/Y H:i" }}{% endif %}
+              (<a href="{% url 'admin:usuarios_accionmoderacion_change' registro.pk %}">ver</a>)
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    .moderacion { padding: 0 12px 12px; margin-top: 16px; }
+    .moderacion-ficha { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+    .moderacion-ficha img { object-fit: cover; border: 2px solid currentColor; border-radius: 8px; }
+    .moderacion-sinfoto { border: 2px dashed currentColor; padding: 40px 12px; border-radius: 8px; }
+    .moderacion dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+    .moderacion dt { font-weight: 600; }
+    .moderacion dd { margin: 0; }
+    .moderacion-acciones { list-style: none; padding: 0; }
+    .moderacion-acciones li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
+    .moderacion-acciones [aria-disabled="true"] { opacity: .6; text-decoration: line-through; }
+  </style>
+{% endblock %}

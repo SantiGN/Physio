@@ -1,0 +1,10 @@
+{% autoescape off %}Hola{% if usuario.first_name %} {{ usuario.first_name }}{% endif %}:
+
+Revisamos tu cuenta de {{ NOMBRE_APP }}. {{ medida }}.
+
+Motivo: {{ motivo }}
+
+{{ consecuencia }}
+
+Si crees que es un error, entra a Ayuda en {{ NOMBRE_APP }} y cuéntanos.
+{% endautoescape %}

@@ -1171,8 +1171,8 @@ class DatosEjemploTests(TestCase):
             'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',
             'fecha_nacimiento', 'estado_verificacion'))
         self.correr()
-        # 50 especialistas, 6 pacientes y ejemplo_marketing
-        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 57)
+        # 50 especialistas, 6 pacientes, ejemplo_marketing y ejemplo_soporte
+        self.assertEqual(Usuario.objects.filter(username__startswith='ejemplo_').count(), 58)
         self.assertEqual(PerfilEspecialista.objects.count(), 50)
         despues = list(PerfilEspecialista.objects.order_by('usuario__username').values(
             'usuario__username', 'especialidad', 'ciudad', 'direccion', 'precio_min',

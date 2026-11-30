@@ -13,13 +13,13 @@ from django.urls import path, reverse
 from django.template.defaultfilters import linebreaksbr
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import notificaciones
+from . import moderacion, notificaciones
 from .citas import cancelar_por_suspension
 from .promociones import contar_usos
 from .models import (
-    Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
+    AccionModeracion, Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
     Notificacion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 
@@ -52,10 +52,14 @@ class UsuarioAdmin(UserAdmin):
         persona de cada una recibe un aviso (citas.cancelar_por_suspension). Todo en una
         transacción: si algo falla, la cuenta tampoco se desactiva. Al reactivarla las
         citas canceladas NO se restauran."""
-        suspendida = change and 'is_active' in form.changed_data and not obj.is_active
+        cambio_activa = change and 'is_active' in form.changed_data
+        suspendida = cambio_activa and not obj.is_active
         with transaction.atomic():
             super().save_model(request, obj, form, change)
             canceladas = cancelar_por_suspension(obj) if suspendida else 0
+            if cambio_activa and obj.is_active:
+                # Si la suspendió una acción sobre un reporte, queda anotado como revertida
+                moderacion.cerrar_suspensiones(obj, request.user)
         if canceladas == 1:
             self.message_user(request, 'Se canceló 1 cita futura de esta cuenta y se avisó '
                                        'a la otra persona.', messages.INFO)
@@ -91,8 +95,11 @@ class UsuarioAdmin(UserAdmin):
 
 @admin.register(PerfilEspecialista)
 class PerfilEspecialistaAdmin(admin.ModelAdmin):
-    list_display = ('usuario', 'especialidad', 'estado', 'ciudad', 'municipio', 'estado_verificacion')
-    list_filter = ('estado_verificacion', 'estado')
+    list_display = ('usuario', 'especialidad', 'estado', 'ciudad', 'municipio',
+                    'estado_verificacion', 'oculto')
+    list_filter = ('estado_verificacion', 'oculto', 'estado')
+    # Solo cambia con una acción sobre un reporte escalado y se revierte en "Acciones de moderación"
+    readonly_fields = ('oculto',)
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad', 'municipio')
 
@@ -901,6 +908,109 @@ class IncidenciaAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    # --- Acciones sobre la persona reportada (usuarios/moderacion.py) ---
+
+    def puede_moderar(self, request):
+        """Solo el Administrador (no Soporte ni otra cuenta de staff) y con permiso de cambiar."""
+        return request.user.es_administrador and self.has_change_permission(request)
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        contexto = dict(extra_context or {})
+        incidencia = self.get_object(request, unquote(object_id))
+        if (incidencia is not None and self.puede_moderar(request)
+                and incidencia.tipo == Incidencia.Tipo.REPORTE_USUARIO):
+            contexto['moderacion'] = self.panel_moderacion(incidencia)
+        return super().change_view(request, object_id, form_url, contexto)
+
+    def panel_moderacion(self, incidencia):
+        """Datos de la persona reportada y sus acciones para la plantilla (se escapan solos)."""
+        afectado = incidencia.usuario_reportado
+        panel = {'afectado': afectado, 'historial': incidencia.acciones.select_related(
+            'realizada_por', 'revertida_por')}
+        if afectado is None:
+            return panel
+        perfil = moderacion.perfil_de(afectado)
+        panel.update(
+            perfil=perfil,
+            foto_url=(reverse('foto_perfil', args=[perfil.pk]) if perfil and perfil.foto else ''),
+            intocable=moderacion.es_intocable(afectado),
+            escalada=incidencia.estado == Incidencia.Estado.ESCALADA,
+            acciones=[{**opcion, 'url': reverse('admin:usuarios_incidencia_accion',
+                                                args=[incidencia.pk, opcion['clave']])}
+                      for opcion in moderacion.opciones(incidencia)])
+        return panel
+
+    def get_urls(self):
+        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        vista = self.admin_site.admin_view(require_http_methods(['GET', 'POST'])(
+            self.vista_accion))
+        return [
+            path('<int:pk>/accion/<slug:clave>/', vista, name='usuarios_incidencia_accion'),
+        ] + super().get_urls()
+
+    def vista_accion(self, request, pk, clave):
+        """GET: pantalla de confirmación con el motivo. POST con CSRF y motivo: aplica.
+
+        Solo el Administrador (otro: 403). Una acción que no está en la lista, o un
+        reporte que no existe: 404. A quién y qué acción lo decide el servidor, nunca el
+        formulario (que solo trae el motivo).
+        """
+        accion = moderacion.ACCIONES.get(clave)
+        if accion is None:
+            raise Http404
+        if not self.puede_moderar(request):
+            raise PermissionDenied
+        incidencia = (Incidencia.objects.select_related('usuario_reportado')
+                      .filter(pk=pk).first())
+        if incidencia is None:
+            raise Http404
+        url_reporte = reverse('admin:usuarios_incidencia_change', args=[incidencia.pk])
+        try:
+            moderacion.revisar(incidencia, accion)
+        except moderacion.NoSePuede as aviso:
+            self.message_user(request, str(aviso), messages.WARNING)
+            return redirect(url_reporte)
+
+        form = moderacion.MotivoModeracionForm(request.POST if request.method == 'POST' else None)
+        if request.method == 'POST' and form.is_valid():
+            motivo = form.cleaned_data['motivo']
+            try:
+                registro = moderacion.aplicar(incidencia.pk, accion, request.user, motivo)
+            except moderacion.NoSePuede as aviso:  # otro administrador se adelantó
+                self.message_user(request, str(aviso), messages.WARNING)
+                return redirect(url_reporte)
+            self.log_change(request, incidencia,
+                            f'{registro.get_accion_display()}. Motivo: {motivo}')
+            self.message_user(
+                request, f'{registro.get_accion_display()}: listo. El reporte '
+                         f'{incidencia.folio} quedó resuelto.', messages.SUCCESS)
+            if registro.citas_canceladas:
+                self.message_user(
+                    request, f'Se cancelaron {registro.citas_canceladas} citas futuras y se '
+                             'avisó a la otra persona de cada una.', messages.INFO)
+            if accion != AccionModeracion.Accion.NADA:
+                if moderacion.avisar_por_correo(registro):
+                    self.message_user(request, 'Se envió un correo con el motivo a la '
+                                               'persona afectada.', messages.INFO)
+                else:
+                    self.message_user(request, 'No se pudo enviar el correo a la persona '
+                                               'afectada (no tiene correo o falló el envío).',
+                                      messages.WARNING)
+            return redirect(url_reporte)
+
+        return TemplateResponse(request, 'admin/usuarios/incidencia/accion.html', {
+            **self.admin_site.each_context(request),
+            'title': moderacion.TEXTOS[accion]['boton'],
+            'opts': self.model._meta,
+            'incidencia': incidencia,
+            'afectado': incidencia.usuario_reportado,
+            'accion': accion,
+            'textos': moderacion.TEXTOS[accion],
+            'envia_correo': accion != AccionModeracion.Accion.NADA,
+            'form': form,
+            'cancelar': url_reporte,
+        }, status=400 if form.is_bound else 200)
+
     def get_deleted_objects(self, objs, request):
         """Al borrar una incidencia se borran también sus avisos de "Novedades".
         Las notificaciones no se borran solas desde el panel, así que quitamos ese aviso
@@ -950,3 +1060,80 @@ class IncidenciaAdmin(admin.ModelAdmin):
         if change and ('estado' in form.changed_data or nota):
             obj.cambiar_estado(form.cleaned_data['estado'], request.user, nota,
                                solo_si_soporte=False)
+
+
+@admin.register(AccionModeracion)
+class AccionModeracionAdmin(admin.ModelAdmin):
+    """Lo que el administrador decidió sobre un reporte: solo consulta, con el botón
+    "Revertir" para ocultar perfil y suspender cuenta. Nadie crea, edita ni borra aquí."""
+
+    list_display = ('fecha', 'accion', 'afectado', 'realizada_por', 'situacion')
+    list_filter = ('accion',)
+    search_fields = ('afectado__username', 'incidencia__folio')
+    list_select_related = ('afectado', 'realizada_por', 'incidencia')
+    fields = ('accion', 'afectado', 'incidencia', 'motivo', 'realizada_por', 'fecha',
+              'citas_canceladas', 'situacion', 'revertida_por', 'revertida_en')
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # se ve en modo lectura
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='Situación')
+    def situacion(self, obj):
+        if obj.accion not in AccionModeracion.REVERSIBLES:
+            return 'Definitiva'
+        return 'Revertida' if obj.revertida_en else 'Vigente (se puede revertir)'
+
+    def puede_revertir(self, request):
+        return request.user.es_administrador and self.has_view_permission(request)
+
+    def change_view(self, request, object_id, form_url='', extra_context=None):
+        contexto = dict(extra_context or {})
+        registro = self.get_object(request, unquote(object_id))
+        if registro is not None and registro.se_puede_revertir and self.puede_revertir(request):
+            contexto['url_revertir'] = reverse('admin:usuarios_accionmoderacion_revertir',
+                                               args=[registro.pk])
+        return super().change_view(request, object_id, form_url, contexto)
+
+    def get_urls(self):
+        vista = self.admin_site.admin_view(require_http_methods(['GET', 'POST'])(
+            self.vista_revertir))
+        return [
+            path('<int:pk>/revertir/', vista, name='usuarios_accionmoderacion_revertir'),
+        ] + super().get_urls()
+
+    def vista_revertir(self, request, pk):
+        """GET: pantalla de confirmación. POST con CSRF: revierte. Solo el Administrador."""
+        if not self.puede_revertir(request):
+            raise PermissionDenied
+        registro = AccionModeracion.objects.select_related('afectado').filter(pk=pk).first()
+        if registro is None:
+            raise Http404
+        url_registro = reverse('admin:usuarios_accionmoderacion_change', args=[registro.pk])
+        if not registro.se_puede_revertir:
+            self.message_user(request, 'Esta acción ya se revirtió o no se puede revertir.',
+                              messages.WARNING)
+            return redirect(url_registro)
+        if request.method == 'POST':
+            try:
+                moderacion.revertir(registro.pk, request.user)
+            except moderacion.NoSePuede as aviso:
+                self.message_user(request, str(aviso), messages.WARNING)
+                return redirect(url_registro)
+            self.log_change(request, registro, 'Acción revertida.')
+            self.message_user(request, f'{registro.get_accion_display()}: revertida.',
+                              messages.SUCCESS)
+            return redirect(url_registro)
+        return TemplateResponse(request, 'admin/usuarios/accionmoderacion/revertir.html', {
+            **self.admin_site.each_context(request),
+            'title': f'Revertir: {registro.get_accion_display().lower()}',
+            'opts': self.model._meta,
+            'registro': registro,
+            'cancelar': url_registro,
+        })

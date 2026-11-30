@@ -837,9 +837,12 @@ def eliminar_horario(request, pk):
 # ===== Perfil público del especialista (RF-06) =====
 
 def perfiles_publicos():
-    """Perfiles que se pueden ver en público: verificados, cuenta activa y rol doctor."""
+    """Perfiles que se pueden ver en público: verificados, cuenta activa, rol doctor y que
+    el administrador no haya ocultado (PerfilEspecialista.oculto). Un perfil oculto no sale
+    en la búsqueda, su página da 404 y no se le agenda."""
     return PerfilEspecialista.objects.select_related('usuario').filter(
         estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
+        oculto=False,
         usuario__is_active=True,
         usuario__rol=Usuario.Rol.DOCTOR,
     )

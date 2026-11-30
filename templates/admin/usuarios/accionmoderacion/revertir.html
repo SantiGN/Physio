@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+  Confirmación para revertir "Ocultar perfil" o "Suspender cuenta"
+  (AccionModeracionAdmin.vista_revertir). El POST lleva token CSRF.
+{% endcomment %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Inicio</a>
+  &rsaquo; <a href="{% url 'admin:usuarios_accionmoderacion_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{{ cancelar }}">{{ registro }}</a>
+  &rsaquo; Revertir
+</div>
+{% endblock %}
+
+{% block content %}
+  <p>Vas a revertir: <strong>{{ registro.get_accion_display }}</strong> de {{ registro.afectado.username }}.</p>
+  {% if registro.accion == 'suspender' %}
+    <p>La cuenta se activa otra vez. Las citas que se cancelaron <strong>no</strong> se restauran.</p>
+  {% else %}
+    <p>El perfil vuelve a mostrarse en público (si está verificado y la cuenta está activa).</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="submit" class="default" value="Confirmar: revertir">
+    <a class="button" href="{{ cancelar }}">Cancelar</a>
+  </form>
+{% endblock %}
