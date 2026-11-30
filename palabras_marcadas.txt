@@ -1,0 +1,26 @@
+# Palabras y frases marcadas en el chat (usuarios/palabras_marcadas.py).
+#
+# Cuando un mensaje de chat contiene una de estas palabras o frases, el Administrador
+# recibe una alerta en el panel. El mensaje se envía normal y nadie ve la marca.
+#
+# Cómo editarla:
+# - Una palabra o frase por línea. Las líneas vacías y las que empiezan con # se ignoran.
+# - Guarda el archivo en UTF-8 (para que las ñ y los acentos se lean bien).
+# - Los cambios se aplican solos al guardar: no hace falta reiniciar nada.
+# - Se comparan palabras COMPLETAS, sin distinguir mayúsculas ni acentos.
+#   Ejemplo: "puta" no coincide con "computadora".
+# - Una frase coincide si sus palabras aparecen juntas y en ese orden.
+#
+# Qué SÍ poner: lenguaje sexual explícito u ofensivo.
+# Qué NO poner: términos anatómicos o clínicos (un paciente habla de su cuerpo con su
+# especialista) ni palabras de pagos o precios (se hablan de forma normal).
+#
+# Este archivo no se sirve en la web (no está en static ni en media).
+# Ejemplos para empezar; completa la lista:
+
+puta
+pendejo
+hijo de puta
+chinga tu madre
+manda nudes
+quiero coger contigo

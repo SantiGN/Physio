@@ -190,6 +190,11 @@ CLAUSULAS_TERMINOS = [
         'consultar los chats solo para moderar, por ejemplo para atender un reporte o una '
         'conducta que incumpla estos términos. Consultarlos no marca los mensajes como leídos '
         'ni avisa a los participantes. El personal de Soporte no tiene acceso a los chats.',
+        'Revisión automática: al enviarse, cada mensaje se compara con una lista de palabras y '
+        'frases de lenguaje sexual explícito u ofensivo. Si coincide, el mensaje se entrega '
+        'normal y el Administrador recibe una alerta para revisar la conversación; ninguna de '
+        'las dos personas ve que hubo una coincidencia. La alerta no incluye el texto del '
+        'mensaje.',
         'Reportes: cualquier persona, con o sin cuenta, puede reportar un problema desde Ayuda. '
         'Cada reporte recibe un folio. El personal de Soporte lo revisa, lo atiende y, si hace '
         'falta, lo escala al Administrador. Puedes consultar el estado de tu reporte con tu '
@@ -347,7 +352,10 @@ CLAUSULAS_PRIVACIDAD = [
         'texto, la fecha y, si se ocultó, el motivo, quién y cuándo.',
         'Del chat: quiénes participan en cada conversación (el paciente y el especialista), la '
         'fecha en que empezó y, de cada mensaje, quién lo escribió, el texto, la fecha y hora y '
-        'si la otra persona ya lo leyó.',
+        'si la otra persona ya lo leyó. De las alertas por palabras marcadas: la conversación, '
+        'la palabra o frase de la lista que coincidió, cuántos mensajes de esa conversación '
+        'coincidieron, cuándo y, cuando el Administrador la revisa, quién y cuándo. No se '
+        'guarda una copia del mensaje.',
         'De los avisos de la aplicación (notificaciones): para quién es, de qué tipo, el texto '
         'del aviso (nombres, fecha y hora de la cita o el código; en los de reportes e '
         'incidencias, solo el folio, el tipo y, en un reporte de usuario, el motivo), si ya lo '

@@ -255,7 +255,9 @@ class FuncionesTests(SuspensionBase):
 
     def test_no_se_agregan_tipos_nuevos(self):
         """Usa el tipo existente "cita cancelada": no hace falta migración."""
-        self.assertEqual(len(Notificacion.Tipo.choices), 16)
+        valores = Notificacion.Tipo.values
+        self.assertIn('cita_cancelada', valores)
+        self.assertFalse([valor for valor in valores if 'suspen' in valor])
 
     def test_los_textos_legales_lo_mencionan(self):
         terminos = ' '.join(' '.join(c.parrafos) for c in legal.CLAUSULAS_TERMINOS)
