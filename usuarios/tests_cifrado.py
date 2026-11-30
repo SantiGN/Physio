@@ -116,9 +116,9 @@ class GuardarCifradoTests(BaseCifrado):
             self.assertIsInstance(almacen, AlmacenCifrado)
             self.assertIs(almacen, almacen_cifrado)
 
-    def test_la_foto_de_perfil_y_las_imagenes_de_reportes_no_se_cifran(self):
+    def test_la_foto_de_perfil_no_se_cifra_y_las_imagenes_de_reportes_si(self):
         self.assertIs(PerfilEspecialista._meta.get_field('foto').storage, almacen_documentos)
-        self.assertIs(ImagenIncidencia._meta.get_field('archivo').storage, almacen_documentos)
+        self.assertIs(ImagenIncidencia._meta.get_field('archivo').storage, almacen_cifrado)
 
     def test_en_el_disco_no_hay_una_imagen_sino_texto_cifrado(self):
         original = imagen_en_memoria()
@@ -416,14 +416,12 @@ class ComandoTests(BaseCifrado):
         self.assertIn('Cifrados ahora: 1', salida)
         self.assertTrue(self.ruta('verificacion/huerfano.png').read_bytes().startswith(b'gAAAA'))
 
-    def test_no_toca_fotos_de_perfil_ni_imagenes_de_reportes(self):
+    def test_no_toca_las_fotos_de_perfil(self):
         foto = self.escribir_plano('fotos/perfil.jpg', bytes_de(imagen_en_memoria()))
-        reporte = self.escribir_plano('incidencias/captura.png',
-                                      bytes_de(imagen_en_memoria('PNG', 'c.png')))
-        antes = (foto.read_bytes(), reporte.read_bytes())
+        antes = foto.read_bytes()
         self.solicitud_antigua()
         self.correr()
-        self.assertEqual((foto.read_bytes(), reporte.read_bytes()), antes)
+        self.assertEqual(foto.read_bytes(), antes)
 
     def test_sin_carpeta_de_documentos_no_falla(self):
         salida, _ = self.correr()

@@ -3,7 +3,7 @@
 Documento para el abogado que revisará los textos antes de publicar la app.
 
 - **Textos revisados:** `usuarios/legal.py` (se muestran en `/terminos/` y `/privacidad/`).
-- **Fecha de los textos:** 29 de noviembre de 2026 (se agregaron las reseñas y comentarios, el chat, el reporte de usuarios, los códigos de descuento y el rol de Marketing y, por último, las notificaciones dentro de la app y el recordatorio de citas por correo).
+- **Fecha de los textos:** 30 de noviembre de 2026 (se agregaron las reseñas y comentarios, el chat, el reporte de usuarios, los códigos de descuento y el rol de Marketing, las notificaciones dentro de la app y el recordatorio de citas por correo y, por último, el cifrado de las imágenes de los reportes, la verificación en dos pasos del Administrador, el registro de seguridad y los respaldos).
 - **Qué es este documento:** por cada sección, en qué artículo se basa, qué hace la app hoy (revisado en el código) y qué falta decidir. **No es una opinión legal.** Lo escribió el equipo de desarrollo para facilitar la revisión.
 
 ## Fuentes oficiales consultadas
@@ -83,6 +83,9 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Modelo `RegistroAuditoria` (RNF-11):** bitácora del Administrador: `admin` (`SET_NULL`), `admin_usuario` (su nombre de usuario como texto, para que el registro siga siendo legible si se borra la cuenta), `accion` (lista cerrada: consultar chat, ocultar, mostrar, borrar, aprobar, rechazar, volver a pendiente, ocultar perfil, suspender, quitar foto, cerrar reporte sin cambios y las dos reversiones), `tipo_objeto`, `objeto_id` (número, sin llave foránea) y `fecha_hora`. Solo se inserta: `save()` de uno existente, `delete()` y `update()`/`delete()` en bloque dan error, y en el panel es de solo lectura y solo para el Administrador. **No guarda** texto de mensajes, motivos escritos ni datos de salud. Se anota dentro de la misma transacción que la acción (`usuarios/auditoria.py`). Cubre: abrir una conversación en el panel, ocultar o mostrar reseñas y comentarios, aprobar, rechazar o volver a pendiente una verificación, las medidas sobre un reporte y su reversión, suspender o reactivar una cuenta desde Usuarios y lo que se borra desde el panel (usuarios, perfiles, horarios e incidencias). Un borrado de la cuenta por su dueño no es acción del administrador y no se anota.
   - **Seguimiento de reportes:** quien reportó ve el estado (nunca las notas) en "Mis reportes" (con sesión) o con folio + correo (sin sesión, con límite de 5 consultas por hora por IP y el mismo aviso si no coincide).
   - **django-axes:** guarda los intentos de inicio de sesión con IP, navegador y usuario. Por defecto también guarda los accesos correctos.
+  - **Registro de seguridad (`usuarios/registro_seguridad.py`, archivo `registros/seguridad.log`, fuera de git):** fecha y hora, tipo de evento, IP y número de cuenta (id) en: inicio de sesión fallido o correcto, cierre de sesión, bloqueo de axes, respuestas 400, 403, 413 y 429 (método y ruta, **sin** lo que va después de `?`), error al descifrar un archivo (su nombre aleatorio), cambios del panel (tipo y número del objeto, **sin** `object_repr`, que puede traer un nombre) y eventos del doble factor. Si se intenta entrar con un usuario que no existe, se guarda una huella SHA-256 de 12 caracteres, no el texto. **No guarda** contraseñas, códigos, claves, correos, nombres ni lo que la persona escribió. Rota a los 5 MB y conserva 10 archivos.
+  - **Modelos `DobleFactor` y `CodigoRespaldo` (solo cuentas de staff):** la semilla de la app de autenticación, **cifrada** con `DOCUMENTOS_CLAVE`; el último periodo de 30 s usado (para que un código no sirva dos veces); la fecha de activación; y la huella SHA-256 de 10 códigos de respaldo con la fecha en que se usó cada uno. Pacientes y especialistas no tienen estos datos.
+  - **Respaldos (`python manage.py respaldar`):** copia de la base (`mysqldump`) y de la carpeta privada en una carpeta fuera del proyecto, con fecha. Se borran solos a los 14 días (configurable). Los documentos y las imágenes de reportes van cifrados; la clave no se copia.
   - **Caché:** contadores por IP de 1 hora.
   - **Cookies:** solo las de sesión y CSRF.
 - **Pendiente:**
@@ -136,13 +139,16 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 - **En la app:**
   - **Validación (`usuarios/almacen.py`):** solo JPG o PNG validados con Pillow, máximo 5 MB, imagen re-guardada sin EXIF, nombre `uuid4`.
   - **Almacenamiento:** carpeta `DOCUMENTOS_PRIVADOS_ROOT`, fuera de `static/` y sin URL.
-  - **Cifrado en reposo (RNF-04):** las fotos del título y de la cédula (`SolicitudVerificacion.ruta_titulo` y `ruta_cedula`) se guardan cifradas con Fernet (AES-128-CBC con HMAC-SHA256, librería `cryptography`) mediante `AlmacenCifrado` en `usuarios/almacen.py`. La clave es `DOCUMENTOS_CLAVE` y vive solo en el `.env`, no en la base de datos ni en el repositorio. Se descifran en memoria, solo al mostrarlas en `ver_documento`; nada descifrado se escribe en el disco. Si falta la clave no se guarda nada (error). El comando `python manage.py cifrar_documentos` cifra lo que se subió antes de este cambio; se puede repetir sin cifrar dos veces. **No se cifran** las fotos de perfil (son públicas) ni las imágenes de los reportes de Ayuda (las ven Soporte y el Administrador, pueden contener datos personales).
+  - **Cifrado en reposo (RNF-04):** las fotos del título y de la cédula (`SolicitudVerificacion.ruta_titulo` y `ruta_cedula`) se guardan cifradas con Fernet (AES-128-CBC con HMAC-SHA256, librería `cryptography`) mediante `AlmacenCifrado` en `usuarios/almacen.py`. La clave es `DOCUMENTOS_CLAVE` y vive solo en el `.env`, no en la base de datos ni en el repositorio. Se descifran en memoria, solo al mostrarlas en `ver_documento`; nada descifrado se escribe en el disco. Si falta la clave no se guarda nada (error). El comando `python manage.py cifrar_documentos` cifra lo que se subió antes de este cambio; se puede repetir sin cifrar dos veces. **No se cifran** las fotos de perfil (son públicas).
+  - **Imágenes de los reportes (cifradas desde el 30 de noviembre de 2026):** las imágenes de las incidencias de Ayuda y la evidencia de los reportes de usuario (`ImagenIncidencia.archivo`) también se guardan con `AlmacenCifrado`, con la misma clave. Se descifran en memoria solo en `imagen_incidencia` (Soporte, o un `is_staff` con permiso que ya pasó la verificación en dos pasos). `cifrar_documentos` también recorre `incidencias/` para cifrar las que ya existían (primero con `--simulacro`). Si un archivo no se puede descifrar, se anota en el registro de seguridad.
+  - **Administrador:** para ver documentos, imágenes de reportes o fotos de perfiles no públicos como administrador hace falta, además de la contraseña, el código de la verificación en dos pasos en esa sesión.
   - **Quién los ve:** la vista `ver_documento` solo los muestra al especialista dueño o a un `is_staff` con permiso `view_solicitudverificacion`. Cualquier otra persona recibe 404. Soporte no tiene acceso.
   - **Borrado:** se borran con la cuenta (CASCADE y señal `post_delete`).
 - **Pendiente:**
   - Las solicitudes rechazadas se conservan mientras exista la cuenta. ¿Se deben borrar antes?
   - **Clave de cifrado:** si se pierde `DOCUMENTOS_CLAVE`, las fotos cifradas no se pueden recuperar (el especialista tendría que enviarlas de nuevo). No hay rotación de clave: cambiarla exige descifrar y volver a cifrar todo. Falta definir quién guarda la clave en producción y cómo se respalda por separado de los archivos. El respaldo de la carpeta de documentos sin la clave no sirve para restaurar.
-  - ¿Se deben cifrar también las imágenes de los reportes de Ayuda? Hoy no.
+  - Resuelto: las imágenes de los reportes de Ayuda y la evidencia de los reportes de usuario ya se cifran (ver arriba).
+  - Los respaldos de la carpeta privada llevan los archivos cifrados; sin `DOCUMENTOS_CLAVE` no sirven. Falta definir quién custodia la clave aparte de los respaldos (`docs/seguridad/respaldos.md`).
   - ¿Cuánto tiempo conservar las fotos de una solicitud aprobada?
 
 ### 6. Con quién compartimos tus datos
@@ -256,9 +262,15 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Recordatorios:** el comando aparta el envío de cada persona con un `UPDATE` condicional antes de enviar, así dos corridas al mismo tiempo no le mandan el mismo recordatorio dos veces a nadie.
   - **Archivos:** carpeta privada; título y cédula, además, cifrados en el disco (Fernet, clave en `.env`).
   - **Admin:** en la ruta `ADMIN_URL`, no en `/admin/`.
-  - **HTTPS:** se activa por `.env` (`SECURE_SSL_REDIRECT`, cookies seguras).
+  - **HTTPS:** se activa por `.env` (`SECURE_SSL_REDIRECT`). Las cookies de sesión y CSRF son `Secure` solas con `DEBUG=False`, y siempre `HttpOnly` y `SameSite=Lax`.
+  - **Verificación en dos pasos del Administrador** (`usuarios/doble_factor.py`): código TOTP de una app de autenticación, obligatorio para entrar al panel interno y para ver documentos o imágenes privadas como administrador. 10 códigos de respaldo de un solo uso. Máximo 5 códigos incorrectos cada 15 minutos.
+  - **Contraseñas:** mínimo 10 caracteres, no comunes, no solo números, no parecidas al usuario, nombre o correo.
+  - **Registro de seguridad y respaldos:** ver sección 2. Cómo restaurar: `docs/seguridad/respaldos.md`.
+  - **Modelo de amenazas y lista ASVS:** `docs/seguridad/`.
 - **Pendiente:**
   - Confirmar que HTTPS estará activo en producción. El texto no lo promete.
+  - El registro de seguridad guarda IP y número de cuenta. ¿Basta mencionarlo en "Datos técnicos" y su conservación por tamaño, o hay que fijar un plazo en días?
+  - ¿Dónde se guardan los respaldos en producción y quién tiene acceso? Hoy van a una carpeta local fuera del proyecto.
   - Procedimiento interno de respuesta a vulneraciones. El art. 19 no detalla qué debe contener el aviso.
   - Acuerdos de confidencialidad con el personal (art. 20).
 

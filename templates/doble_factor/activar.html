@@ -1,0 +1,46 @@
+{% extends 'base_acceso.html' %}
+{% comment %}
+  Activar el doble factor (solo cuentas del panel interno). Vista: views_doble_factor.ActivarView.
+  El QR es una imagen data: que arma el servidor (no hace falta |safe).
+{% endcomment %}
+
+{% block titulo %}Activar verificación en dos pasos{% endblock %}
+
+{% block contenido %}
+  <h1>Activa la verificación en dos pasos</h1>
+  <p>Para entrar al panel de administración necesitas, además de tu contraseña, un código de tu celular.</p>
+
+  <ol class="pasos-doble-factor">
+    <li>Instala una app de autenticación en tu celular (por ejemplo, Google Authenticator o Microsoft Authenticator).</li>
+    <li>En la app, elige agregar una cuenta y escanea este código QR.</li>
+    <li>Escribe abajo el código de 6 dígitos que te muestra la app.</li>
+  </ol>
+
+  <figure class="qr-doble-factor">
+    <img src="{{ qr }}" width="222" height="222" alt="Código QR para agregar Physio a tu app de autenticación">
+    <figcaption>
+      Si no puedes escanearlo, escribe esta clave en la app:
+      <code class="clave-doble-factor">{{ secreto }}</code>
+    </figcaption>
+  </figure>
+
+  {% if form.non_field_errors %}
+    <div class="aviso" role="alert">
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    {% include 'includes/campo.html' with campo=form.codigo %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="boton boton-principal">Activar</button>
+  </form>
+{% endblock %}
+
+{% block enlaces_cuenta %}
+  <form method="post" action="{% url 'salir' %}">
+    {% csrf_token %}
+    <button type="submit" class="boton boton-secundario">Cerrar sesión</button>
+  </form>
+{% endblock %}

@@ -8,5 +8,7 @@ media/
 privado/
 # Archivos que junta "collectstatic" para producción (se generan, no se suben)
 staticfiles/
+# Registro de seguridad (registros/seguridad.log): IPs y números de cuenta, no se sube
+registros/
 .vscode/
 .idea/

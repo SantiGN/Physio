@@ -34,7 +34,7 @@ from django.views.generic import TemplateView
 
 from .forms_ayuda import (
     CambiarEstadoForm, EscalarForm, IncidenciaForm, OlvideUsuarioForm, SeguimientoForm)
-from . import notificaciones
+from . import doble_factor, notificaciones
 from .models import ImagenIncidencia, Incidencia, Usuario
 
 # Envíos máximos por IP en una hora (incidencias y "Olvidé mi usuario", cada uno
@@ -225,12 +225,15 @@ class SeguimientoReporteView(View):
                       {'form': SeguimientoForm(), 'incidencia': incidencia})
 
 
-def puede_ver_incidencias(usuario):
-    """Soporte, o un administrador (is_staff) con permiso para ver incidencias."""
+def puede_ver_incidencias(request):
+    """Soporte, o un administrador (is_staff) con permiso para ver incidencias que ya
+    escribió su código del doble factor en esta sesión (usuarios/doble_factor.py)."""
+    usuario = request.user
     if not usuario.is_authenticated:
         return False
     return usuario.rol == Usuario.Rol.SOPORTE or (
-        usuario.is_staff and usuario.has_perm('usuarios.view_incidencia'))
+        usuario.is_staff and usuario.has_perm('usuarios.view_incidencia')
+        and doble_factor.verificado(request))
 
 
 @never_cache
@@ -239,9 +242,10 @@ def imagen_incidencia(request, pk):
     """Sirve una imagen de una incidencia. Solo Soporte y el administrador.
 
     Cualquier otra persona (incluso quien la reportó) recibe 404, como si no
-    existiera. Las imágenes NUNCA se sirven desde una carpeta pública.
+    existiera. Las imágenes NUNCA se sirven desde una carpeta pública. En el disco están
+    cifradas: el almacén las descifra en memoria solo aquí (usuarios/almacen.py).
     """
-    if not puede_ver_incidencias(request.user):
+    if not puede_ver_incidencias(request):
         raise Http404
     imagen = get_object_or_404(ImagenIncidencia, pk=pk)
     try:

@@ -32,6 +32,7 @@ from .models import (
 )
 from .agenda import DIAS_CALENDARIO, horarios_libres, horas_del_rango
 from .almacen import almacen_documentos
+from .forms import AVISO_CORREO_NO_DISPONIBLE
 from .views import error_500
 
 CONTRASENA = 'Fisio-2026-segura'
@@ -101,10 +102,7 @@ class RegistroPacienteTests(CacheLimpiaMixin, TestCase):
         respuesta = self.client.post(self.url, datos_registro(email='ANA@example.com'))
 
         self.assertEqual(Usuario.objects.count(), 1)
-        self.assertFormError(
-            respuesta.context['form'], 'email',
-            'Ya existe una cuenta con este correo electrónico.',
-        )
+        self.assertFormError(respuesta.context['form'], 'email', AVISO_CORREO_NO_DISPONIBLE)
 
     def test_usuario_repetido_no_crea_cuenta(self):
         Usuario.objects.create_user('ana_lopez', 'otra@example.com', CONTRASENA)
@@ -741,8 +739,7 @@ class MiCuentaTests(TestCase):
     def test_correo_de_otra_cuenta_se_rechaza(self):
         self.client.force_login(self.paciente)
         respuesta = self.client.post(self.url, self.datos_paciente(email='LUIS@example.com'))
-        self.assertFormError(respuesta.context['form'], 'email',
-                             'Ya existe una cuenta con este correo electrónico.')
+        self.assertFormError(respuesta.context['form'], 'email', AVISO_CORREO_NO_DISPONIBLE)
 
     def test_no_puede_darse_privilegios(self):
         self.client.force_login(self.paciente)

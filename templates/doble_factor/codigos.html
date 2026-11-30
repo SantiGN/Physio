@@ -1,0 +1,29 @@
+{% extends 'base_acceso.html' %}
+{% comment %}
+  Códigos de respaldo del doble factor. Vista: views_doble_factor.CodigosView.
+  Los códigos solo llegan aquí una vez (se sacan de la sesión al mostrarlos).
+{% endcomment %}
+
+{% block titulo %}Códigos de respaldo{% endblock %}
+
+{% block contenido %}
+  <h1>Códigos de respaldo</h1>
+  {% if codigos %}
+    <div class="aviso" role="status">
+      <p>Guárdalos en un lugar seguro (por ejemplo, impresos o en un gestor de contraseñas). No se volverán a mostrar.</p>
+    </div>
+    <p>Si pierdes tu celular, cada código te deja entrar una sola vez.</p>
+    <ol class="codigos-respaldo">
+      {% for codigo in codigos %}<li><code>{{ codigo }}</code></li>{% endfor %}
+    </ol>
+  {% else %}
+    <p>Te quedan {{ restantes }} código{{ restantes|pluralize }} de respaldo sin usar.</p>
+    <p>Si generas códigos nuevos, los anteriores dejan de servir.</p>
+    <form method="post" class="formulario" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit" class="boton boton-secundario">Generar códigos nuevos</button>
+    </form>
+  {% endif %}
+  <a class="boton boton-principal" href="{{ next }}">Ir al panel de administración</a>
+{% endblock %}

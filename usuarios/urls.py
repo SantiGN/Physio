@@ -10,6 +10,7 @@ from . import legal as textos_legales
 from . import views
 from . import views_ayuda
 from . import views_chat
+from . import views_doble_factor
 from . import views_notificaciones
 from . import views_promociones
 from . import views_reportes
@@ -52,6 +53,13 @@ urlpatterns = [
     # Las usa js/sesion.js para avisar y mandar a Sesión expirada sin recargar
     path('sesion/estado/', views.sesion_estado, name='sesion_estado'),
     path('sesion/renovar/', views.sesion_renovar, name='sesion_renovar'),
+    # Doble factor del panel interno (solo cuentas de staff; views_doble_factor.py)
+    path('doble-factor/activar/', views_doble_factor.ActivarView.as_view(),
+         name='doble_factor_activar'),
+    path('doble-factor/verificar/', views_doble_factor.VerificarView.as_view(),
+         name='doble_factor_verificar'),
+    path('doble-factor/codigos/', views_doble_factor.CodigosView.as_view(),
+         name='doble_factor_codigos'),
     path('recuperar-contrasena/', views.RecuperarContrasenaView.as_view(), name='recuperar_contrasena'),
     # "Revisa tu correo": conserva ?desde= para que Regresar no pierda el origen
     path('recuperar-contrasena/enviado/', views.RecuperarEnviadoView.as_view(),

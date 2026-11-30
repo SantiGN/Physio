@@ -314,8 +314,10 @@ class ReportarIncidenciaTests(AyudaBase):
             self.assertRegex(guardada.archivo.name, r'^incidencias/[0-9a-f]{32}\.(jpg|png)$')
             self.assertNotIn('mi-cara', guardada.archivo.name)
         self.assertEqual(len(self.archivos_guardados()), 3)
-        # La foto se re-guardó sin metadatos (EXIF con GPS)
-        with Image.open(imagenes[0].archivo.path) as abierta:
+        # La foto se re-guardó sin metadatos (EXIF con GPS). En el disco está cifrada:
+        # se abre con el almacén, que la descifra en memoria.
+        archivo = imagenes[0].archivo
+        with Image.open(archivo.storage.open(archivo.name)) as abierta:
             self.assertFalse(abierta.getexif())
 
     def test_cuatro_imagenes_se_rechazan(self):

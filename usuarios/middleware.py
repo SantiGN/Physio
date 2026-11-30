@@ -103,9 +103,11 @@ class SesionInactivaMiddleware:
 #   sesion_*:          las usa js/sesion.js, también dentro del panel.
 #   ver_documento, imagen_incidencia, foto_perfil: las fotos protegidas que el
 #                      panel muestra en las solicitudes, incidencias y perfiles.
+#   doble_factor_*:    activar y escribir el código del doble factor (doble_factor.py).
 RUTAS_PERMITIDAS_ADMIN = {
     'entrar', 'salir', 'sesion_estado', 'sesion_renovar', 'sesion_expirada',
     'ver_documento', 'imagen_incidencia', 'foto_perfil',
+    'doble_factor_activar', 'doble_factor_verificar', 'doble_factor_codigos',
 }
 
 
@@ -135,6 +137,96 @@ class AdministradorAlPanelMiddleware:
         if ruta.namespace == 'admin' or ruta.url_name in RUTAS_PERMITIDAS_ADMIN:
             return None  # sigue normal
         return redirect('admin:index')
+
+class DobleFactorMiddleware:
+    """El panel interno pide el código del doble factor (usuarios/doble_factor.py).
+
+    Solo mira las páginas del panel (namespace 'admin'), menos su login y su logout.
+    Si la cuenta es staff o superusuario y en ESTA sesión todavía no escribió su código:
+    - sin app de autenticación activada -> /doble-factor/activar/
+    - con ella -> /doble-factor/verificar/
+    En los dos casos con ?next=<página del panel que pidió>, solo si fue un GET.
+    Pacientes, especialistas, Soporte y Marketing no pasan por aquí: no son staff.
+    Debe ir DESPUÉS de AuthenticationMiddleware y ANTES de AdministradorAlPanelMiddleware.
+    """
+
+    RUTAS_LIBRES = {'login', 'logout'}
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, vista, args, kwargs):
+        from . import doble_factor  # aquí: doble_factor importa los modelos
+        ruta = request.resolver_match
+        if ruta is None or ruta.namespace != 'admin' or ruta.url_name in self.RUTAS_LIBRES:
+            return None
+        if doble_factor.verificado(request):
+            return None
+        destino = ('doble_factor_verificar' if doble_factor.tiene_doble_factor(request.user)
+                   else 'doble_factor_activar')
+        url = reverse(destino)
+        if request.method == 'GET':
+            url += '?' + urlencode({'next': request.get_full_path()})
+        return redirect(url)
+
+
+# Lo que el sitio NO usa: el navegador lo bloquea aunque alguien lograra meter código.
+PERMISSIONS_POLICY = ', '.join(f'{funcion}=()' for funcion in (
+    'accelerometer', 'autoplay', 'camera', 'display-capture', 'geolocation', 'gyroscope',
+    'magnetometer', 'microphone', 'midi', 'payment', 'publickey-credentials-get',
+    'screen-wake-lock', 'serial', 'usb', 'xr-spatial-tracking',
+))
+
+
+class EncabezadosSeguridadMiddleware:
+    """Encabezados que Django no pone solo.
+
+    - Permissions-Policy: apaga cámara, micrófono, ubicación, pagos, USB... (subir una
+      foto con <input type="file"> NO usa el permiso de cámara: abre la galería o la
+      cámara del sistema).
+    - Server: sin versión. runserver diría "WSGIServer/0.2 CPython/3.x" y waitress
+      "waitress": así no se anuncia con qué está hecho el sitio.
+    Los demás los pone Django (SecurityMiddleware, XFrameOptionsMiddleware y la CSP),
+    con los valores de config/settings.py.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        respuesta = self.get_response(request)
+        respuesta.headers.setdefault('Permissions-Policy', PERMISSIONS_POLICY)
+        respuesta.headers['Server'] = settings.NOMBRE_APP
+        return respuesta
+
+
+class RegistroSeguridadMiddleware:
+    """Anota en el registro de seguridad las respuestas 400, 403, 413 y 429.
+
+    Solo método, ruta (sin lo que va después de "?", que puede traer datos), código,
+    IP y número de cuenta. Va casi al principio de MIDDLEWARE para ver también los 413
+    de LimiteTamanoPeticionMiddleware y los 400 por un dominio que no está en
+    ALLOWED_HOSTS.
+    """
+
+    CODIGOS = {400: 'peticion_invalida', 403: 'prohibido', 413: 'peticion_enorme',
+               429: 'demasiados_intentos'}
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        respuesta = self.get_response(request)
+        evento = self.CODIGOS.get(respuesta.status_code)
+        if evento:
+            from .registro_seguridad import registrar
+            registrar(f'http_{respuesta.status_code}', request=request, tipo=evento,
+                      metodo=request.method, ruta=request.path)
+        return respuesta
+
 
 class LimiteTamanoPeticionMiddleware:
     """Responde 413 ("demasiado grande") si la petición anuncia más de PETICION_MAX_BYTES.

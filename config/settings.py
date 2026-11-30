@@ -26,10 +26,34 @@ SECRET_KEY = config('SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=True, cast=bool)
 
+# True solo mientras corre "python manage.py test" (MD5, clave falsa, registros apagados...)
+EN_PRUEBAS = sys.argv[1:2] == ['test']
+
 # Seguridad de HTTPS: apagado en desarrollo, se activa en producción desde el .env
 SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
-SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
-CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
+# Cookies "Secure" (solo viajan por https): encendidas solas con DEBUG=False.
+# Los navegadores las aceptan en http://127.0.0.1 y http://localhost, pero NO en
+# http://192.168.x.x: para la demo desde celulares por wifi, en esa ventana de
+# PowerShell pon $env:SESSION_COOKIE_SECURE='False' y $env:CSRF_COOKIE_SECURE='False'
+# (ver PRESENTACION.md). Con un túnel https se quedan en True.
+SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=not DEBUG, cast=bool)
+CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=not DEBUG, cast=bool)
+# El JavaScript no puede leer las cookies (un XSS no se las roba). sesion.js toma el
+# token CSRF de la página (data-csrf), no de la cookie, así que no le afecta.
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+# Lax: la cookie no viaja en formularios POST que vienen de otro sitio (CSRF), pero sí
+# al abrir un enlace a Physio desde otro sitio (por ejemplo, el del correo).
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+
+# Encabezados de seguridad (son los valores por defecto de Django, escritos aquí para que
+# se vean; una prueba los vigila). Permissions-Policy y Server los pone
+# usuarios.middleware.EncabezadosSeguridadMiddleware.
+SECURE_CONTENT_TYPE_NOSNIFF = True                  # X-Content-Type-Options: nosniff
+X_FRAME_OPTIONS = 'DENY'                            # nadie mete Physio en un iframe
+SECURE_REFERRER_POLICY = 'same-origin'              # otros sitios no ven de qué página vienes
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'   # otra pestaña no controla esta ventana
 # HSTS: el navegador recuerda que el sitio SOLO se abre con HTTPS durante estos segundos.
 # 0 = apagado (desarrollo y presentación en tu computadora, que es http://).
 # Actívalo solo cuando todo el sitio tenga HTTPS: el navegador no deja volver a http.
@@ -64,6 +88,11 @@ AUTH_USER_MODEL = 'usuarios.Usuario'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Anota en registros/seguridad.log las respuestas 400, 403, 413 y 429 (va arriba
+    # para ver también las que cortan los middleware de abajo)
+    'usuarios.middleware.RegistroSeguridadMiddleware',
+    # Permissions-Policy y Server sin versión (lo demás lo pone Django)
+    'usuarios.middleware.EncabezadosSeguridadMiddleware',
     # Content-Security-Policy: el navegador solo ejecuta JS de este sitio (ver SECURE_CSP)
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     # Sirve los CSS/JS desde staticfiles/ con DEBUG=False (necesita collectstatic)
@@ -75,6 +104,8 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'usuarios.middleware.SesionInactivaMiddleware',  # cierra la sesión por inactividad (RNF-12)
+    # El panel interno pide el código del doble factor a las cuentas de staff
+    'usuarios.middleware.DobleFactorMiddleware',
     # El administrador solo usa el panel interno: las páginas de la app lo mandan ahí
     'usuarios.middleware.AdministradorAlPanelMiddleware',
     # Marca la página del panel que llega después de guardar ("Regresar" no vuelve al formulario)
@@ -132,12 +163,17 @@ DATABASES = {
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
+# Reglas de contraseña (registro, cambiar y recuperar contraseña): no parecida al
+# usuario, nombre, apellido ni correo; mínimo 10 caracteres; no está en la lista de
+# 20 000 contraseñas comunes de Django; no solo números. El texto de ayuda de los
+# formularios está en usuarios/forms.py (AYUDA_CONTRASENA).
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
     },
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 10},
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
@@ -187,12 +223,15 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # - En desarrollo (DEBUG=True) se queda el almacenamiento normal y la versión la
 #   pone el context processor version_estaticos (?v=<número>).
 # - En las pruebas tampoco se usa: no hay collectstatic y {% static %} fallaría.
+# EstaticosConHuella es el de Django (ManifestStaticFilesStorage) con una diferencia: si
+# un CSS o JS nuevo no se juntó con collectstatic, la página NO da error 500; se sirve sin
+# huella y la terminal avisa (usuarios/estaticos.py). Las pruebas usan este diccionario.
+STORAGES_PRODUCCION = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'usuarios.estaticos.EstaticosConHuella'},
+}
 if not DEBUG and sys.argv[1:2] != ['test']:
-    STORAGES = {
-        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-        'staticfiles': {
-            'BACKEND': 'django.contrib.staticfiles.storage.ManifestStaticFilesStorage'},
-    }
+    STORAGES = STORAGES_PRODUCCION
 
 
 # Nombre visible de la aplicación (se muestra arriba de cada pantalla)
@@ -284,4 +323,62 @@ DOCUMENTO_MAX_BYTES = 5 * 1024 * 1024  # 5 MB por imagen
 DOCUMENTOS_CLAVE = config('DOCUMENTOS_CLAVE', default='')
 if not DOCUMENTOS_CLAVE and sys.argv[1:2] == ['test']:
     # Solo para las pruebas, igual que el hasher MD5 de arriba: no protege nada real.
+    # Nunca la copies a tu .env: "python manage.py check" avisa si alguien lo hace.
     DOCUMENTOS_CLAVE = 'ikw-lt6J9trHy9CFn4QrfuA4dPXhoeJHLJ5nNePYiI0='
+
+# --- Doble factor (TOTP) para el panel interno (usuarios/doble_factor.py) ---
+# Siempre encendido. Solo se apaga mientras corren las pruebas, porque cientos de pruebas
+# del panel entran con force_login; las pruebas del doble factor lo vuelven a encender, y
+# usuarios/tests_seguridad_2.py vigila que fuera de las pruebas esté encendido.
+DOBLE_FACTOR_ADMIN = not EN_PRUEBAS
+
+# --- Registro de seguridad (usuarios/registro_seguridad.py) ---
+# Archivo registros/seguridad.log (carpeta en .gitignore). Guarda inicios de sesión
+# fallidos, bloqueos de axes, respuestas 400/403/413/429, errores al descifrar y cambios
+# del administrador, SIN contraseñas, códigos, claves ni datos personales sensibles.
+# Cada archivo crece hasta 5 MB y se guardan los 10 últimos. En las pruebas no se escribe.
+REGISTROS_DIR = Path(config('REGISTROS_DIR', default=str(BASE_DIR / 'registros')))
+if not EN_PRUEBAS:
+    REGISTROS_DIR.mkdir(parents=True, exist_ok=True)
+
+# Terminal de runserver: las peticiones ("GET /chat/ HTTP/1.1" 200) de django.server y los
+# avisos y errores de django.request (404, y los 500 con su Traceback) salen SIEMPRE, con
+# DEBUG=True y también en modo presentación (DEBUG=False). Por defecto Django solo muestra
+# los errores con DEBUG=True, y en la presentación un 500 no dejaba ninguna pista. Solo se
+# ven en tu terminal: nunca llegan al navegador. En las pruebas se apagan (cientos de 404
+# y 500 son a propósito y llenarían la pantalla).
+CONSOLA = {'class': 'logging.NullHandler'} if EN_PRUEBAS else {'class': 'logging.StreamHandler'}
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'seguridad': {'format': '{asctime} {levelname} {message}', 'style': '{'},
+        # El mismo formato de siempre de runserver: [30/Nov/2026 10:15:02] "GET / HTTP/1.1" 200
+        'servidor': {'()': 'django.utils.log.ServerFormatter',
+                     'format': '[{server_time}] {message}', 'style': '{'},
+    },
+    'handlers': {
+        'consola': CONSOLA,
+        'consola_servidor': {**CONSOLA, 'formatter': 'servidor'},
+        'archivo_seguridad': {'class': 'logging.NullHandler'} if EN_PRUEBAS else {
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': str(REGISTROS_DIR / 'seguridad.log'),
+            'maxBytes': 5 * 1024 * 1024,
+            'backupCount': 10,
+            'encoding': 'utf-8',
+            'delay': True,
+            'formatter': 'seguridad',
+        },
+    },
+    'loggers': {
+        'django.server': {'handlers': ['consola_servidor'], 'level': 'INFO', 'propagate': False},
+        # propagate False: si no, con DEBUG=True el error saldría dos veces (aquí y en "django")
+        'django.request': {'handlers': ['consola'], 'level': 'WARNING', 'propagate': False},
+        # Avisos de la app (por ejemplo, usuarios.estaticos: falta correr collectstatic)
+        'usuarios': {'handlers': ['consola'], 'level': 'WARNING', 'propagate': False},
+        'seguridad': {'handlers': ['archivo_seguridad'], 'level': 'INFO', 'propagate': False},
+        # Avisos de Django: dominio falso (DisallowedHost), CSRF, operaciones sospechosas
+        'django.security': {'handlers': ['archivo_seguridad'], 'level': 'WARNING'},
+    },
+}
