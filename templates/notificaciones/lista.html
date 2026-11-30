@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+  Notificaciones (RF-12): los avisos del usuario, el más nuevo primero
+  (views_notificaciones.NotificacionesView). Solo los suyos.
+  - Cada aviso es un enlace que lo marca como leído y lleva a lo que corresponde.
+  - Sin leer: etiqueta "Nueva" Y borde izquierdo grueso (no solo color).
+  - El texto se muestra escapado (nunca |safe). No lleva datos de salud ni el
+    texto del chat (lo cuida usuarios/notificaciones.py).
+  - "Marcar todas como leídas" es un formulario POST con token CSRF.
+{% endcomment %}
+
+{% block titulo %}Notificaciones{% endblock %}
+
+{% block estilos %}
+  <link rel="stylesheet" href="{% static 'css/notificaciones.css' %}{{ VERSION_ESTATICOS }}">
+{% endblock %}
+
+{% block contenido %}
+  <div class="notif-cabecera">
+    <h1>Notificaciones</h1>
+    {% if hay_sin_leer %}
+      <form method="post" action="{% url 'marcar_notificaciones' %}">
+        {% csrf_token %}
+        <button type="submit" class="boton boton-secundario">Marcar todas como leídas</button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if avisos %}
+    {% if pagina.has_other_pages %}
+      {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de notificaciones' %}
+    {% endif %}
+    <ul class="notif-lista">
+      {% for item in avisos %}
+        {% with n=item.aviso %}
+        <li>
+          <a class="notif-item{% if not n.leida %} notif-item-nueva{% endif %}" href="{{ item.url }}">
+            <span class="notif-fila">
+              <span class="notif-tipo">{{ n.get_tipo_display }}</span>
+              {% if not n.leida %}<span class="notif-nueva">Nueva</span>{% endif %}
+            </span>
+            <span class="notif-texto">{{ n.mensaje }}</span>
+            <time class="notif-fecha" datetime="{{ n.fecha_creacion|date:'c' }}">{{ n.fecha_creacion|date:"d/m/Y G:i" }}</time>
+          </a>
+        </li>
+        {% endwith %}
+      {% endfor %}
+    </ul>
+    {% if pagina.has_other_pages %}
+      {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de notificaciones' %}
+    {% endif %}
+  {% else %}
+    <div class="aviso">
+      <p>No tienes notificaciones.</p>
+      <p>Aquí te avisaremos de tus citas, tus mensajes y otros cambios de tu cuenta.</p>
+    </div>
+  {% endif %}
+{% endblock %}

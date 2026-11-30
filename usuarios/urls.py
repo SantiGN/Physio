@@ -10,6 +10,7 @@ from . import legal as textos_legales
 from . import views
 from . import views_ayuda
 from . import views_chat
+from . import views_notificaciones
 from . import views_promociones
 from . import views_reportes
 from .forms import NuevaContrasenaForm
@@ -181,6 +182,15 @@ urlpatterns = [
          name='reprogramar_cita_especialista_confirmar'),
     # Botones Confirmar, Rechazar, Cancelar y Marcar como completada (solo POST)
     path('citas/<int:pk>/<str:accion>/', views.responder_cita, name='responder_cita'),
+
+    # Notificaciones (RF-12, views_notificaciones.py). Con sesión; solo las propias,
+    # la de otra persona da 404. "Marcar todas como leídas" solo por POST.
+    path('notificaciones/', views_notificaciones.NotificacionesView.as_view(),
+         name='notificaciones'),
+    path('notificaciones/marcar-leidas/', views_notificaciones.marcar_todas_leidas,
+         name='marcar_notificaciones'),
+    path('notificaciones/<int:pk>/', views_notificaciones.abrir_notificacion,
+         name='abrir_notificacion'),
 
     # Legales
     path('terminos/', legal('terminos', 'Términos y condiciones',

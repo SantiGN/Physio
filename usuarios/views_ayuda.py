@@ -34,6 +34,7 @@ from django.views.generic import TemplateView
 
 from .forms_ayuda import (
     CambiarEstadoForm, EscalarForm, IncidenciaForm, OlvideUsuarioForm, SeguimientoForm)
+from . import notificaciones
 from .models import ImagenIncidencia, Incidencia, Usuario
 
 # Envíos máximos por IP en una hora (incidencias y "Olvidé mi usuario", cada uno
@@ -359,8 +360,13 @@ class CambiarEstadoIncidenciaView(DetalleIncidenciaView):
             if self.form_class is EscalarForm:
                 return self.mostrar(incidencia, escalar_form=form, status=400)
             return self.mostrar(incidencia, estado_form=form, status=400)
-        if incidencia.cambiar_estado(self.nuevo_estado(form), request.user,
-                                     form.cleaned_data['nota']):
+        # Cambiar el estado y, si quedó escalada, avisar a los administradores van juntos
+        with transaction.atomic():
+            cambio = incidencia.cambiar_estado(self.nuevo_estado(form), request.user,
+                                               form.cleaned_data['nota'])
+            if cambio and incidencia.estado == Incidencia.Estado.ESCALADA:
+                notificaciones.incidencia_escalada(incidencia)
+        if cambio:
             messages.success(request, self.mensaje_listo(incidencia))
         else:
             messages.info(request, 'Esta incidencia ya está escalada o resuelta: '

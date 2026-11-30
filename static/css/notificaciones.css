@@ -1,0 +1,50 @@
+/* ===== Notificaciones (templates/notificaciones/lista.html) =====
+   Mismo estilo que la lista del chat: tarjetas crema con borde azul medio. */
+
+.notif-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+.notif-cabecera h1 { margin: 0; }
+.notif-cabecera form { margin: 0; }
+
+.notif-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+
+.notif-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: var(--alto-tocable);
+  padding: 12px 16px;
+  background: var(--crema);
+  color: var(--oscuro);
+  border: 1px solid var(--azul-medio);
+  border-radius: var(--radio);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.notif-item:hover .notif-texto { text-decoration: underline; }
+.notif-item:active { transform: translateY(1px); }
+/* Sin leer: borde izquierdo grueso (además de la etiqueta "Nueva") */
+.notif-item-nueva { border-left: 6px solid var(--oscuro); }
+.notif-item-nueva .notif-texto { font-weight: 500; }
+
+.notif-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.notif-tipo { font-size: 0.875rem; font-weight: 600; }
+.notif-texto { font-size: 0.9375rem; }
+.notif-fecha { font-size: 0.8125rem; }
+
+.notif-nueva {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  background: var(--oscuro);
+  color: var(--blanco);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}

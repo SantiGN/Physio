@@ -91,6 +91,8 @@ TEMPLATES = [
                 'usuarios.context_processors.solicitudes_pendientes',
                 # Número de mensajes sin leer en el menú: "Chat (3)"
                 'usuarios.context_processors.mensajes_sin_leer',
+                # Número de avisos sin leer en la campana del menú
+                'usuarios.context_processors.notificaciones_sin_leer',
                 # ?v=<número> en los CSS y JS en desarrollo (sin Ctrl+F5)
                 'usuarios.context_processors.version_estaticos',
             ],

@@ -12,12 +12,13 @@ from django.urls import path, reverse
 from django.template.defaultfilters import linebreaksbr
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
+from . import notificaciones
 from .promociones import contar_usos
 from .models import (
     Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Incidencia, Mensaje, MotivoOcultar,
-    PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
+    Notificacion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 
 # Sin el enlace "Ver el sitio" de arriba: el administrador trabaja solo en el panel
@@ -64,6 +65,8 @@ class UsuarioAdmin(UserAdmin):
         # ...y con los códigos de descuento del especialista (en el panel solo se consultan)
         permisos_faltantes.discard(CodigoDescuento._meta.verbose_name)
         permisos_faltantes.discard(PropuestaCodigo._meta.verbose_name)  # su historial
+        # ...y con sus notificaciones (en el panel solo se consultan)
+        permisos_faltantes.discard(Notificacion._meta.verbose_name)
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
@@ -105,7 +108,8 @@ class CitaAdmin(admin.ModelAdmin):
                      'paciente__first_name', 'paciente__last_name')
     list_select_related = ('especialista', 'paciente')
     fields = ('paciente', 'especialista', 'fecha_hora', 'estado', 'fecha_hora_anterior',
-              'reprogramada_por', 'codigo', 'fecha_creacion')
+              'reprogramada_por', 'codigo', 'fecha_creacion', 'recordatorio_paciente_para',
+              'recordatorio_especialista_para')
     readonly_fields = fields
 
     def has_add_permission(self, request):
@@ -117,6 +121,69 @@ class CitaAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         # Solo se borran al eliminar la cuenta del paciente o del especialista
         return False
+
+
+@admin.register(Notificacion)
+class NotificacionAdmin(admin.ModelAdmin):
+    """Notificaciones (RF-12): el administrador solo las CONSULTA.
+
+    Las crea usuarios/notificaciones.py. Nadie las crea, edita ni borra desde
+    aquí, y consultarlas no las marca como leídas. Se borran con la cuenta de su
+    dueño o con la cita, conversación o código del que hablan.
+    """
+
+    list_display = ('fecha_creacion', 'usuario', 'tipo', 'leida')
+    list_filter = ('tipo', 'leida')
+    search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name')
+    list_select_related = ('usuario',)
+    fields = ('usuario', 'tipo', 'mensaje', 'leida', 'fecha_creacion', 'cita',
+              'conversacion', 'codigo', 'solicitud', 'incidencia')
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # se ve en modo lectura
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    # --- "Novedades" de la portada del panel (templates/admin/index.html) ---
+
+    def get_urls(self):
+        # admin_view: exige sesión de staff y revisa el token CSRF en los POST.
+        # Van ANTES de las de Django para que "novedades/..." no se tome como un número.
+        vista = self.admin_site.admin_view
+        return [
+            path('novedades/<int:pk>/', vista(require_GET(self.abrir_novedad)),
+                 name='usuarios_notificacion_abrir'),
+            path('novedades/marcar-leidas/', vista(require_POST(self.marcar_novedades)),
+                 name='usuarios_notificacion_marcar_leidas'),
+        ] + super().get_urls()
+
+    def mis_novedades(self, request):
+        """Solo los avisos del panel de la persona con sesión: nunca los de otro."""
+        return Notificacion.objects.filter(
+            usuario=request.user, tipo__in=Notificacion.TIPOS_DEL_PANEL)
+
+    def abrir_novedad(self, request, pk):
+        """Marca el aviso como leído y lleva a la solicitud o la incidencia en el panel.
+        El aviso de otro administrador (o de la app) da 404."""
+        aviso = self.mis_novedades(request).filter(pk=pk).first()
+        if aviso is None:
+            raise Http404
+        if not aviso.leida:
+            Notificacion.objects.filter(pk=aviso.pk).update(leida=True)
+        return redirect(notificaciones.enlace_de(aviso))
+
+    def marcar_novedades(self, request):
+        """Botón "Marcar todas como leídas" de la portada. Solo POST con token CSRF."""
+        cambiadas = self.mis_novedades(request).filter(leida=False).update(leida=True)
+        if cambiadas:
+            self.message_user(request, 'Marcaste todas las novedades como leídas.',
+                              messages.SUCCESS)
+        return redirect('admin:index')
 
 
 class PropuestaCodigoInline(admin.TabularInline):
@@ -814,6 +881,15 @@ class IncidenciaAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def get_deleted_objects(self, objs, request):
+        """Al borrar una incidencia se borran también sus avisos de "Novedades".
+        Las notificaciones no se borran solas desde el panel, así que quitamos ese aviso
+        de "no tienes permiso" (igual que en UsuarioAdmin)."""
+        eliminados, conteo, permisos_faltantes, protegidos = super().get_deleted_objects(
+            objs, request)
+        permisos_faltantes.discard(Notificacion._meta.verbose_name)
+        return eliminados, conteo, permisos_faltantes, protegidos
 
     @admin.display(description='Conversación reportada')
     def conversacion_reportada(self, obj):

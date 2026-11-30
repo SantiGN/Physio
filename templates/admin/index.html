@@ -2,7 +2,8 @@
 {% load panel %}
 {% comment %}
   Portada del panel interno. Extiende la ORIGINAL del admin de Django (mismo nombre:
-  Django busca la siguiente) y solo agrega arriba el recuadro "Pendientes", con las
+  Django busca la siguiente) y solo agrega arriba los recuadros "Pendientes" y
+  "Novedades" (este último explicado más abajo), con las
   clases del propio admin (module, caption, table) para que se vea igual que el resto.
   Cada fila: número y enlace a la lista ya filtrada (usuarios/pendientes.py).
   Solo lectura: los cambios se hacen dentro de cada lista.
@@ -33,6 +34,43 @@
       {% endfor %}
     </tbody>
   </table>
+</div>
+{% comment %}
+  "Novedades": los últimos 10 avisos del panel de ESTE administrador
+  (notificaciones.novedades_del_panel). Las no leídas dicen "Nueva" en negritas
+  (texto, no solo color). El enlace pasa por NotificacionAdmin.abrir_novedad, que la
+  marca como leída y lleva a la solicitud o la incidencia. El texto se escapa.
+{% endcomment %}
+{% novedades_del_panel as novedades %}
+<div id="novedades" class="module">
+  <table>
+    <caption>Novedades</caption>
+    <thead class="visually-hidden">
+      <tr><th scope="col">Aviso</th><th scope="col">Fecha</th><th scope="col">Estado</th></tr>
+    </thead>
+    <tbody>
+      {% for item in novedades %}
+        {% with n=item.aviso %}
+        <tr>
+          <th scope="row">
+            <a href="{{ item.url }}">{{ n.mensaje }}</a>
+            <br><span class="mini quiet">{{ n.get_tipo_display }}</span>
+          </th>
+          <td><time datetime="{{ n.fecha_creacion|date:'c' }}">{{ n.fecha_creacion|date:"d/m/Y H:i" }}</time></td>
+          <td>{% if n.leida %}Leída{% else %}<strong>Nueva</strong>{% endif %}</td>
+        </tr>
+        {% endwith %}
+      {% empty %}
+        <tr><td colspan="3">Sin novedades.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if novedades %}
+    <form method="post" action="{% url 'admin:usuarios_notificacion_marcar_leidas' %}" class="submit-row">
+      {% csrf_token %}
+      <input type="submit" class="button" value="Marcar todas como leídas">
+    </form>
+  {% endif %}
 </div>
 {# Lo mismo que trae el original en este bloque: la lista de apps y modelos #}
 {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}

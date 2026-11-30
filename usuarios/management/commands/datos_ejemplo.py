@@ -16,6 +16,9 @@ para varios especialistas verificados, y 3 conversaciones de chat de ejemplo_ana
 Además crea la cuenta ejemplo_marketing (rol Marketing) y 5 códigos de descuento
 (propuesto, contrapropuesta, aceptado, rechazado y vencido, con su historial de
 negociación; su vigencia se calcula desde hoy).
+Por último crea notificaciones de ejemplo para ejemplo_ana (cita confirmada,
+cita completada por calificar, mensaje de Laura y una cita rechazada ya leída) y
+ejemplo_laura (solicitud de Ana, código propuesto y verificación ya leída).
 Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
 """
 
@@ -29,13 +32,14 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from usuarios import notificaciones
 from usuarios.agenda import fecha_hora_mexico, horarios_libres
 from usuarios.citas import paciente_tiene_cita
 from usuarios.promociones import contraproponer
 from usuarios.especialidades import ESPECIALIDADES
 from usuarios.models import (
     Cita, CodigoDescuento, ComentarioResena, PropuestaCodigo, Conversacion, HorarioAtencion, Mensaje, MotivoOcultar,
-    PerfilEspecialista, Resena, Usuario,
+    Notificacion, PerfilEspecialista, Resena, Usuario,
 )
 
 CONTRASENA_EJEMPLO = 'Physio-Ejemplo-2026'
@@ -600,6 +604,8 @@ class Command(BaseCommand):
             resenas, ocultas, comentarios = self._resenas()
             conversaciones, mensajes = self._chat_de_ana()
             codigos = self._promociones()
+            # Al final: las citas, el chat y los códigos ya existen
+            avisos = self._notificaciones()
 
         self._resumen(especialistas)
         self.stdout.write(f'\nCitas de ejemplo_ana: {citas} (futuras: solicitada, '
@@ -613,6 +619,61 @@ class Command(BaseCommand):
                           '(propuesto, contrapropuesta, aceptado, rechazado y vencido, '
                           'cada uno con su historial). '
                           f'{CODIGO_DE_ANA[0]} está aplicado a la cita solicitada de ejemplo_ana.')
+        self.stdout.write(f'Notificaciones: {avisos} para ejemplo_ana y ejemplo_laura '
+                          '(algunas sin leer, para ver el número en la campana).')
+
+    def _notificaciones(self):
+        """Borra las notificaciones de las cuentas de ejemplo y crea NOTIFICACIONES_EJEMPLO.
+
+        Hay que borrarlas: al crear los códigos de ejemplo (PropuestaCodigo.anotar)
+        la app ya avisó sola, y en cada corrida se juntarían más. Las crea con las
+        mismas funciones de la app (usuarios/notificaciones.py), así los textos son
+        los reales. Devuelve cuántas creó.
+        """
+        Notificacion.objects.filter(usuario__username__startswith=PREFIJO).delete()
+        ana = Usuario.objects.get(username='ejemplo_ana')
+        laura = Usuario.objects.get(username='ejemplo_laura')
+        citas = {(c.especialista.username, c.estado): c
+                 for c in Cita.objects.filter(paciente=ana).select_related(
+                     'paciente', 'especialista')}
+        mensaje_de_laura = (Mensaje.objects.filter(
+            conversacion__paciente=ana, remitente=laura).order_by('pk').last())
+        paso_codigo = (PropuestaCodigo.objects.filter(codigo__codigo='LAURA-PRIMAVERA')
+                       .select_related('codigo').order_by('pk').last())
+
+        ahora = timezone.now()
+        creadas = 0
+
+        def ajustar(aviso, minutos, leida):
+            """auto_now_add pone "ahora": la cambiamos a hace N minutos y marcamos si se leyó."""
+            nonlocal creadas
+            if aviso is None:
+                return  # falta la cita o el mensaje (no debería pasar)
+            Notificacion.objects.filter(pk=aviso.pk).update(
+                fecha_creacion=ahora - timedelta(minutes=minutos), leida=leida)
+            creadas += 1
+
+        # Para ejemplo_ana (paciente): lo que hizo el especialista con sus citas
+        # cita de la lista, acción del especialista, hace cuántos minutos, ¿ya la leyó?
+        for clave, accion, minutos, leida in [
+            (('ejemplo_carlos', Cita.Estado.CONFIRMADA), 'confirmar', 90, False),
+            (('ejemplo_carlos', Cita.Estado.COMPLETADA), 'completar', 20 * HORA, False),
+            (('ejemplo_sofia', Cita.Estado.RECHAZADA), 'rechazar', 2 * DIA, True),
+        ]:
+            if clave in citas:
+                ajustar(notificaciones.cita_respondida(citas[clave], accion), minutos, leida)
+        if mensaje_de_laura:
+            ajustar(notificaciones.mensaje_nuevo(mensaje_de_laura), 28, False)
+
+        # Para ejemplo_laura (especialista): la solicitud de Ana, un código y su verificación
+        solicitud_de_ana = citas.get(('ejemplo_laura', Cita.Estado.SOLICITADA))
+        if solicitud_de_ana:
+            ajustar(notificaciones.cita_solicitada(solicitud_de_ana), 25 * HORA, False)
+        if paso_codigo:
+            ajustar(notificaciones.codigo_cambio(paso_codigo), 3 * HORA, False)
+        ajustar(notificaciones.crear(laura, Notificacion.Tipo.VERIFICACION_APROBADA,
+                                     notificaciones.AVISO_VERIFICADO), 30 * DIA, True)
+        return creadas
 
     def _promociones(self):
         """Crea la cuenta de Marketing y sus códigos (los actualiza si ya existen).

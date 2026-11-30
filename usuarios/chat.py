@@ -21,6 +21,7 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from . import notificaciones
 from .models import Conversacion, Mensaje, PerfilEspecialista, Usuario
 
 MAX_MENSAJES_POR_MINUTO = 30
@@ -110,7 +111,10 @@ def marcar_leidos(conversacion, usuario):
 
     Solo la llaman las pantallas de los participantes: el panel del
     Administrador nunca la usa (consultar no marca nada).
+    También marca como leído el aviso de la campana de esta conversación: así,
+    el siguiente mensaje que llegue vuelve a avisar.
     """
+    notificaciones.marcar_leidas_de_conversacion(usuario, conversacion)
     return (conversacion.mensajes.filter(leido=False).exclude(remitente=usuario)
             .update(leido=True))
 
@@ -140,7 +144,10 @@ def _guardar(conversacion, remitente, texto):
     recientes = Mensaje.objects.filter(remitente=remitente, fecha_hora__gt=hace_un_minuto)
     if recientes.count() >= MAX_MENSAJES_POR_MINUTO:
         raise LimiteDeMensajes(AVISO_LIMITE)
-    return Mensaje.objects.create(conversacion=conversacion, remitente=remitente, texto=texto)
+    mensaje = Mensaje.objects.create(conversacion=conversacion, remitente=remitente, texto=texto)
+    # Aviso en la campana del otro (sin el texto; no se repite si ya tiene uno sin leer)
+    notificaciones.mensaje_nuevo(mensaje)
+    return mensaje
 
 
 def enviar(conversacion, remitente, texto):
