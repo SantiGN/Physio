@@ -44,11 +44,17 @@ Abre <http://127.0.0.1:8000/>.
 
 ```powershell
 $env:ALLOWED_HOSTS = '127.0.0.1,localhost,192.168.1.50'
+# Con DEBUG=False las cookies son "Secure" (solo viajan por https). El navegador las
+# acepta en http://127.0.0.1, pero NO en http://192.168.1.50: sin esto nadie podría
+# iniciar sesión desde el celular. Solo en esta ventana.
+$env:SESSION_COOKIE_SECURE = 'False'
+$env:CSRF_COOKIE_SECURE = 'False'
 python manage.py runserver 0.0.0.0:8000
 ```
 
 Los demás abren `http://192.168.1.50:8000/`. Si Windows pregunta por el firewall,
-permite solo **redes privadas**.
+permite solo **redes privadas**. Ojo: por la wifi la app va sin cifrar (http). Si se puede,
+usa el túnel de Cloudflare (https).
 
 ### Si usas un túnel de Cloudflare (dirección https://algo.trycloudflare.com)
 
@@ -56,9 +62,9 @@ permite solo **redes privadas**.
 $env:ALLOWED_HOSTS = '127.0.0.1,localhost,algo.trycloudflare.com'
 $env:CSRF_TRUSTED_ORIGINS = 'https://algo.trycloudflare.com'
 $env:DETRAS_DE_CLOUDFLARE = 'True'     # la IP real sale de CF-Connecting-IP (límites de intentos)
-$env:SESSION_COOKIE_SECURE = 'True'    # el túnel es https: las cookies solo viajan cifradas
-$env:CSRF_COOKIE_SECURE = 'True'
 ```
+
+Las cookies `Secure` ya se encienden solas con `DEBUG=False` (el túnel es https).
 
 No actives `SECURE_SSL_REDIRECT` ni `SECURE_HSTS_SECONDS`: tu computadora sigue
 hablando http con el túnel, y HSTS haría que el navegador ya no deje abrir
@@ -105,8 +111,9 @@ Usa las mismas variables `$env:...` y el mismo `collectstatic` de arriba.
 
 ## Qué protege la app (para explicarlo en la presentación)
 
-Las pruebas están en `usuarios/tests_seguridad.py` y se corren con
-`python manage.py test usuarios.tests_seguridad --noinput`.
+Las pruebas están en `usuarios/tests_seguridad.py` y `usuarios/tests_seguridad_2.py`, y se
+corren con `python manage.py test usuarios.tests_seguridad usuarios.tests_seguridad_2 --noinput`.
+El modelo de amenazas y la lista OWASP ASVS están en `docs/seguridad/`.
 
 | Ataque | Protección |
 | --- | --- |
@@ -118,4 +125,8 @@ Las pruebas están en `usuarios/tests_seguridad.py` y se corren con
 | Subir un archivo que no es imagen | Pillow lo abre y lo vuelve a dibujar: solo JPG/PNG reales, máximo 5 MB, nombre aleatorio, carpeta privada |
 | Mandar archivos gigantes | Más de 20 MB se rechaza (413) antes de recibirlo |
 | Formularios desde otra página (CSRF) | Token CSRF en todos los POST, y no se puede meter en un iframe |
-| Errores con detalles técnicos | Con DEBUG=False, páginas propias sin detalles |
+| Errores con detalles técnicos | Con DEBUG=False, páginas propias sin detalles y sin la versión del servidor |
+| Robar la cuenta del administrador | Además de la contraseña, código de 6 dígitos de una app (doble factor) para el panel y los documentos |
+| Averiguar qué cuentas existen | Mismo mensaje y mismo tiempo en Entrar y en Recuperar contraseña |
+| Copiar los archivos privados | Títulos, cédulas e imágenes de reportes cifrados en el disco y en los respaldos |
+| Que el ataque pase sin que nadie lo note | `registros/seguridad.log`: intentos fallidos, bloqueos, 400/403/413/429 |

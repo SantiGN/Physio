@@ -1446,3 +1446,20 @@ li.resena-moderada { font-size: 0.875rem; }
 .cita-moderada { margin-top: 8px; padding: 8px 12px; background: var(--blanco);
   border: 1px dashed var(--oscuro); border-radius: var(--radio); font-size: 0.875rem; }
 .cita-moderada a { color: var(--oscuro); font-weight: 600; }
+
+/* Doble factor del panel interno (templates/doble_factor/). El QR va sobre blanco con
+   margen para que la cámara lo lea; la clave y los códigos en letra de ancho fijo. */
+.pasos-doble-factor { margin: 0 0 16px; padding-left: 20px; }
+.pasos-doble-factor li + li { margin-top: 6px; }
+.qr-doble-factor { margin: 0 0 16px; text-align: center; }
+.qr-doble-factor img { display: block; margin: 0 auto 8px; max-width: 100%; height: auto;
+  padding: 8px; background: var(--blanco); border: 1px solid var(--azul-medio); border-radius: var(--radio); }
+.qr-doble-factor figcaption { font-size: 0.875rem; }
+.clave-doble-factor, .codigos-respaldo code { font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.06em; overflow-wrap: anywhere; }
+.clave-doble-factor { display: block; margin-top: 4px; font-size: 1rem; }
+.codigos-respaldo { margin: 0 0 16px; padding: 12px 12px 12px 36px; background: var(--blanco);
+  color: var(--oscuro); border: 1px solid var(--azul-medio); border-radius: var(--radio);
+  columns: 2; column-gap: 24px; }
+.codigos-respaldo li { padding: 2px 0; }
+.nota-doble-factor { font-size: 0.875rem; color: var(--azul-claro); }

@@ -1290,8 +1290,11 @@ class Incidencia(models.Model):
 class ImagenIncidencia(models.Model):
     """Una imagen de una incidencia (máximo 3 por incidencia, lo revisa el formulario).
 
-    Se guarda en la carpeta PRIVADA con nombre aleatorio (usuarios/almacen.py) y
-    solo la ven Soporte y el administrador con la vista imagen_incidencia.
+    También es la evidencia de un reporte de usuario (usuarios/reportes.py).
+    Se guarda CIFRADA en la carpeta PRIVADA con nombre aleatorio (AlmacenCifrado en
+    usuarios/almacen.py) y solo la ven Soporte y el administrador con la vista
+    imagen_incidencia, que la descifra en memoria. Las de antes de este cambio se cifran
+    con "python manage.py cifrar_documentos".
     """
 
     MAX_POR_INCIDENCIA = 3
@@ -1299,7 +1302,7 @@ class ImagenIncidencia(models.Model):
     incidencia = models.ForeignKey(
         Incidencia, on_delete=models.CASCADE, related_name='imagenes')
     archivo = models.FileField(
-        'imagen', storage=almacen_documentos, upload_to=ruta_incidencia, max_length=255)
+        'imagen', storage=almacen_cifrado, upload_to=ruta_incidencia, max_length=255)
 
     class Meta:
         verbose_name = 'imagen de incidencia'
@@ -1601,3 +1604,54 @@ class Notificacion(models.Model):
 
     def __str__(self):
         return f'{self.get_tipo_display()} para {self.usuario}'
+
+
+# ===== Doble factor del administrador (usuarios/doble_factor.py) =====
+
+class DobleFactor(models.Model):
+    """La app de autenticación (TOTP) de una cuenta de staff. Pacientes y especialistas no
+    tienen. Una sola por cuenta.
+
+    secreto_cifrado: la semilla de los códigos de 6 dígitos, CIFRADA con DOCUMENTOS_CLAVE
+    (igual que los documentos): quien lea la base de datos no puede generar códigos.
+    ultimo_paso: el último periodo de 30 segundos ya usado. Un código solo sirve una vez,
+    aunque alguien lo vea por encima del hombro y lo escriba rápido.
+    No se muestra en el panel: se quita con "python manage.py quitar_doble_factor".
+    """
+
+    usuario = models.OneToOneField(
+        Usuario, on_delete=models.CASCADE, related_name='doble_factor')
+    secreto_cifrado = models.TextField('secreto cifrado')
+    ultimo_paso = models.BigIntegerField('último periodo usado', default=0)
+    activado_en = models.DateTimeField('activado en', default=timezone.now)
+
+    class Meta:
+        verbose_name = 'doble factor'
+        verbose_name_plural = 'doble factor'
+
+    def __str__(self):
+        return f'Doble factor de la cuenta {self.usuario_id}'
+
+
+class CodigoRespaldo(models.Model):
+    """Un código de un solo uso para entrar si se pierde el celular.
+
+    Solo se guarda su huella SHA-256 (el código se muestra UNA vez al activarlo). Son
+    aleatorios de 10 caracteres, así que no hace falta un hash lento como el de las
+    contraseñas. Al usarlo se llena usado_en y ya no sirve.
+    """
+
+    usuario = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name='codigos_respaldo')
+    huella = models.CharField('huella', max_length=64)
+    usado_en = models.DateTimeField('usado en', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'código de respaldo'
+        verbose_name_plural = 'códigos de respaldo'
+        constraints = [
+            models.UniqueConstraint(fields=['usuario', 'huella'], name='codigo_respaldo_unico'),
+        ]
+
+    def __str__(self):
+        return f'Código de respaldo {self.pk} de la cuenta {self.usuario_id}'

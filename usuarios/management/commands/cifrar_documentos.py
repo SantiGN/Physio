@@ -1,8 +1,13 @@
-"""Cifra los documentos de verificación que ya estaban guardados sin cifrar (RNF-04).
+"""Cifra los archivos privados que ya estaban guardados sin cifrar (RNF-04).
 
-Uso (una vez, después de poner DOCUMENTOS_CLAVE en el .env):
+Uso (después de poner DOCUMENTOS_CLAVE en el .env):
+    python manage.py cifrar_documentos --simulacro  PRIMERO: solo muestra qué haría, sin tocar nada
     python manage.py cifrar_documentos              cifra lo que falte
-    python manage.py cifrar_documentos --simulacro  solo muestra qué haría, sin tocar nada
+
+Qué recorre (dentro de DOCUMENTOS_PRIVADOS_ROOT):
+- verificacion/  fotos del título y la cédula.
+- incidencias/   imágenes de las incidencias de Ayuda y evidencia de los reportes de usuario.
+Las fotos de perfil (fotos/) NO se cifran: son públicas en el perfil del especialista.
 
 Se puede repetir las veces que sea necesario:
 - Un archivo que ya está cifrado se deja igual (no se cifra dos veces). Se reconoce porque
@@ -13,10 +18,7 @@ Se puede repetir las veces que sea necesario:
   original sigue intacto.
 - Si un archivo ya cifrado no se abre con la clave actual (otra clave o archivo dañado), NO
   se toca y el comando termina con error para que lo revises.
-- Un documento que la base de datos menciona pero que no está en el disco solo se avisa.
-
-Recorre la carpeta verificacion/ de DOCUMENTOS_PRIVADOS_ROOT (títulos y cédulas). Las fotos
-de perfil y las imágenes de los reportes no se cifran.
+- Un archivo que la base de datos menciona pero que no está en el disco solo se avisa.
 """
 import os
 from pathlib import Path
@@ -28,14 +30,19 @@ from usuarios.almacen import (
     ClaveDocumentosFaltante, DocumentoNoDescifrable, cifrar, descifrar, esta_cifrado,
     obtener_fernet,
 )
-from usuarios.models import SolicitudVerificacion
+from usuarios.models import ImagenIncidencia, SolicitudVerificacion
 
-CARPETA = 'verificacion'
+# Carpeta -> qué guarda (para los mensajes)
+CARPETAS = {
+    'verificacion': 'títulos y cédulas',
+    'incidencias': 'imágenes de incidencias y reportes',
+}
 SUFIJO_TEMPORAL = '.cifrando'
 
 
 class Command(BaseCommand):
-    help = 'Cifra los documentos de verificación que todavía están sin cifrar.'
+    help = ('Cifra los documentos de verificación y las imágenes de incidencias que todavía '
+            'están sin cifrar.')
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -50,15 +57,13 @@ class Command(BaseCommand):
             raise CommandError(str(error))
 
         raiz = Path(settings.DOCUMENTOS_PRIVADOS_ROOT)
-        carpeta = raiz / CARPETA
         en_disco = set()
         cifrados_ahora = ya_cifrados = 0
         errores = []
 
-        if carpeta.is_dir():
-            for ruta in sorted(carpeta.rglob('*')):
-                if not ruta.is_file() or ruta.name.endswith(SUFIJO_TEMPORAL):
-                    continue
+        for carpeta, descripcion in CARPETAS.items():
+            antes = cifrados_ahora
+            for ruta in self.archivos(raiz / carpeta):
                 relativa = ruta.relative_to(raiz).as_posix()
                 en_disco.add(relativa)
                 datos = ruta.read_bytes()
@@ -84,8 +89,10 @@ class Command(BaseCommand):
                         f'{relativa}: no se pudo cifrar ({error}). El archivo original sigue igual.'))
                 else:
                     cifrados_ahora += 1
+            verbo = 'se cifrarían' if simulacro else 'cifrados ahora'
+            self.stdout.write(f'{carpeta}/ ({descripcion}): {verbo} {cifrados_ahora - antes}.')
 
-        faltantes = self.documentos_que_faltan(en_disco)
+        faltantes = self.archivos_que_faltan(en_disco)
         for nombre in faltantes:
             self.stdout.write(self.style.WARNING(
                 f'La base de datos menciona {nombre}, pero el archivo no está en el disco.'))
@@ -98,6 +105,13 @@ class Command(BaseCommand):
             raise CommandError(
                 f'{len(errores)} archivo(s) no se pudieron cifrar o abrir con la clave actual. '
                 'Revisa los mensajes de arriba; ningún archivo se perdió.')
+
+    @staticmethod
+    def archivos(carpeta):
+        if not carpeta.is_dir():
+            return []
+        return [ruta for ruta in sorted(carpeta.rglob('*'))
+                if ruta.is_file() and not ruta.name.endswith(SUFIJO_TEMPORAL)]
 
     @staticmethod
     def cifrar_archivo(ruta, datos):
@@ -117,10 +131,11 @@ class Command(BaseCommand):
                 temporal.unlink()
 
     @staticmethod
-    def documentos_que_faltan(en_disco):
+    def archivos_que_faltan(en_disco):
         """Nombres que la base menciona pero no están en el disco."""
         nombres = set()
         for titulo, cedula in SolicitudVerificacion.objects.values_list(
                 'ruta_titulo', 'ruta_cedula'):
             nombres.update(n for n in (titulo, cedula) if n)
+        nombres.update(n for n in ImagenIncidencia.objects.values_list('archivo', flat=True) if n)
         return sorted(nombres - en_disco)

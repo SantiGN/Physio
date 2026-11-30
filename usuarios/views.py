@@ -26,7 +26,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
-from . import agenda, notificaciones
+from . import agenda, doble_factor, notificaciones
 from .agenda import (
     es_horario_libre, fecha_hora_mexico, horarios_libres, leer_fecha, leer_hora,
 )
@@ -638,7 +638,8 @@ def foto_perfil(request, pk):
     perfil = get_object_or_404(PerfilEspecialista, pk=pk)
     es_dueno = request.user.is_authenticated and perfil.usuario_id == request.user.pk
     es_admin = (request.user.is_staff
-                and request.user.has_perm('usuarios.view_perfilespecialista'))
+                and request.user.has_perm('usuarios.view_perfilespecialista')
+                and doble_factor.verificado(request))  # ya escribió su código
     if not (es_dueno or es_admin or perfiles_publicos().filter(pk=pk).exists()):
         raise Http404
     if not perfil.foto:
@@ -692,7 +693,8 @@ def ver_documento(request, pk, tipo):
 
     Solo la ven:
     - El especialista dueño de la solicitud.
-    - Un administrador (is_staff) con permiso para ver solicitudes en el panel.
+    - Un administrador (is_staff) con permiso para ver solicitudes en el panel, que ya
+      escribió su código del doble factor en esta sesión (usuarios/doble_factor.py).
     Cualquier otra persona recibe 404 (igual que si no existiera: no revelamos nada).
     Las fotos NUNCA se sirven desde una carpeta pública: siempre pasan por aquí.
     """
@@ -701,7 +703,8 @@ def ver_documento(request, pk, tipo):
         raise Http404
     solicitudes = SolicitudVerificacion.objects.all()
     es_admin = (request.user.is_staff
-                and request.user.has_perm('usuarios.view_solicitudverificacion'))
+                and request.user.has_perm('usuarios.view_solicitudverificacion')
+                and doble_factor.verificado(request))
     if not es_admin:
         solicitudes = solicitudes.filter(especialista=request.user)
     solicitud = get_object_or_404(solicitudes, pk=pk)

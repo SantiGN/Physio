@@ -2,6 +2,7 @@ from datetime import time
 
 from django import forms
 from django.contrib.auth import password_validation
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.forms import (
     AuthenticationForm, PasswordChangeForm, PasswordResetForm, SetPasswordForm,
 )
@@ -19,6 +20,16 @@ from .models import (
 
 USUARIO_MIN = 4
 USUARIO_MAX = 30
+
+# Lo mismo que pide AUTH_PASSWORD_VALIDATORS en config/settings.py (MinimumLengthValidator)
+AYUDA_CONTRASENA = ('Al menos 10 caracteres. Evita contraseñas comunes, solo con números '
+                    'o parecidas a tu nombre o tu usuario.')
+
+# Mismo texto en Crear cuenta y en Mi cuenta. No dice "ya existe una cuenta con este
+# correo": así el formulario no confirma tan directo qué correos están registrados.
+# Lo que de verdad frena probar correos es el límite de REGISTRO_MAX_POR_HORA por IP.
+AVISO_CORREO_NO_DISPONIBLE = ('No puedes usar este correo. Si ya tienes una cuenta, '
+                              'inicia sesión o recupera tu contraseña.')
 
 AYUDA_MUNICIPIO = 'En la Ciudad de México, escribe tu alcaldía. Por ejemplo: Zapopan o Coyoacán.'
 
@@ -91,7 +102,7 @@ class RegistroBaseForm(forms.ModelForm):
         label='Contraseña',
         strip=False,
         widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}),
-        help_text='Al menos 8 caracteres. Evita contraseñas comunes o solo con números.',
+        help_text=AYUDA_CONTRASENA,
     )
     terminos = forms.BooleanField(
         required=True,
@@ -144,7 +155,7 @@ class RegistroBaseForm(forms.ModelForm):
     def clean_email(self):
         email = self.cleaned_data['email'].strip()
         if Usuario.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError('Ya existe una cuenta con este correo electrónico.')
+            raise forms.ValidationError(AVISO_CORREO_NO_DISPONIBLE)
         return email
 
     def clean_username(self):
@@ -168,6 +179,11 @@ class RegistroBaseForm(forms.ModelForm):
                 password_validation.validate_password(password, self.instance)
             except forms.ValidationError as error:
                 self.add_error('password', error)
+        if 'email' in self.errors or 'username' in self.errors:
+            # Crear la cuenta cifra la contraseña (medio segundo, a propósito). Si el
+            # correo o el usuario ya existen, se cifra igual y se tira: así la respuesta
+            # tarda lo mismo y el tiempo no delata que la cuenta existe.
+            make_password(password or '')
 
     def save(self, commit=True):
         usuario = super().save(commit=False)
@@ -271,8 +287,7 @@ class NuevaContrasenaForm(SetPasswordForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['new_password1'].label = 'Contraseña nueva'
-        self.fields['new_password1'].help_text = (
-            'Al menos 8 caracteres. Evita contraseñas comunes o solo con números.')
+        self.fields['new_password1'].help_text = AYUDA_CONTRASENA
         self.fields['new_password2'].label = 'Confirma tu contraseña nueva'
         self.fields['new_password2'].help_text = 'Escríbela otra vez, igual que arriba.'
         
@@ -311,7 +326,7 @@ class MiCuentaForm(forms.ModelForm):
         email = self.cleaned_data['email'].strip()
         otros = Usuario.objects.filter(email__iexact=email).exclude(pk=self.instance.pk)
         if otros.exists():
-            raise forms.ValidationError('Ya existe una cuenta con este correo electrónico.')
+            raise forms.ValidationError(AVISO_CORREO_NO_DISPONIBLE)
         return email
 
     def clean_telefono(self):
@@ -706,8 +721,7 @@ class CambiarContrasenaForm(PasswordChangeForm):
         super().__init__(*args, **kwargs)
         self.fields['old_password'].label = 'Contraseña actual'
         self.fields['new_password1'].label = 'Contraseña nueva'
-        self.fields['new_password1'].help_text = (
-            'Al menos 8 caracteres. Evita contraseñas comunes o solo con números.')
+        self.fields['new_password1'].help_text = AYUDA_CONTRASENA
         self.fields['new_password2'].label = 'Confirma tu contraseña nueva'
         self.fields['new_password2'].help_text = 'Escríbela otra vez, igual que arriba.'
 

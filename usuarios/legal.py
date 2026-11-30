@@ -26,7 +26,7 @@ from .models import ComentarioResena, Incidencia, Mensaje, Resena
 from .promociones import MAX_INTENTOS_FALLIDOS as MAX_INTENTOS_CODIGO
 from .reportes import MAX_REPORTES_POR_DIA
 
-ULTIMA_ACTUALIZACION = '29 de noviembre de 2026'
+ULTIMA_ACTUALIZACION = '30 de noviembre de 2026'
 
 # Datos que todavía no sabemos. Se muestran tal cual en la página.
 RESPONSABLE = '[Nombre o razón social del responsable]'
@@ -368,9 +368,9 @@ CLAUSULAS_PRIVACIDAD = [
         'puede ver su estado (no las notas internas) con su cuenta o con el folio y el correo.',
         'De los reportes a un usuario, además: quién reporta, a quién se reporta, el motivo, '
         'desde dónde se reportó (perfil o chat) y, si fue desde un chat, a qué conversación se '
-        'refiere, y las fotos de evidencia que adjuntes (se guardan en una carpeta privada con '
-        'un nombre aleatorio, sin los metadatos de la foto como la ubicación, y solo las ven '
-        'Soporte y el Administrador).',
+        'refiere, y las fotos de evidencia que adjuntes (se guardan cifradas en una carpeta '
+        'privada con un nombre aleatorio, sin los metadatos de la foto como la ubicación, y '
+        'solo las ven Soporte y el Administrador).',
         'De las medidas del Administrador sobre un reporte (ocultar el perfil, suspender la '
         'cuenta, quitar la foto o no hacer nada): qué se decidió, el motivo escrito por el '
         'Administrador, quién lo decidió, cuándo, cuántas citas se cancelaron y, si se revirtió, '
@@ -386,7 +386,10 @@ CLAUSULAS_PRIVACIDAD = [
         'desde la aplicación.',
         'Datos técnicos: dirección IP y datos del navegador en los registros de inicio de '
         'sesión, contadores temporales por dirección IP o por cuenta para limitar intentos (por '
-        'ejemplo, de códigos de descuento no válidos), y las cookies '
+        'ejemplo, de códigos de descuento no válidos), un registro de seguridad con la fecha y '
+        'hora, la dirección IP y el número de tu cuenta en eventos como un inicio de sesión '
+        'fallido, un bloqueo por intentos o una petición rechazada (sin contraseñas ni lo que '
+        'escribiste), y las cookies '
         'necesarias para mantener tu sesión y proteger los formularios. Physio no usa cookies '
         'de publicidad ni de analítica.',
         'Physio no te pide diagnósticos, estudios médicos ni tu expediente clínico.',
@@ -555,7 +558,9 @@ CLAUSULAS_PRIVACIDAD = [
         'registros técnicos de inicio de sesión, el historial de cambios del panel de '
         'administración y el registro de auditoría del Administrador (que solo guarda el tipo '
         'y el número del objeto, no a quién pertenecía). Los contadores temporales por dirección IP o por cuenta se borran '
-        'solos en una hora.',
+        'solos en una hora. El registro de seguridad se va reemplazando solo: se conservan '
+        'sus archivos más recientes, hasta un tamaño fijo. Los respaldos se borran solos '
+        'después de dos semanas.',
         'Los datos que se conservan solo se usan para atender reportes, para la seguridad de '
         'la plataforma y para cumplir obligaciones legales, y se suprimirán cuando dejen de ser '
         'necesarios para esas finalidades.',
@@ -578,11 +583,16 @@ CLAUSULAS_PRIVACIDAD = [
         'sitio de Physio. Los documentos de '
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
         'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
-        'tiene permiso; las fotos del título y de la cédula, además, se guardan cifradas en '
-        'el disco. Las imágenes de los reportes solo las ven Soporte y el Administrador.',
-        'El panel de administración está en una dirección privada y solo entra el personal '
-        'autorizado. Las personas que tratan datos en Physio deben guardar confidencialidad, '
-        'incluso después de terminar su relación con Physio.',
+        'tiene permiso; las fotos del título y de la cédula y las imágenes de los reportes, '
+        'además, se guardan cifradas en el disco y solo se descifran al mostrarlas. Las '
+        'imágenes de los reportes solo las ven Soporte y el Administrador.',
+        'El panel de administración está en una dirección privada, solo entra el personal '
+        'autorizado y, además de la contraseña, pide un código de una aplicación de '
+        'autenticación (verificación en dos pasos). Se guarda un registro de seguridad de los '
+        'intentos de acceso y de los cambios del Administrador, y se hacen respaldos '
+        'periódicos de la información; en los respaldos, los documentos y las imágenes '
+        'siguen cifrados. Las personas que tratan datos en Physio deben guardar '
+        'confidencialidad, incluso después de terminar su relación con Physio.',
         'Si ocurre una vulneración de seguridad que afecte de forma significativa tus derechos, '
         'te lo informaremos de inmediato para que puedas tomar medidas.',
     )),

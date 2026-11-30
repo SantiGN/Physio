@@ -25,6 +25,9 @@
   {{ block.super }}
 {% endblock %}
 
+{# Arriba a la derecha: los códigos de respaldo del doble factor (usuarios/doble_factor.py) #}
+{% block userlinks %}<a href="{% url 'doble_factor_codigos' %}">Códigos de respaldo</a> / {{ block.super }}{% endblock %}
+
 {% block extrastyle %}{{ block.super }}<style>.panel-regresar { margin: 0 0 12px; } .panel-regresar .button { display: inline-block; }</style>{% endblock %}
 
 {% block footer %}{{ block.super }}{% include 'includes/sesion_script.html' %}<script src="{% static 'js/panel-regresar.js' %}{{ VERSION_ESTATICOS }}" defer></script>{% endblock %}

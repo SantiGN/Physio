@@ -7,14 +7,19 @@ Son datos sensibles, así que:
   pasar por la vista ver_documento, que revisa quién los pide.
 - El nombre del archivo es aleatorio (uuid4), nunca el que mandó la persona.
 
-Las fotos del título y la cédula (RNF-04), además, se guardan CIFRADAS en el disco con
+Las fotos del título y la cédula (RNF-04) y las imágenes de las incidencias de Ayuda y de
+la evidencia de los reportes de usuario, además, se guardan CIFRADAS en el disco con
 Fernet (librería cryptography): AlmacenCifrado. Quien copie la carpeta privada, o un
 respaldo de ella, sin la clave solo obtiene bytes ilegibles. Se descifran únicamente al
-mostrarlas, y eso solo pasa en la vista ver_documento, que ya revisa permisos.
+mostrarlas, y eso solo pasa en las vistas ver_documento e imagen_incidencia, que ya
+revisan permisos. Las fotos de perfil NO se cifran: son públicas en el perfil.
 La clave es DOCUMENTOS_CLAVE en el .env. Si falta, guardar o abrir un documento da un
 error claro (ClaveDocumentosFaltante): NUNCA se guarda sin cifrar.
+Si un archivo no se puede descifrar, queda anotado en el registro de seguridad
+(usuarios/registro_seguridad.py) con su nombre aleatorio, nunca con su contenido.
 """
 import io
+import logging
 import uuid
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -133,7 +138,12 @@ class AlmacenCifrado(AlmacenDocumentos):
         with super()._open(name, 'rb') as archivo:
             datos = archivo.read()
         if esta_cifrado(datos):
-            datos = descifrar(datos)
+            try:
+                datos = descifrar(datos)
+            except DocumentoNoDescifrable:
+                from .registro_seguridad import registrar  # aquí: evita importar en círculo
+                registrar('error_descifrar', logging.ERROR, archivo=name)
+                raise
         return ContentFile(datos)
 
 
@@ -162,8 +172,9 @@ def ruta_foto(instancia, nombre_original):
 def ruta_incidencia(instancia, nombre_original):
     """Nombre aleatorio dentro de incidencias/ (imágenes de un reporte de Ayuda).
 
-    Igual que ruta_documento: carpeta PRIVADA y nombre aleatorio. Solo las ven
-    Soporte y el administrador con la vista imagen_incidencia.
+    Igual que ruta_documento: carpeta PRIVADA, nombre aleatorio y CIFRADA en el disco
+    (AlmacenCifrado). Solo las ven Soporte y el administrador con la vista
+    imagen_incidencia, que las descifra en memoria.
     """
     extension = 'png' if nombre_original.lower().endswith('.png') else 'jpg'
     return f'incidencias/{uuid.uuid4().hex}.{extension}'

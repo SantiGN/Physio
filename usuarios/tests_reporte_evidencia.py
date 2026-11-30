@@ -172,7 +172,9 @@ class GuardadoTests(EvidenciaBase):
         self.assertIn('exif', Image.open(io.BytesIO(original.read())).info)
         original.seek(0)
         self.reportar(imagenes=[original])
-        with Image.open(self.archivos_guardados()[0]) as guardada:
+        # En el disco está cifrada: se abre con el almacén, que la descifra en memoria
+        archivo = ImagenIncidencia.objects.get().archivo
+        with Image.open(archivo.storage.open(archivo.name)) as guardada:
             self.assertNotIn('exif', guardada.info)
             self.assertEqual(len(guardada.getexif()), 0)
 

@@ -31,7 +31,7 @@ class PaginasLegalesTests(TestCase):
                 respuesta = self.client.get(reverse(ruta))
                 self.assertNotContains(respuesta, 'Texto legal por redactar')
                 self.assertNotContains(respuesta, 'Fecha por definir')
-                self.assertContains(respuesta, 'Última actualización: 29 de noviembre de 2026')
+                self.assertContains(respuesta, 'Última actualización: 30 de noviembre de 2026')
 
     def test_se_conservan_los_12_titulos_y_cada_uno_tiene_texto(self):
         for clausulas in (legal.CLAUSULAS_TERMINOS, legal.CLAUSULAS_PRIVACIDAD):
