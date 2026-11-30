@@ -18,6 +18,7 @@ from datetime import datetime, time
 from django.db import transaction
 from django.utils import timezone
 
+from . import notificaciones
 from .models import Incidencia, Usuario
 
 MAX_REPORTES_POR_DIA = 5
@@ -75,7 +76,7 @@ def reportar(reportante, reportado, motivo, descripcion, conversacion=None):
         # segundo espera y ya ve el primero (así no se pasa de los límites).
         Usuario.objects.select_for_update().get(pk=reportante.pk)
         revisar(reportante, reportado)
-        return Incidencia.objects.create(
+        incidencia = Incidencia.objects.create(
             tipo=Incidencia.Tipo.REPORTE_USUARIO,
             reportante=reportante,
             correo_contacto=reportante.email,
@@ -86,3 +87,5 @@ def reportar(reportante, reportado, motivo, descripcion, conversacion=None):
             origen_reporte=(Incidencia.OrigenReporte.CHAT if conversacion
                             else Incidencia.OrigenReporte.PERFIL),
         )
+        notificaciones.incidencia_nueva(incidencia)  # aviso a Soporte (sin decir quién reportó)
+        return incidencia

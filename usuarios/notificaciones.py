@@ -11,6 +11,13 @@ Avisos dentro de la app (tabla Notificacion, la campana del menú):
 - Códigos de descuento: cada paso de la negociación (al otro lado: Marketing o el
   especialista). Lo llama PropuestaCodigo.anotar, por donde pasan todos los pasos.
 
+Incidencias y reportes de usuario (campana de la app; solo folio y, en un reporte, el
+motivo de la lista cerrada: nunca la descripción, la nota, el chat ni a quién se reporta):
+- Llega una nueva: a cada cuenta activa de Soporte.
+- El administrador resuelve una que Soporte escaló: a quien la escaló (escalada_por).
+- Se resuelve (Soporte o administrador): a quien la envió, solo si tenía cuenta.
+La persona reportada nunca recibe aviso.
+
 Avisos del panel interno (para cada Administrador, sección "Novedades" de la portada):
 - Un especialista envía documentos (solicitud de verificación nueva).
 - Soporte escala una incidencia o un reporte de usuario.
@@ -247,6 +254,63 @@ def incidencia_escalada(incidencia):
     return avisar_administradores(tipo, texto, incidencia=incidencia)
 
 
+# ===== Incidencias y reportes de usuario (Soporte y quien los envió) =====
+
+def _descripcion_de(incidencia):
+    """'incidencia INC-2026-000007 (fallo de la aplicación)' o, en un reporte de usuario,
+    'reporte de usuario INC-... (motivo: acoso u ofensas)'. Solo datos de listas
+    cerradas: nada escrito por la persona."""
+    if incidencia.tipo == incidencia.Tipo.REPORTE_USUARIO:
+        texto = f'reporte de usuario {incidencia.folio}'
+        if incidencia.motivo_reporte:
+            texto += f' (motivo: {incidencia.get_motivo_reporte_display().lower()})'
+        return texto
+    return f'incidencia {incidencia.folio} ({incidencia.get_tipo_display().lower()})'
+
+
+def cuentas_de_soporte():
+    """Cuentas activas con rol soporte."""
+    return Usuario.objects.filter(rol=Usuario.Rol.SOPORTE, is_active=True)
+
+
+def incidencia_nueva(incidencia):
+    """Llegó una incidencia o un reporte de usuario: un aviso para CADA cuenta de Soporte.
+
+    No dice quién la envió. Se llama una sola vez, al crearla.
+    """
+    texto = f'Nuevo en Soporte: {_descripcion_de(incidencia)}.'
+    return Notificacion.objects.bulk_create([
+        Notificacion(usuario=soporte, tipo=Tipo.INCIDENCIA_NUEVA,
+                     mensaje=texto[:Notificacion.MAX_MENSAJE], incidencia=incidencia)
+        for soporte in cuentas_de_soporte()])
+
+
+def incidencia_resuelta(incidencia, estado_anterior):
+    """La incidencia pasó a resuelta (la llama Incidencia.cambiar_estado, una vez por cambio).
+
+    - Si estaba escalada, la resolvió el administrador: avisa a Soporte que la escaló
+      (escalada_por), si esa cuenta sigue activa con rol soporte.
+    - Avisa a quien la envió, solo si tenía cuenta (reportante). Un administrador no
+      recibe: no usa la app, así que no vería el aviso.
+    Nunca avisa a la persona reportada ni dice quién reportó.
+    """
+    avisos = []
+    escalo = incidencia.escalada_por
+    if (estado_anterior == incidencia.Estado.ESCALADA and escalo is not None
+            and escalo.is_active and escalo.rol == Usuario.Rol.SOPORTE):
+        avisos.append(crear(
+            escalo, Tipo.ESCALADA_RESUELTA,
+            f'El administrador resolvió lo que escalaste: {_descripcion_de(incidencia)}.',
+            incidencia=incidencia))
+    autor = incidencia.reportante
+    if autor is not None and autor.is_active and not autor.es_administrador:
+        avisos.append(crear(
+            autor, Tipo.INCIDENCIA_RESUELTA,
+            f'Quedó resuelto tu envío: {_descripcion_de(incidencia)}.',
+            incidencia=incidencia))
+    return avisos
+
+
 def novedades_del_panel(usuario, cuantas=10):
     """Los últimos avisos del panel de ESTE administrador (los de nadie más)."""
     return list(Notificacion.objects
@@ -262,6 +326,15 @@ def enlace_de(notificacion):
 
     Esas páginas revisan sus propios permisos (la cita de otro da 404).
     """
+    # Incidencias en la app: Soporte ve el detalle; quien la envió, Mis reportes (solo
+    # muestra folio, tipo, fecha y estado). Van ANTES de las del panel (el administrador
+    # no los recibe y no puede abrir estas páginas).
+    if notificacion.tipo in (Tipo.INCIDENCIA_NUEVA, Tipo.ESCALADA_RESUELTA):
+        if notificacion.incidencia_id:
+            return reverse('detalle_incidencia', args=[notificacion.incidencia_id])
+        return reverse('panel_soporte')
+    if notificacion.tipo == Tipo.INCIDENCIA_RESUELTA:
+        return reverse('mis_reportes')
     # Avisos del panel: el registro dentro del panel interno
     if notificacion.solicitud_id:
         return reverse('admin:usuarios_solicitudverificacion_change',

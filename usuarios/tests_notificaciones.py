@@ -394,7 +394,7 @@ class CampanaTests(NotificacionesBase):
         self.client.force_login(mkt)
         self.assertContains(self.client.get(reverse('panel_marketing')), 'barra-campana')
         self.client.force_login(soporte)
-        self.assertNotContains(self.client.get(reverse('panel_soporte')), 'barra-campana')
+        self.assertContains(self.client.get(reverse('panel_soporte')), 'barra-campana')
         self.client.logout()
         self.assertNotContains(self.client.get(reverse('inicio')), 'barra-campana')
 
