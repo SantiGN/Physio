@@ -223,12 +223,15 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # - En desarrollo (DEBUG=True) se queda el almacenamiento normal y la versión la
 #   pone el context processor version_estaticos (?v=<número>).
 # - En las pruebas tampoco se usa: no hay collectstatic y {% static %} fallaría.
+# EstaticosConHuella es el de Django (ManifestStaticFilesStorage) con una diferencia: si
+# un CSS o JS nuevo no se juntó con collectstatic, la página NO da error 500; se sirve sin
+# huella y la terminal avisa (usuarios/estaticos.py). Las pruebas usan este diccionario.
+STORAGES_PRODUCCION = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'usuarios.estaticos.EstaticosConHuella'},
+}
 if not DEBUG and sys.argv[1:2] != ['test']:
-    STORAGES = {
-        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-        'staticfiles': {
-            'BACKEND': 'django.contrib.staticfiles.storage.ManifestStaticFilesStorage'},
-    }
+    STORAGES = STORAGES_PRODUCCION
 
 
 # Nombre visible de la aplicación (se muestra arriba de cada pantalla)
@@ -338,13 +341,26 @@ REGISTROS_DIR = Path(config('REGISTROS_DIR', default=str(BASE_DIR / 'registros')
 if not EN_PRUEBAS:
     REGISTROS_DIR.mkdir(parents=True, exist_ok=True)
 
+# Terminal de runserver: las peticiones ("GET /chat/ HTTP/1.1" 200) de django.server y los
+# avisos y errores de django.request (404, y los 500 con su Traceback) salen SIEMPRE, con
+# DEBUG=True y también en modo presentación (DEBUG=False). Por defecto Django solo muestra
+# los errores con DEBUG=True, y en la presentación un 500 no dejaba ninguna pista. Solo se
+# ven en tu terminal: nunca llegan al navegador. En las pruebas se apagan (cientos de 404
+# y 500 son a propósito y llenarían la pantalla).
+CONSOLA = {'class': 'logging.NullHandler'} if EN_PRUEBAS else {'class': 'logging.StreamHandler'}
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
     'formatters': {
         'seguridad': {'format': '{asctime} {levelname} {message}', 'style': '{'},
+        # El mismo formato de siempre de runserver: [30/Nov/2026 10:15:02] "GET / HTTP/1.1" 200
+        'servidor': {'()': 'django.utils.log.ServerFormatter',
+                     'format': '[{server_time}] {message}', 'style': '{'},
     },
     'handlers': {
+        'consola': CONSOLA,
+        'consola_servidor': {**CONSOLA, 'formatter': 'servidor'},
         'archivo_seguridad': {'class': 'logging.NullHandler'} if EN_PRUEBAS else {
             'class': 'logging.handlers.RotatingFileHandler',
             'filename': str(REGISTROS_DIR / 'seguridad.log'),
@@ -356,6 +372,11 @@ LOGGING = {
         },
     },
     'loggers': {
+        'django.server': {'handlers': ['consola_servidor'], 'level': 'INFO', 'propagate': False},
+        # propagate False: si no, con DEBUG=True el error saldría dos veces (aquí y en "django")
+        'django.request': {'handlers': ['consola'], 'level': 'WARNING', 'propagate': False},
+        # Avisos de la app (por ejemplo, usuarios.estaticos: falta correr collectstatic)
+        'usuarios': {'handlers': ['consola'], 'level': 'WARNING', 'propagate': False},
         'seguridad': {'handlers': ['archivo_seguridad'], 'level': 'INFO', 'propagate': False},
         # Avisos de Django: dominio falso (DisallowedHost), CSRF, operaciones sospechosas
         'django.security': {'handlers': ['archivo_seguridad'], 'level': 'WARNING'},

@@ -11,6 +11,9 @@ class UsuariosConfig(AppConfig):
 
     def ready(self):
         checks.register(revisar_clave_de_documentos)
+        # Avisa al arrancar si staticfiles/ está desactualizado (falta collectstatic)
+        from .estaticos import revisar_estaticos
+        checks.register(revisar_estaticos)
         # Registro de seguridad (registros/seguridad.log): al importarlo se conectan
         # las señales de inicio de sesión y del panel; axes y la auditoría, aquí.
         from . import registro_seguridad

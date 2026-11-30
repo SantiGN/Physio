@@ -893,6 +893,39 @@ class AjustesTests(SimpleTestCase):
     def test_en_las_pruebas_esta_apagado(self):
         self.assertFalse(settings.DOBLE_FACTOR_ADMIN)
 
+    def test_la_terminal_de_runserver_muestra_peticiones_y_errores_con_debug_false(self):
+        """Como runserver en modo presentación: la petición y el Traceback de un 500 salen
+        en la terminal (stderr), y el registro de seguridad sigue yendo a su archivo."""
+        codigo = (
+            'import sys, logging; sys.argv = ["manage.py", "runserver"];'
+            'import os; os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings");'
+            'import django; django.setup();'
+            'logging.getLogger("django.server").info("PETICION-DE-PRUEBA 200", extra={"status_code": 200});'
+            '\ntry:\n    1/0\nexcept ZeroDivisionError:\n'
+            '    logging.getLogger("django.request").error("ERROR-500-DE-PRUEBA", exc_info=True)\n'
+            'print(type(logging.getLogger("seguridad").handlers[0]).__name__)')
+        resultado = subprocess.run(  # nosec B603 - Python del propio venv, sin shell
+            [sys.executable, '-c', codigo], cwd=settings.BASE_DIR,
+            env={**os.environ, 'DEBUG': 'False'}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr[-500:])
+        self.assertIn('PETICION-DE-PRUEBA 200', resultado.stderr)
+        self.assertIn('ERROR-500-DE-PRUEBA', resultado.stderr)
+        self.assertIn('Traceback', resultado.stderr)
+        self.assertIn('ZeroDivisionError', resultado.stderr)
+        self.assertEqual(resultado.stdout.strip(), 'RotatingFileHandler')
+
+    def test_aviso_si_staticfiles_esta_desactualizado(self):
+        from .estaticos import revisar_estaticos
+        self.assertEqual(revisar_estaticos(None), [])  # en las pruebas no hay huellas
+        carpeta = Path(tempfile.mkdtemp(prefix='physio-estaticos-'))
+        self.addCleanup(shutil.rmtree, carpeta, ignore_errors=True)
+        (carpeta / 'staticfiles.json').write_text(
+            '{"paths": {}, "version": "1.1", "hash": "viejo"}', encoding='utf-8')
+        with override_settings(STATIC_ROOT=str(carpeta), STORAGES=settings.STORAGES_PRODUCCION):
+            avisos = revisar_estaticos(None)
+        self.assertEqual([a.id for a in avisos], ['usuarios.W003'])
+        self.assertIn('collectstatic', avisos[0].hint)
+
     def test_contrasena_minimo_10(self):
         minimo = [v for v in settings.AUTH_PASSWORD_VALIDATORS
                   if v['NAME'].endswith('MinimumLengthValidator')]
