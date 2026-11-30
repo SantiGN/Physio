@@ -19,7 +19,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import notificaciones
-from .models import Incidencia, Usuario
+from .models import ImagenIncidencia, Incidencia, Usuario
 
 MAX_REPORTES_POR_DIA = 5
 AVISO_A_SI_MISMO = 'No puedes reportarte a ti mismo.'
@@ -64,12 +64,14 @@ def revisar(reportante, reportado):
         raise LimiteDeReportes(AVISO_LIMITE_DIA)
 
 
-def reportar(reportante, reportado, motivo, descripcion, conversacion=None):
+def reportar(reportante, reportado, motivo, descripcion, conversacion=None, imagenes=()):
     """Guarda el reporte como Incidencia y la devuelve (ya con su folio).
 
     motivo y descripcion ya vienen revisados por el formulario.
     conversacion: si se reporta desde un chat (la vista ya revisó que el
     reportante participa en ella y que el reportado es la otra persona).
+    imagenes: fotos de evidencia que el formulario ya revisó y re-guardó (limpiar_imagen).
+    Se guardan en la carpeta PRIVADA como ImagenIncidencia, en la misma transacción.
     """
     with transaction.atomic():
         # "Aparta" la cuenta de quien reporta: si manda dos reportes a la vez, el
@@ -87,5 +89,7 @@ def reportar(reportante, reportado, motivo, descripcion, conversacion=None):
             origen_reporte=(Incidencia.OrigenReporte.CHAT if conversacion
                             else Incidencia.OrigenReporte.PERFIL),
         )
+        for imagen in imagenes:
+            ImagenIncidencia.objects.create(incidencia=incidencia, archivo=imagen)
         notificaciones.incidencia_nueva(incidencia)  # aviso a Soporte (sin decir quién reportó)
         return incidencia
