@@ -3,6 +3,9 @@
   Confirmación de "Quitar foto de perfil" (PerfilEspecialistaAdmin en usuarios/admin.py).
   La usan el botón del detalle del perfil y la acción de la lista (en_lista: reenvía las
   casillas marcadas y la acción elegida). El POST lleva token CSRF.
+  Pide el motivo (obligatorio, de una lista; con "Otro", texto libre): se le avisa al
+  especialista con una notificación (moderacion.MotivoQuitarFotoForm). Si falta, vuelve
+  aquí con el error y la foto sigue.
   No muestra la foto: para verla está el enlace "Ver la foto de perfil" del detalle.
   Extiende admin/base_site.html: así también tiene el aviso de sesión por inactividad.
 {% endcomment %}
@@ -23,9 +26,10 @@
     {% endfor %}
   </ul>
   <p>La foto se borra y el perfil muestra las iniciales, como cuando no hay foto.
-    <strong>No se puede deshacer.</strong> El especialista puede subir otra desde Mi perfil.</p>
+    <strong>No se puede deshacer.</strong> El especialista recibe un aviso con el motivo y
+    puede subir otra desde Mi perfil.</p>
 
-  <form method="post">
+  <form method="post" novalidate>
     {% csrf_token %}
     {% if en_lista %}
       {% for perfil in perfiles %}
@@ -34,6 +38,27 @@
       <input type="hidden" name="action" value="quitar_foto">
       <input type="hidden" name="confirmar" value="1">
     {% endif %}
+
+    {% if form.errors %}
+      <p class="errornote">Revisa el motivo: falta información.</p>
+    {% endif %}
+    <fieldset class="module aligned">
+      <div class="form-row">
+        <fieldset>
+          <legend>{{ form.motivo.label }} (obligatorio)</legend>
+          {{ form.motivo.errors }}
+          {{ form.motivo }}
+        </fieldset>
+      </div>
+      <div class="form-row">
+        <label for="{{ form.detalle.id_for_label }}">{{ form.detalle.label }}</label>
+        {{ form.detalle.errors }}
+        {{ form.detalle }}
+        <div class="help">Lo leerá el especialista. No escribas quién lo reportó ni datos de
+          salud. Máximo {{ form.detalle.field.max_length }} caracteres.</div>
+      </div>
+    </fieldset>
+
     <input type="submit" class="default" value="Confirmar: quitar foto">
     <a class="button" href="{{ cancelar }}">Cancelar</a>
   </form>

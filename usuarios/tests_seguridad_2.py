@@ -50,7 +50,8 @@ from .models import (
     Notificacion, PerfilEspecialista, Resena, SolicitudVerificacion, Usuario,
 )
 from .registro_seguridad import limpiar, registrar
-from .tests import CONTRASENA, crear_especialista, datos_registro, imagen_en_memoria
+from .tests import (
+    CONTRASENA, crear_especialista, datos_registro, imagen_en_memoria, limites_fijos)
 
 CLAVE_A = Fernet.generate_key().decode()
 CLAVE_B = Fernet.generate_key().decode()
@@ -666,6 +667,7 @@ class CifradoIncidenciasTests(CarpetaPrivadaTemporal, TestCase):
 # 6. Registro de seguridad
 # ===================================================================
 
+@limites_fijos
 class RegistroSeguridadTests(TestCase):
 
     def setUp(self):

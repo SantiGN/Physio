@@ -37,6 +37,23 @@ from .views import error_500
 
 CONTRASENA = 'Fisio-2026-segura'
 
+# Límites por IP que se ajustan desde el .env (config/settings.py), con sus valores por
+# defecto. Las pruebas de límites los fijan con @limites_fijos: así pasan aunque el .env
+# tenga los valores de la demo (PRESENTACION.md). Una prueba puede cambiar uno suelto con
+# @override_settings en el método (se aplica encima de estos).
+LIMITES_POR_DEFECTO = {
+    'LIMITE_PETICIONES_POR_MINUTO': 240,
+    'REGISTRO_MAX_POR_HORA': 10,
+    'ENTRAR_MAX_POR_IP': 20,
+    'RECUPERAR_MAX_POR_HORA': 5,
+    'AYUDA_MAX_POR_HORA': 5,
+}
+
+
+def limites_fijos(clase):
+    """Decorador de clase: la prueba usa LIMITES_POR_DEFECTO, no lo que diga el .env."""
+    return override_settings(**LIMITES_POR_DEFECTO)(clase)
+
 
 def datos_registro(**cambios):
     """Datos válidos para el registro; se pueden cambiar campos sueltos."""
@@ -419,6 +436,7 @@ class SeguridadAdminTests(TestCase):
         self.assertEqual(self.client.get(self.url_admin).status_code, 200)
 
 
+@limites_fijos
 class BloqueoLoginTests(CacheLimpiaMixin, TestCase):
     """RNF-16: 5 intentos fallidos bloquean 15 minutos, por usuario + IP."""
 
@@ -520,6 +538,7 @@ class BloqueoLoginTests(CacheLimpiaMixin, TestCase):
         self.assertRedirects(self.entrar(), reverse('inicio'))
 
 
+@limites_fijos
 class LimiteRecuperarContrasenaTests(TestCase):
     url = reverse('recuperar_contrasena')
 

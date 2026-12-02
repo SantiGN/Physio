@@ -1,6 +1,6 @@
 # Manda los recordatorios de las citas de mañana (python manage.py enviar_recordatorios).
-# Lo corre el Programador de tareas de Windows una vez al día: pasos en
-# docs/seguridad/tareas-programadas.md
+# Lo corre el Programador de tareas de Windows cada 15 minutos (lo registra
+# scripts/registrar_tareas.ps1): pasos en docs/seguridad/tareas-programadas.md
 #
 # Se puede correr dos veces sin problema: cada cita guarda a quién ya se le avisó y para
 # qué hora (usuarios/notificaciones.py), así que nadie recibe el recordatorio repetido.

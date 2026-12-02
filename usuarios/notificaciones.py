@@ -9,6 +9,8 @@ Avisos dentro de la app (tabla Notificacion, la campana del menú):
   de esa conversación, no se crea otro: así 10 mensajes seguidos no llenan la lista.
   Al abrir la conversación, su aviso se marca como leído (marcar_leidas_de_conversacion).
 - Verificación: el administrador aprueba o rechaza la solicitud (al especialista).
+- Foto de perfil: el administrador la quita desde el panel (al especialista, con el
+  motivo y enlace a Mi perfil).
 - Códigos de descuento: cada paso de la negociación (al otro lado: Marketing o el
   especialista). Lo llama PropuestaCodigo.anotar, por donde pasan todos los pasos.
 
@@ -26,7 +28,7 @@ Avisos del panel interno (para cada Administrador, sección "Novedades" de la po
   solo el número de la conversación, nunca el mensaje ni las palabras ni los nombres.
 
 Reglas del texto: solo nombres, fechas y el código. NUNCA datos de salud, el
-motivo del rechazo ni el texto del chat. El texto lo arma el servidor; en la
+motivo del rechazo ni el texto del chat (excepción: el motivo de quitar la foto). El texto lo arma el servidor; en la
 plantilla se muestra escapado (nunca |safe).
 
 Recordatorio por correo: enviar_recordatorios() (comando de gestión del mismo
@@ -181,6 +183,18 @@ def verificacion_revisada(solicitud):
     if solicitud.estado == solicitud.Estado.APROBADA:
         return crear(solicitud.especialista, Tipo.VERIFICACION_APROBADA, AVISO_VERIFICADO)
     return crear(solicitud.especialista, Tipo.VERIFICACION_RECHAZADA, AVISO_NO_VERIFICADO)
+
+
+def foto_retirada(especialista, motivo):
+    """El Administrador quitó la foto de perfil desde el panel (moderacion.quitar_foto_de_perfil).
+
+    Excepción a "nunca el motivo": aquí el motivo SÍ va en el aviso, para que sepa qué
+    corregir. Es el texto de la lista cerrada o, con "Otro", lo que escribió el
+    Administrador (se muestra escapado). El enlace lleva a Mi perfil, para subir otra.
+    """
+    return crear(especialista, Tipo.FOTO_RETIRADA,
+                 f'Retiramos tu foto de perfil. Motivo: {motivo}. Puedes subir otra en Mi '
+                 'perfil.')
 
 
 # ===== Códigos de descuento =====
@@ -388,7 +402,8 @@ def enlace_de(notificacion):
         return f'{reverse(ruta)}#cita-{notificacion.cita_id}'
     if notificacion.conversacion_id:
         return reverse('chat_conversacion', args=[notificacion.conversacion_id])
-    if notificacion.tipo in (Tipo.VERIFICACION_APROBADA, Tipo.VERIFICACION_RECHAZADA):
+    if notificacion.tipo in (Tipo.VERIFICACION_APROBADA, Tipo.VERIFICACION_RECHAZADA,
+                             Tipo.FOTO_RETIRADA):
         return reverse('mi_perfil')
     if notificacion.codigo_id:
         ruta = 'panel_marketing' if rol == Usuario.Rol.MARKETING else 'mis_promociones'

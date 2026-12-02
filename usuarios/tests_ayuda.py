@@ -18,6 +18,7 @@ from django.urls import reverse
 from PIL import Image
 
 from .models import ImagenIncidencia, Incidencia, PerfilEspecialista, SolicitudVerificacion, Usuario
+from .tests import limites_fijos
 from .tests_admin import codigo_negado
 
 CONTRASENA = 'Fisio-2026-segura'
@@ -53,6 +54,7 @@ def crear_incidencia(**datos):
     return Incidencia.objects.create(**datos)
 
 
+@limites_fijos  # límites de Ayuda y Recuperar con sus valores por defecto, no los del .env
 class AyudaBase(TestCase):
     """Carpeta privada temporal (no la del proyecto) y caché limpia en cada prueba."""
 

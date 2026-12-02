@@ -357,6 +357,9 @@ ENTRAR_MAX_POR_IP = config('ENTRAR_MAX_POR_IP', default=20, cast=int)
 ENTRAR_VENTANA_SEGUNDOS = 5 * 60
 # Crear cuenta: envíos máximos por IP en una hora (evita crear miles de cuentas falsas)
 REGISTRO_MAX_POR_HORA = config('REGISTRO_MAX_POR_HORA', default=10, cast=int)
+# Ayuda: envíos máximos por IP en una hora, cada formulario con su propio contador
+# (incidencias, "Olvidé mi usuario" y seguimiento de reportes). Ver usuarios/views_ayuda.py.
+AYUDA_MAX_POR_HORA = config('AYUDA_MAX_POR_HORA', default=5, cast=int)
 # Todas las páginas: peticiones máximas por IP en un minuto (LimiteGeneralMiddleware).
 # Los archivos estáticos no cuentan. Una persona con el chat abierto hace unas 45.
 LIMITE_PETICIONES_POR_MINUTO = config('LIMITE_PETICIONES_POR_MINUTO', default=240, cast=int)

@@ -36,7 +36,8 @@ from .models import (
     Incidencia, Mensaje, Notificacion, PerfilEspecialista, Resena, SolicitudVerificacion,
     Usuario,
 )
-from .tests import CONTRASENA, crear_especialista, datos_registro, imagen_en_memoria
+from .tests import (
+    CONTRASENA, crear_especialista, datos_registro, imagen_en_memoria, limites_fijos)
 
 # Textos de ataque que se repiten en varias pruebas
 SQL = ["' OR '1'='1", "'; DROP TABLE usuarios_usuario; --", '" OR 1=1 --',
@@ -399,6 +400,7 @@ class AccesoAjenoTests(CarpetaTemporal, TestCase):
 # 4. Fuerza bruta y envíos sin límite
 # ===================================================================
 
+@limites_fijos
 class FuerzaBrutaTests(TestCase):
 
     def setUp(self):

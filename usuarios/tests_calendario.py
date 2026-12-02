@@ -193,6 +193,9 @@ EXPLICACIONES = {
 }
 PASOS = ('<li>Baja y elige un día.</li>', '<li>Toca una hora libre.</li>',
          '<li>Presiona Agendar cita.</li>')
+# feature/pendientes-demo: en el perfil la fecha y la hora se eligen arriba, no hay que bajar
+PASOS_PERFIL = ('<li>Elige la fecha y la hora en la parte de arriba.</li>',
+                '<li>Presiona Agendar cita.</li>')
 AVISO_SESION = 'Para agendar necesitas'
 
 
@@ -238,6 +241,10 @@ class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
         self.assertNotIn(AVISO_SESION, html)
         self.assertIn(PASOS[0], tarjeta_de(html))  # los pasos sí siguen
 
+    def test_agendar_cita_no_usa_los_pasos_del_perfil(self):
+        tarjeta = tarjeta_de(self.agendar())
+        self.assertNotIn('en la parte de arriba', tarjeta)
+        self.assertEqual(tarjeta.count('<li>'), 3)
 
     def test_reprogramar_no_cambia(self):
         cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
@@ -281,8 +288,13 @@ class GuiaEnPerfilTests(TarjetaBase):
     def test_la_tarjeta_trae_pasos_nota_y_aviso_de_sesion(self):
         html = self.perfil()
         tarjeta = self.assertTarjetaInicial(html, 'Agendar cita')
-        for paso in PASOS:
-            self.assertIn(paso, tarjeta)
+        lista = tarjeta.split('<ol class="tarjeta-cita-pasos">', 1)[1].split('</ol>', 1)[0]
+        # Solo dos pasos, en orden: aquí no hay que bajar
+        self.assertEqual(lista.count('<li>'), 2)
+        posiciones = [lista.index(paso) for paso in PASOS_PERFIL]
+        self.assertEqual(posiciones, sorted(posiciones))
+        for paso in ('Baja y elige un día', 'Toca una hora libre'):
+            self.assertNotIn(paso, html)
         self.assertIn('Cada cita dura una hora. El botón se activa al elegir una hora.', tarjeta)
         self.assertIn(AVISO_SESION, tarjeta)
         # "entrar" regresa al mismo perfil
@@ -294,18 +306,21 @@ class GuiaEnPerfilTests(TarjetaBase):
         self.client.force_login(self.ana)
         html = self.perfil()
         self.assertNotIn(AVISO_SESION, html)
-        self.assertIn(PASOS[0], tarjeta_de(html))
+        self.assertIn(PASOS_PERFIL[0], tarjeta_de(html))
 
     def test_mismos_textos_que_agendar_cita(self):
-        """Leyenda y tarjeta salen idénticas en las dos páginas."""
+        """Leyenda idéntica en las dos páginas; la tarjeta también, salvo la lista de
+        pasos (en el perfil se elige arriba)."""
         perfil = self.perfil()
         agendar = self.client.get(self.url_agendar).content.decode()
         self.assertEqual(leyenda_de(perfil).replace('\n', ''),
                          leyenda_de(agendar).replace('\n', ''))
         quitar_clases = lambda t: re.sub(r'<div class="[^"]*"', '<div', t)  # noqa: E731
         sin_next = lambda t: re.sub(r'\?next=[^"]*"', '"', t)  # noqa: E731
-        self.assertEqual(sin_next(quitar_clases(tarjeta_de(perfil))),
-                         sin_next(quitar_clases(tarjeta_de(agendar))))
+        sin_pasos = lambda t: re.sub(r'<ol class="tarjeta-cita-pasos">.*?</ol>', '', t,  # noqa: E731
+                                     flags=re.S)
+        self.assertEqual(sin_pasos(sin_next(quitar_clases(tarjeta_de(perfil)))),
+                         sin_pasos(sin_next(quitar_clases(tarjeta_de(agendar)))))
 
     def test_el_resto_del_calendario_no_cambia(self):
         html = self.perfil()

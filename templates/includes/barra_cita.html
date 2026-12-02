@@ -15,14 +15,21 @@
   En el perfil no se usa: ahí la vista es corta y no hace falta.
   pasos=True (Agendar cita y el perfil del especialista): los pasos numerados para agendar, el aviso de que el
   botón se activa al elegir una hora y, sin sesión, que hay que entrar o registrarse.
+  pasos_arriba=True (solo el perfil): ahí la fecha y la hora se eligen arriba (flechas de
+  día, "Horarios del <día>" y la barra de horas), no hay que bajar. Cambia SOLO la
+  lista de pasos; la nota, el aviso de sesión y la leyenda siguen iguales.
   Sin <div> aquí dentro: las pruebas toman la tarjeta hasta su primer </div>.
 {% endcomment %}
 <div class="tarjeta-cita{% if fija %} tarjeta-cita-fija{% endif %}{% if pasos %} tarjeta-cita-guia{% endif %}" data-barra-cita hidden>
   <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite">Elige un día y una hora</p>
   {% if pasos %}
     <ol class="tarjeta-cita-pasos">
-      <li>Baja y elige un día.</li>
-      <li>Toca una hora libre.</li>
+      {% if pasos_arriba %}
+        <li>Elige la fecha y la hora en la parte de arriba.</li>
+      {% else %}
+        <li>Baja y elige un día.</li>
+        <li>Toca una hora libre.</li>
+      {% endif %}
       <li>Presiona {{ texto_boton|default:"Agendar cita" }}.</li>
     </ol>
   {% endif %}
