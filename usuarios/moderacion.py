@@ -200,6 +200,31 @@ def aplicar(incidencia_pk, accion, admin, motivo):
     return registro
 
 
+def quitar_foto_de_perfil(perfil_pk, admin):
+    """Quitar la foto de un perfil desde el panel, sin que haya un reporte
+    (botón del detalle del perfil y acción de la lista, en usuarios/admin.py).
+
+    Igual que "Quitar foto" de un reporte: el campo queda vacío (el perfil vuelve a
+    mostrar las iniciales) y el archivo se borra de la carpeta privada cuando la base
+    confirma el cambio (on_commit: si algo falla, la foto no se pierde). Queda en el
+    registro de auditoría (quién y cuándo, nunca la imagen), que también se copia al
+    registro de seguridad. Aparta el perfil (select_for_update): si dos administradores
+    la quitan a la vez, el segundo ya no encuentra foto.
+    Devuelve True si la quitó y False si el perfil ya no tenía foto.
+    La vista revisa antes que `admin` sea el Administrador con el doble factor verificado.
+    """
+    with transaction.atomic():
+        perfil = PerfilEspecialista.objects.select_for_update().get(pk=perfil_pk)
+        if not perfil.foto:
+            return False
+        anterior = perfil.foto
+        perfil.foto = ''
+        perfil.save(update_fields=['foto'])
+        auditoria.registrar(admin, auditoria.Accion.QUITAR_FOTO, perfil)
+        transaction.on_commit(lambda: borrar_archivo(anterior))
+    return True
+
+
 def avisar_por_correo(registro):
     """Correo a la persona afectada con el motivo. Devuelve True si se mandó.
 

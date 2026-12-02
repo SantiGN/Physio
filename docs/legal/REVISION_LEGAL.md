@@ -3,7 +3,7 @@
 Documento para el abogado que revisará los textos antes de publicar la app.
 
 - **Textos revisados:** `usuarios/legal.py` (se muestran en `/terminos/` y `/privacidad/`).
-- **Fecha de los textos:** 30 de noviembre de 2026 (se agregaron las reseñas y comentarios, el chat, el reporte de usuarios, los códigos de descuento y el rol de Marketing, las notificaciones dentro de la app y el recordatorio de citas por correo y, por último, el cifrado de las imágenes de los reportes, la verificación en dos pasos del Administrador, el registro de seguridad y los respaldos).
+- **Fecha de los textos:** 2 de diciembre de 2026 (el 2 de diciembre se agregó que el Administrador puede quitar una foto de perfil sin reporte; antes se agregaron las reseñas y comentarios, el chat, el reporte de usuarios, los códigos de descuento y el rol de Marketing, las notificaciones dentro de la app y el recordatorio de citas por correo y, por último, el cifrado de las imágenes de los reportes, la verificación en dos pasos del Administrador, el registro de seguridad y los respaldos).
 - **Qué es este documento:** por cada sección, en qué artículo se basa, qué hace la app hoy (revisado en el código) y qué falta decidir. **No es una opinión legal.** Lo escribió el equipo de desarrollo para facilitar la revisión.
 
 ## Fuentes oficiales consultadas
@@ -422,6 +422,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 
 ### 9. Conducta de los usuarios
 
+- **En la app (quitar foto de perfil sin reporte):** en el panel, el Administrador con el doble factor verificado puede quitar la foto de un perfil desde su detalle (botón "Quitar foto de perfil") o desde la lista (acción del mismo nombre). Pide confirmación y solo funciona por POST con token CSRF. La foto se borra de la carpeta privada y el perfil muestra las iniciales. Queda en `RegistroAuditoria` (acción `quitar_foto`, número del perfil, quién y cuándo) y en el registro de seguridad (`admin_quitar_foto`, con números, nunca la imagen). **Al especialista no le llega ningún aviso:** no existe un tipo de notificación para esto y agregarlo requiere un cambio al modelo (queda para otra rama). Tampoco se pide un motivo.
+- **Pendiente:** ¿se debe avisar al especialista (notificación o correo) y anotar el motivo, igual que cuando la foto se quita por un reporte?
 - **Pendiente:** confirmar que las sanciones (retirar contenido, cancelar citas pendientes, suspender) son proporcionadas y no contravienen el art. 90 LFPC.
 
 ### 10. Limitación de responsabilidad

@@ -6380,7 +6380,8 @@ class CalendarioCuatroEstadosTests(CitasBase):
         self.assertNotIn('boton-hora', lunes)
 
     def test_leyenda_con_los_cuatro_estados(self):
-        self.assertEqual(self.html.count('class="leyenda"'), 1)
+        # En Agendar cita la leyenda lleva además "leyenda-explicada" (explicación de cada estado)
+        self.assertEqual(self.html.count('class="leyenda leyenda-explicada"'), 1)
         for estado in ('leyenda-libre', 'leyenda-elegido', 'leyenda-reservado',
                        'leyenda-no-atiende'):
             self.assertIn(estado, self.html)

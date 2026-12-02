@@ -1,10 +1,12 @@
+import logging
+
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect
@@ -15,7 +17,8 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import auditoria, moderacion, notificaciones
+from . import auditoria, doble_factor, moderacion, notificaciones, registro_seguridad
+from .almacen import AlmacenDocumentos
 from .citas import cancelar_por_suspension
 from .promociones import contar_usos
 from .models import (
@@ -115,13 +118,145 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
+def campos_privados(modelo):
+    """Nombres de los campos de archivo del modelo guardados en la carpeta privada
+    (usuarios/almacen.py: AlmacenDocumentos y AlmacenCifrado, que hereda de él).
+
+    Esos archivos no tienen URL pública (almacen.url() da error a propósito), así que el
+    panel NUNCA debe mostrarlos con el widget normal de Django (que llama a url() y daba
+    NotImplementedError) ni dejar subirlos sin pasar por limpiar_imagen().
+    """
+    return tuple(
+        campo.name for campo in modelo._meta.concrete_fields
+        if isinstance(campo, models.FileField) and isinstance(campo.storage, AlmacenDocumentos))
+
+
+class ArchivosPrivadosMixin:
+    """Quita del formulario del panel los archivos de la carpeta privada.
+
+    En su lugar, cada ModelAdmin muestra un campo de solo lectura con un enlace a la
+    vista protegida que los sirve (ver_documento, foto_perfil o imagen_incidencia), que
+    revisa permisos y el doble factor. Va ANTES de la clase del panel.
+    """
+
+    def get_exclude(self, request, obj=None):
+        return tuple(super().get_exclude(request, obj) or ()) + campos_privados(self.model)
+
+
 @admin.register(PerfilEspecialista)
-class PerfilEspecialistaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
+class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.ModelAdmin):
     list_display = ('usuario', 'especialidad', 'estado', 'ciudad', 'municipio',
                     'estado_verificacion', 'oculto')
     list_filter = ('estado_verificacion', 'oculto', 'estado')
-    # Solo cambia con una acción sobre un reporte escalado y se revierte en "Acciones de moderación"
-    readonly_fields = ('oculto',)
+    actions = ['quitar_foto']
+
+    # oculto: solo cambia con una acción sobre un reporte escalado y se revierte en
+    # "Acciones de moderación". Foto: se ve con la vista protegida foto_perfil y solo la
+    # sube el especialista (así pasa por limpiar_imagen). El Administrador puede QUITARLA
+    # si es inapropiada (botón "Quitar foto de perfil" y acción de la lista).
+    def get_readonly_fields(self, request, obj=None):
+        foto = 'foto_con_boton' if self.puede_quitar_foto(request) else 'foto_protegida'
+        return ('oculto', foto)
+
+    @admin.display(description='Foto de perfil')
+    def foto_protegida(self, obj):
+        if obj is None or obj.pk is None or not obj.foto:
+            return 'Sin foto'
+        url = reverse('foto_perfil', args=[obj.pk])
+        return format_html('<a href="{}" target="_blank" rel="noopener">Ver la foto de perfil</a>',
+                           url)
+
+    @admin.display(description='Foto de perfil')
+    def foto_con_boton(self, obj):
+        """El enlace a la foto y, si tiene foto, el botón que lleva a la confirmación."""
+        enlace = self.foto_protegida(obj)
+        if obj is None or obj.pk is None or not obj.foto:
+            return enlace
+        url = reverse('admin:usuarios_perfilespecialista_quitar_foto', args=[obj.pk])
+        return format_html('{} <a class="button" href="{}" style="margin-left:12px">'
+                           'Quitar foto de perfil</a>', enlace, url)
+
+    # --- Quitar foto de perfil (solo el Administrador con el doble factor verificado) ---
+
+    def puede_quitar_foto(self, request):
+        """Solo el Administrador (no Soporte, Marketing ni otra cuenta de staff), con el
+        doble factor ya verificado en esta sesión y permiso para cambiar perfiles.
+        getattr: la pantalla de entrar del panel pregunta esto con un visitante sin sesión."""
+        return (getattr(request.user, 'es_administrador', False)
+                and doble_factor.verificado(request)
+                and self.has_change_permission(request))
+
+    def has_quitar_foto_permission(self, request):
+        # Django lo pide para mostrar la acción de la lista (permissions=['quitar_foto'])
+        return self.puede_quitar_foto(request)
+
+    def get_urls(self):
+        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        vista = self.admin_site.admin_view(require_http_methods(['GET', 'POST'])(
+            self.vista_quitar_foto))
+        return [
+            path('<int:pk>/quitar-foto/', vista, name='usuarios_perfilespecialista_quitar_foto'),
+        ] + super().get_urls()
+
+    def vista_quitar_foto(self, request, pk):
+        """Botón del detalle. GET: pantalla de confirmación. POST con CSRF: la quita."""
+        if not self.puede_quitar_foto(request):
+            raise PermissionDenied
+        perfil = PerfilEspecialista.objects.select_related('usuario').filter(pk=pk).first()
+        if perfil is None:
+            raise Http404
+        url_perfil = reverse('admin:usuarios_perfilespecialista_change', args=[perfil.pk])
+        if not perfil.foto:
+            self.message_user(request, 'Este perfil no tiene foto.', messages.INFO)
+            return redirect(url_perfil)
+        if request.method == 'POST':
+            self.quitar_fotos(request, [perfil])
+            return redirect(url_perfil)
+        return self.pantalla_quitar_foto(request, [perfil], cancelar=url_perfil)
+
+    @admin.action(description='Quitar foto de perfil', permissions=['quitar_foto'])
+    def quitar_foto(self, request, queryset):
+        """Acción de la lista: primero la confirmación, luego se quitan."""
+        if not self.puede_quitar_foto(request):
+            raise PermissionDenied
+        con_foto = [perfil for perfil in queryset.select_related('usuario') if perfil.foto]
+        if not con_foto:
+            self.message_user(request, 'Ninguno de los perfiles elegidos tiene foto.',
+                              messages.WARNING)
+            return None
+        if 'confirmar' in request.POST:
+            self.quitar_fotos(request, con_foto)
+            return None  # None = vuelve a la lista
+        return self.pantalla_quitar_foto(request, con_foto, cancelar=request.get_full_path(),
+                                         en_lista=True)
+
+    def quitar_fotos(self, request, perfiles):
+        """Quita la foto de cada perfil (moderacion.quitar_foto_de_perfil) y lo anota en el
+        historial del panel y en el registro de seguridad (solo números, nunca la imagen)."""
+        quitadas = 0
+        for perfil in perfiles:
+            if moderacion.quitar_foto_de_perfil(perfil.pk, request.user):
+                quitadas += 1
+                self.log_change(request, perfil, 'Foto de perfil quitada por el administrador.')
+                registro_seguridad.registrar('admin_quitar_foto', logging.INFO,
+                                             request=request, perfil_id=perfil.pk)
+        if quitadas:
+            self.message_user(request, f'Se quitó la foto de {quitadas} perfil(es). Ahora se '
+                                       'muestran sus iniciales.', messages.SUCCESS)
+        if quitadas < len(perfiles):
+            self.message_user(request, f'{len(perfiles) - quitadas} perfil(es) ya no tenían '
+                                       'foto y no cambiaron.', messages.WARNING)
+
+    def pantalla_quitar_foto(self, request, perfiles, cancelar, en_lista=False):
+        return TemplateResponse(request, 'admin/usuarios/perfilespecialista/quitar_foto.html', {
+            **self.admin_site.each_context(request),
+            'title': 'Quitar foto de perfil',
+            'opts': self.model._meta,
+            'perfiles': perfiles,
+            'en_lista': en_lista,  # True: viene de la lista y hay que reenviar las casillas
+            'action_checkbox_name': ACTION_CHECKBOX_NAME,
+            'cancelar': cancelar,
+        })
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad', 'municipio')
 
@@ -721,7 +856,7 @@ def foto(solicitud, tipo, texto, ancho):
 
 
 @admin.register(SolicitudVerificacion)
-class SolicitudVerificacionAdmin(admin.ModelAdmin):
+class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
     """Revisión de solicitudes: lista por estado, Aprobar, Rechazar y Volver a pendiente.
 
     La solicitud NO se puede editar: el detalle es de solo lectura y el estado solo
