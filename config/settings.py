@@ -70,6 +70,33 @@ CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
 
 # True solo si la app se abre por Cloudflare: la IP real sale de CF-Connecting-IP
 DETRAS_DE_CLOUDFLARE = config('DETRAS_DE_CLOUDFLARE', default=False, cast=bool)
+# Dominio exacto del túnel, por ejemplo algo.trycloudflare.com (cambia cada vez que se
+# abre un túnel rápido; scripts/servir.ps1 lo recibe con -Tunel).
+TUNEL_DOMINIO = config('TUNEL_DOMINIO', default='')
+
+# Con DETRAS_DE_CLOUDFLARE=True (y solo entonces): https detrás del túnel
+# (SECURE_PROXY_SSL_HEADER), el dominio del túnel en ALLOWED_HOSTS y CSRF_TRUSTED_ORIGINS,
+# cookies Secure y SITIO_URL=https://<túnel>. Sin la variable no cambia nada.
+# La lógica vive en config/cloudflare.py (con pruebas en usuarios/tests_seguridad_3.py).
+# SITIO_URL: la dirección de los enlaces de los correos (Restablecer contraseña). Se arma
+# aquí y NO con el encabezado Host de la petición, para que nadie la cambie.
+from config.cloudflare import ajustes_cloudflare  # noqa: E402
+
+_TUNEL = ajustes_cloudflare(
+    activo=DETRAS_DE_CLOUDFLARE,
+    dominio=TUNEL_DOMINIO,
+    allowed_hosts=ALLOWED_HOSTS,
+    csrf_trusted_origins=CSRF_TRUSTED_ORIGINS,
+    session_cookie_secure=SESSION_COOKIE_SECURE,
+    csrf_cookie_secure=CSRF_COOKIE_SECURE,
+    sitio_url=config('SITIO_URL', default='http://127.0.0.1:8000'),
+)
+ALLOWED_HOSTS = _TUNEL['ALLOWED_HOSTS']
+CSRF_TRUSTED_ORIGINS = _TUNEL['CSRF_TRUSTED_ORIGINS']
+SESSION_COOKIE_SECURE = _TUNEL['SESSION_COOKIE_SECURE']
+CSRF_COOKIE_SECURE = _TUNEL['CSRF_COOKIE_SECURE']
+SECURE_PROXY_SSL_HEADER = _TUNEL['SECURE_PROXY_SSL_HEADER']
+SITIO_URL = _TUNEL['SITIO_URL']
 
 
 # Application definition
@@ -99,6 +126,8 @@ MIDDLEWARE = [
     'whitenoise.middleware.WhiteNoiseMiddleware',
     # Rechaza (413) las peticiones más grandes que PETICION_MAX_BYTES antes de leerlas
     'usuarios.middleware.LimiteTamanoPeticionMiddleware',
+    # 429 si una IP manda más de PETICIONES_POR_MINUTO_POR_IP por minuto (usuarios/limites.py)
+    'usuarios.middleware.LimiteGeneralMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -250,13 +279,55 @@ SESION_INACTIVIDAD_MINUTOS = 30
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
+# - Si el .env trae EMAIL_HOST_USER y EMAIL_HOST_PASSWORD: correo de verdad por SMTP
+#   (Gmail con contraseña de aplicación, TLS en el puerto 587).
+# - Si no: los correos salen en la terminal (consola), como antes.
+# - En las pruebas: en memoria (mail.outbox), nunca se manda nada.
+# La contraseña SOLO va en el .env. Si el envío falla, la página no se cae: queda en el
+# registro de seguridad sin datos sensibles (usuarios/correo.py).
+# Ojo: en Django 6.1 los ajustes viejos EMAIL_HOST_USER, EMAIL_HOST_PASSWORD... no se
+# pueden definir junto con MAILERS. Por eso aquí se llaman CORREO_USUARIO y la contraseña
+# no se guarda en ningún ajuste aparte: solo dentro de MAILERS. En el .env las variables
+# sí se llaman EMAIL_HOST_USER y EMAIL_HOST_PASSWORD (ver .env.example).
+CORREO_USUARIO = config('EMAIL_HOST_USER', default='')
+if EN_PRUEBAS:
+    MAILERS = {'default': {'BACKEND': 'django.core.mail.backends.locmem.EmailBackend'}}
+elif CORREO_USUARIO and config('EMAIL_HOST_PASSWORD', default=''):
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': config('EMAIL_HOST', default='smtp.gmail.com'),
+                'port': config('EMAIL_PORT', default=587, cast=int),
+                'username': CORREO_USUARIO,
+                'password': config('EMAIL_HOST_PASSWORD'),
+                'use_tls': True,   # STARTTLS en el 587: la contraseña viaja cifrada
+                'timeout': 10,     # segundos: si Gmail no responde, no se queda colgado
+            },
+        },
+    }
+else:
+    MAILERS = {'default': {'BACKEND': 'django.core.mail.backends.console.EmailBackend'}}
+# Remitente: "Physio <tu-correo@gmail.com>". Gmail exige que sea la misma cuenta.
+DEFAULT_FROM_EMAIL = (f'{NOMBRE_APP} <{CORREO_USUARIO}>' if CORREO_USUARIO
+                      else f'{NOMBRE_APP} <no-responder@physio.local>')
+# El envío se hace en otro hilo: la respuesta tarda lo mismo exista o no la cuenta (así
+# no se puede adivinar qué correos están registrados por el tiempo). En las pruebas no.
+CORREO_EN_SEGUNDO_PLANO = not EN_PRUEBAS
 
-MAILERS = {
+# Enlace de "Restablecer contraseña": caduca en 1 hora (Django usa 3 días por defecto).
+# Sirve una sola vez: el token incluye la contraseña actual, así que al cambiarla ya no vale.
+PASSWORD_RESET_TIMEOUT = 60 * 60
+
+# Caché (contadores de los límites por IP y por correo). Es la de memoria de siempre,
+# pero con más espacio: con el límite de 300 entradas de Django, alguien con muchas IP
+# podría llenar la caché y hacer que se borren los contadores de los demás.
+CACHES = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'OPTIONS': {'MAX_ENTRIES': 50_000},
     },
 }
-DEFAULT_FROM_EMAIL = 'no-responder@physio.local'
 
 
 # --- Bloqueo por intentos fallidos (django-axes, RNF-16) ---
@@ -274,20 +345,33 @@ AXES_CLIENT_IP_CALLABLE = 'usuarios.ip.obtener_ip'  # ver usuarios/ip.py
 AXES_RESET_ON_SUCCESS = True                # un acceso correcto reinicia el contador
 AXES_LOCKOUT_TEMPLATE = 'usuarios/bloqueado.html'
 
+# --- Límites por IP que se ajustan desde el .env ---
+# Si mucha gente comparte la misma IP (un salón entero en la red de la escuela), súbelos
+# para ese día (valores sugeridos en PRESENTACION.md). Sin nada en el .env, quedan estos.
 # Recuperar contraseña: solicitudes máximas por IP en una hora
-RECUPERAR_MAX_POR_HORA = 5
+RECUPERAR_MAX_POR_HORA = config('RECUPERAR_MAX_POR_HORA', default=5, cast=int)
 # Entrar: envíos máximos por IP cada 5 minutos, sea cual sea el usuario. axes bloquea
 # usuario + IP; esto frena a quien prueba UNA contraseña con cientos de usuarios
 # (cada intento hace trabajar al servidor medio segundo cifrando la contraseña).
-ENTRAR_MAX_POR_IP = 20
+ENTRAR_MAX_POR_IP = config('ENTRAR_MAX_POR_IP', default=20, cast=int)
 ENTRAR_VENTANA_SEGUNDOS = 5 * 60
 # Crear cuenta: envíos máximos por IP en una hora (evita crear miles de cuentas falsas)
-REGISTRO_MAX_POR_HORA = 10
+REGISTRO_MAX_POR_HORA = config('REGISTRO_MAX_POR_HORA', default=10, cast=int)
+# Todas las páginas: peticiones máximas por IP en un minuto (LimiteGeneralMiddleware).
+# Los archivos estáticos no cuentan. Una persona con el chat abierto hace unas 45.
+LIMITE_PETICIONES_POR_MINUTO = config('LIMITE_PETICIONES_POR_MINUTO', default=240, cast=int)
 
 # Tamaño máximo de UNA petición (formulario + archivos). La más grande legítima es una
 # incidencia con 3 fotos de 5 MB. Si alguien anuncia más, se responde 413 sin leerla:
 # así no llena el disco con archivos temporales antes de que el formulario la revise.
 PETICION_MAX_BYTES = 20 * 1024 * 1024
+# Largo máximo de lo que va después de "?" en las direcciones del PANEL INTERNO (búsqueda y
+# filtros). Más que esto se responde 400 sin buscar nada. El buscador público ya recorta
+# su texto a 100 caracteres (usuarios/views.py).
+CONSULTA_MAX_CARACTERES = 2048
+# Límite general de peticiones por IP (LimiteGeneralMiddleware). Apagado en las pruebas:
+# cientos de pruebas piden páginas desde la misma IP en el mismo minuto.
+LIMITE_GENERAL_ACTIVO = not EN_PRUEBAS
 
 # --- Content-Security-Policy (CSP) ---
 # Segunda defensa contra XSS: aunque algún texto se colara como HTML, el navegador

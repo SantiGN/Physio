@@ -1,8 +1,16 @@
+{% autoescape off %}{{ NOMBRE_APP }}
+
 Hola {{ user.first_name|default:user.username }}:
 
-Recibimos una solicitud para restablecer tu contraseña.
+Recibimos una solicitud para restablecer la contraseña de tu cuenta de {{ NOMBRE_APP }}.
 Abre este enlace para elegir una nueva:
 
 {{ protocol }}://{{ domain }}{% url 'recuperar_confirmar' uidb64=uid token=token %}
 
-Si no fuiste tú, ignora este mensaje. Tu contraseña seguirá igual.
+El enlace caduca en {{ minutos_vigencia|default:60 }} minutos y solo sirve una vez.
+
+Si no fuiste tú, ignora este mensaje: tu contraseña seguirá igual.
+Nunca te pediremos tu contraseña por correo.
+
+{{ NOMBRE_APP }}
+{% endautoescape %}

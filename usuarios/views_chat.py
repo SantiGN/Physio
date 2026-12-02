@@ -124,7 +124,8 @@ class ListaChatView(ChatMixin, TemplateView):
             conversaciones=[
                 {'conversacion': c, 'otro': c.otro(usuario),
                  'url': reverse('chat_conversacion', args=[c.pk])}
-                for c in chat.conversaciones_de(usuario)
+                # Como mucho las CONVERSACIONES_EN_LISTA más recientes (página ligera)
+                for c in chat.conversaciones_de(usuario)[:chat.CONVERSACIONES_EN_LISTA]
             ],
             hoy=timezone.localdate(),
             es_paciente=es_paciente(usuario),

@@ -21,6 +21,7 @@ Si un archivo no se puede descifrar, queda anotado en el registro de seguridad
 import io
 import logging
 import uuid
+import warnings
 
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
@@ -33,7 +34,19 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 FORMATOS = {'JPEG': 'jpg', 'PNG': 'png'}
 # Fotos de celular rondan los 12-50 megapíxeles; más que esto es sospechoso
 # (una "bomba de descompresión": archivo chico que ocupa gigas al abrirlo).
-MAX_PIXELES = 60_000_000
+# Se revisa con el ENCABEZADO del archivo, antes de descomprimir nada.
+MAX_PIXELES = 50_000_000
+# Ningún lado puede medir más que esto (una imagen de 1 x 50 000 000 también es una trampa)
+MAX_LADO = 10_000
+# Ni menos que esto: una "imagen" de 1 x 1 no es una foto de un documento
+MIN_LADO = 16
+# Lo más grande que se GUARDA: si la foto mide más, se reduce (se lee bien una cédula a
+# 3000 px y el archivo ocupa mucho menos). La foto de perfil usa su propio max_lado.
+LADO_GUARDADO = 3000
+
+# Segunda red de Pillow: si algo se saltara la revisión de arriba, Pillow lanza
+# DecompressionBombError a partir del doble de este número (y aquí la atrapamos).
+Image.MAX_IMAGE_PIXELS = MAX_PIXELES
 
 
 class AlmacenDocumentos(FileSystemStorage):
@@ -184,55 +197,88 @@ def limpiar_imagen(archivo, max_lado=None):
     """Revisa que el archivo sea una foto JPG o PNG real y la vuelve a guardar.
 
     max_lado (opcional): si la foto es más grande, se reduce para que ningún lado
-    pase de esos píxeles (las fotos de perfil no necesitan ser enormes).
+    pase de esos píxeles (las fotos de perfil no necesitan ser enormes). Si no se da,
+    se usa LADO_GUARDADO.
 
     Pasos:
     1. Tamaño: máximo DOCUMENTO_MAX_BYTES (5 MB).
-    2. Pillow la abre: si no es imagen, o es otro formato (GIF, PDF...), error.
+    2. Pillow la abre por su CONTENIDO (los primeros bytes del archivo): si no es
+       imagen, o es otro formato (GIF, PDF, SVG, un .exe renombrado...), error.
        No confiamos en la extensión ni en el tipo que dice el navegador.
-    3. Se "redibuja" en un archivo nuevo. Así se quitan los metadatos (EXIF:
-       ubicación GPS, modelo del celular...) y cualquier cosa escondida.
+    3. Medidas leídas del encabezado, ANTES de descomprimir: máximo MAX_PIXELES en total
+       y MAX_LADO por lado (bombas de descompresión), mínimo MIN_LADO.
+    4. verify() revisa que el archivo no esté dañado.
+    5. Se dibuja en una imagen NUEVA y vacía, y esa es la que se guarda. La nueva solo
+       tiene los píxeles: nada de metadatos (EXIF con ubicación GPS, modelo del celular,
+       fecha; perfiles de color; textos escondidos en el PNG) ni bytes extra pegados al
+       final del archivo (por ejemplo, un ZIP o un script escondido detrás de la foto).
     Devuelve un archivo nuevo (ContentFile) listo para guardar.
     """
     if archivo.size > settings.DOCUMENTO_MAX_BYTES:
         raise ValidationError('La imagen pesa más de 5 MB. Sube una foto más ligera.')
 
+    lado = max_lado or LADO_GUARDADO
     try:
-        archivo.seek(0)
-        with Image.open(archivo) as imagen:
-            formato = imagen.format
-            if formato not in FORMATOS:
-                raise ValidationError('Solo se aceptan fotos JPG o PNG.')
-            ancho, alto = imagen.size
-            if ancho * alto > MAX_PIXELES:
-                raise ValidationError('La imagen es demasiado grande. Sube una foto más pequeña.')
-            imagen.verify()  # revisa que el archivo no esté dañado
-
-        # verify() deja la imagen inservible: hay que abrirla otra vez para dibujarla
-        archivo.seek(0)
-        with Image.open(archivo) as imagen:
-            imagen.load()
-            # La orientación del celular vive en el EXIF que vamos a quitar:
-            # primero giramos la imagen para que no quede de lado.
-            imagen = ImageOps.exif_transpose(imagen)
-            if max_lado:
-                imagen.thumbnail((max_lado, max_lado))  # solo reduce, nunca agranda
-            salida = io.BytesIO()
-            if formato == 'JPEG':
-                imagen.convert('RGB').save(salida, 'JPEG', quality=90)
-            else:
-                modo = 'RGBA' if imagen.mode in ('RGBA', 'LA', 'P') else 'RGB'
-                imagen.convert(modo).save(salida, 'PNG', optimize=True)
+        with warnings.catch_warnings():
+            # El aviso de Pillow "posible bomba de descompresión" se vuelve error
+            # (y lo atrapa el except de abajo) en vez de solo escribirse en la terminal
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            return _limpiar(archivo, lado)
     except ValidationError:
         raise
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError,
-            SyntaxError):
-        # Pillow no la pudo leer: no es imagen o está dañada
+    except (UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning,
+            OSError, ValueError, SyntaxError, MemoryError):
+        # Pillow no la pudo leer: no es imagen, está dañada o es una trampa
         raise ValidationError('El archivo no es una imagen JPG o PNG válida.')
 
-    # Al guardar no pasamos exif= ni info: el archivo nuevo sale sin metadatos.
+
+def _limpiar(archivo, lado):
+    """Los pasos 2 a 5 de limpiar_imagen(). Los errores de Pillow los atrapa ella."""
+    archivo.seek(0)
+    with Image.open(archivo) as imagen:
+        formato = imagen.format
+        if formato not in FORMATOS:
+            raise ValidationError('Solo se aceptan fotos JPG o PNG.')
+        revisar_medidas(*imagen.size)
+        imagen.verify()  # revisa que el archivo no esté dañado
+
+    # verify() deja la imagen inservible: hay que abrirla otra vez para dibujarla
+    archivo.seek(0)
+    with Image.open(archivo) as imagen:
+        if formato == 'JPEG':
+            # Lee el JPG ya reducido (1/2, 1/4 u 1/8) si es mucho más grande de lo que
+            # se va a guardar: usa mucha menos memoria al descomprimir.
+            imagen.draft('RGB', (lado, lado))
+        imagen.load()
+        # La orientación del celular vive en el EXIF que vamos a quitar:
+        # primero giramos la imagen para que no quede de lado.
+        imagen = ImageOps.exif_transpose(imagen)
+        imagen.thumbnail((lado, lado))  # solo reduce, nunca agranda
+        if formato == 'JPEG':
+            modo = 'RGB'
+        else:
+            modo = 'RGBA' if imagen.mode in ('RGBA', 'LA', 'P', 'PA') else 'RGB'
+        convertida = imagen.convert(modo)
+        # Imagen nueva y vacía (sin .info) con solo los píxeles
+        limpia = Image.new(modo, convertida.size)
+        limpia.paste(convertida)
+        salida = io.BytesIO()
+        # Al guardar no pasamos exif= ni info: el archivo nuevo sale sin metadatos.
+        if formato == 'JPEG':
+            limpia.save(salida, 'JPEG', quality=90)
+        else:
+            limpia.save(salida, 'PNG', optimize=True)
+
     # El nombre aleatorio final lo pone ruta_documento().
     return ContentFile(salida.getvalue(), name=f'documento.{FORMATOS[formato]}')
+
+
+def revisar_medidas(ancho, alto):
+    """ValidationError si las medidas (del encabezado) son demasiado grandes o chicas."""
+    if ancho * alto > MAX_PIXELES or ancho > MAX_LADO or alto > MAX_LADO:
+        raise ValidationError('La imagen es demasiado grande. Sube una foto más pequeña.')
+    if ancho < MIN_LADO or alto < MIN_LADO:
+        raise ValidationError('La imagen es demasiado pequeña. Sube una foto más clara.')
 
 
 def borrar_archivo(archivo):

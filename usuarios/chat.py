@@ -10,33 +10,33 @@ Quién puede chatear:
 
 Límites:
 - Texto de 1 a 1000 caracteres; vacío o solo espacios no se guarda.
-- Máximo 30 mensajes por minuto por usuario. Se cuentan los mensajes que la
-  persona guardó en los últimos 60 segundos, dentro de una transacción que
-  "aparta" su cuenta: si manda muchos al mismo tiempo, se revisan uno por uno.
+- Máximo 30 mensajes por minuto y 500 al día por usuario (los números están en
+  usuarios/limites.py). Se cuentan los mensajes que la persona guardó en esa
+  ventana, dentro de una transacción que "aparta" su cuenta: si manda muchos al
+  mismo tiempo, se revisan uno por uno.
 """
-from datetime import timedelta
-
 from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
-from django.utils import timezone
 
-from . import notificaciones, palabras_marcadas
+from . import limites, notificaciones, palabras_marcadas
 from .models import Conversacion, Mensaje, PerfilEspecialista, Usuario
 
-MAX_MENSAJES_POR_MINUTO = 30
-AVISO_LIMITE = ('Enviaste muchos mensajes en poco tiempo. Espera un minuto e '
-                'intenta de nuevo.')
+MAX_MENSAJES_POR_MINUTO = limites.MENSAJES_POR_MINUTO
+AVISO_LIMITE = limites.AVISO_MENSAJES_MINUTO
 AVISO_NO_DISPONIBLE = ('Este especialista no está disponible por ahora: no se pueden '
                        'enviar mensajes en esta conversación.')
 # Cuántos mensajes se muestran al abrir una conversación y cuántos devuelve, como
 # mucho, cada consulta de chat.js. Así una conversación muy larga no hace lenta la página.
 MENSAJES_EN_PANTALLA = 100
 MAX_NUEVOS_POR_CONSULTA = 50
+# Conversaciones que muestra la lista /chat/ (las más recientes). Un paciente tiene una
+# por especialista; esto protege la página de un especialista con muchísimos pacientes.
+CONVERSACIONES_EN_LISTA = 100
 
 
 class LimiteDeMensajes(Exception):
-    """La persona mandó más de MAX_MENSAJES_POR_MINUTO mensajes en un minuto."""
+    """La persona pasó el límite de mensajes por minuto o por día (usuarios/limites.py)."""
 
 
 class NoSePuedeEscribir(Exception):
@@ -134,16 +134,18 @@ def ultimos_mensajes(conversacion, cuantos=MENSAJES_EN_PANTALLA):
 
 
 def _guardar(conversacion, remitente, texto):
-    """Revisa el límite por minuto y guarda el mensaje. Va DENTRO de una transacción.
+    """Revisa los límites (por minuto y por día) y guarda el mensaje. Va DENTRO de una
+    transacción.
 
     select_for_update "aparta" la cuenta del remitente: si llegan varios mensajes
     suyos a la vez, esperan en fila y cada uno ve los que ya se guardaron.
     """
     Usuario.objects.select_for_update().get(pk=remitente.pk)
-    hace_un_minuto = timezone.now() - timedelta(minutes=1)
-    recientes = Mensaje.objects.filter(remitente=remitente, fecha_hora__gt=hace_un_minuto)
-    if recientes.count() >= MAX_MENSAJES_POR_MINUTO:
+    suyos = Mensaje.objects.filter(remitente=remitente)
+    if limites.cuantos_recientes(suyos, 'fecha_hora', limites.MINUTO) >= MAX_MENSAJES_POR_MINUTO:
         raise LimiteDeMensajes(AVISO_LIMITE)
+    if limites.cuantos_recientes(suyos, 'fecha_hora', limites.DIA) >= limites.MENSAJES_POR_DIA:
+        raise LimiteDeMensajes(limites.AVISO_MENSAJES_DIA)
     mensaje = Mensaje.objects.create(conversacion=conversacion, remitente=remitente, texto=texto)
     # Aviso en la campana del otro (sin el texto; no se repite si ya tiene uno sin leer)
     notificaciones.mensaje_nuevo(mensaje)

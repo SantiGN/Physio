@@ -237,19 +237,57 @@ class LimiteTamanoPeticionMiddleware:
     Content-Length, sin leer el cuerpo: se corta antes de recibir nada.
     Va arriba en MIDDLEWARE (antes de sesión y CSRF), así que la página 413 se dibuja
     sin sesión, igual que la 500 (views.pagina_de_error).
+
+    En el panel interno también responde 400 si lo que va después de "?" en la dirección
+    pasa de CONSULTA_MAX_CARACTERES: la búsqueda del panel de Django no tiene largo
+    máximo y parte el texto en palabras (una condición por palabra). El buscador público
+    no lo necesita: ya recorta el texto a 100 caracteres y 10 palabras (views.py).
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        from .views import pagina_de_error  # aquí: views importa este archivo
         try:
             largo = int(request.META.get('CONTENT_LENGTH') or 0)
         except ValueError:
             largo = 0  # un valor raro lo rechaza Django más adelante
         if largo > settings.PETICION_MAX_BYTES:
-            from .views import pagina_de_error  # aquí: views importa este archivo
             return pagina_de_error('413.html', 413)
+        if (len(request.META.get('QUERY_STRING', '')) > settings.CONSULTA_MAX_CARACTERES
+                and request.path.startswith(reverse('admin:index'))):
+            return pagina_de_error('400.html', 400)
+        return self.get_response(request)
+
+
+class LimiteGeneralMiddleware:
+    """Máximo LIMITE_PETICIONES_POR_MINUTO peticiones por IP en un minuto (.env, 240).
+
+    Contra quien manda miles de peticiones seguidas para tumbar la app. Al pasarse se
+    responde 429 ("Vas demasiado rápido") con Retry-After, sin tocar la base de datos ni
+    la sesión: es muy barato. Va DESPUÉS de WhiteNoise y ANTES de la sesión.
+    Los archivos estáticos (STATIC_URL: CSS, JS, imágenes, fuentes) NO cuentan: WhiteNoise
+    ya los responde antes de llegar aquí, y si alguno llega (por ejemplo, uno que no
+    existe), también se deja pasar sin contarlo.
+    Se apaga en las pruebas (LIMITE_GENERAL_ACTIVO), salvo las que lo prueban.
+    La IP sale de obtener_ip() (con el túnel, la real de Cloudflare).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self.prefijo_estaticos = '/' + settings.STATIC_URL.lstrip('/')
+
+    def __call__(self, request):
+        if (getattr(settings, 'LIMITE_GENERAL_ACTIVO', False)
+                and not request.path.startswith(self.prefijo_estaticos)):
+            from . import limites
+            if limites.supero_el_limite(request, 'general', settings.LIMITE_PETICIONES_POR_MINUTO,
+                                        limites.MINUTO):
+                from .views import pagina_de_error
+                respuesta = pagina_de_error('429.html', 429)
+                respuesta['Retry-After'] = str(limites.MINUTO)
+                return respuesta
         return self.get_response(request)
 
 

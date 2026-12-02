@@ -21,7 +21,6 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import FileResponse, Http404
@@ -34,14 +33,24 @@ from django.views.generic import TemplateView
 
 from .forms_ayuda import (
     CambiarEstadoForm, EscalarForm, IncidenciaForm, OlvideUsuarioForm, SeguimientoForm)
-from . import doble_factor, notificaciones
+from . import doble_factor, limites, notificaciones
+from .correo import enviar_correo
 from .models import ImagenIncidencia, Incidencia, Usuario
 
 # Envíos máximos por IP en una hora (incidencias y "Olvidé mi usuario", cada uno
-# con su propio contador). Vive aquí y no en config/settings.py para no tocar
-# ese archivo en esta rama.
-ENVIOS_MAX_POR_HORA = 5
+# con su propio contador). El número vive en usuarios/limites.py.
+ENVIOS_MAX_POR_HORA = limites.INCIDENCIAS_POR_HORA_POR_IP
 AVISO_DEMASIADOS_ENVIOS = 'Hiciste demasiados envíos. Intenta de nuevo en una hora.'
+
+
+def supero_limite_de_cuenta(usuario):
+    """True si la cuenta con sesión ya envió INCIDENCIAS_POR_DIA incidencias en 24 horas.
+    Sin sesión no aplica (para eso está el límite por IP)."""
+    if not usuario.is_authenticated:
+        return False
+    suyas = Incidencia.objects.filter(reportante=usuario)
+    return (limites.cuantos_recientes(suyas, 'fecha_creacion', limites.DIA)
+            >= limites.INCIDENCIAS_POR_DIA)
 
 # Opciones del menú que llevan al formulario: dirección -> (texto, tipo guardado).
 # Lista cerrada: otra palabra en la dirección da 404.
@@ -101,12 +110,12 @@ class OlvideUsuarioView(View):
             email__iexact=form.cleaned_data['email'], is_active=True).first()
         if usuario:
             contexto = {'usuario': usuario, 'NOMBRE_APP': settings.NOMBRE_APP}
-            send_mail(
-                subject=render_to_string('ayuda/usuario_asunto.txt', contexto).strip(),
-                message=render_to_string('ayuda/usuario_correo.txt', contexto),
-                from_email=None,  # usa DEFAULT_FROM_EMAIL
-                recipient_list=[usuario.email],
-            )
+            # enviar_correo (usuarios/correo.py): si el correo falla, la página no se cae
+            # y el envío no hace la respuesta más lenta (no revela si la cuenta existe)
+            enviar_correo(
+                asunto=render_to_string('ayuda/usuario_asunto.txt', contexto).strip(),
+                texto=render_to_string('ayuda/usuario_correo.txt', contexto),
+                para=usuario.email, tipo='olvide_usuario')
         return redirect('olvide_usuario_enviado')
 
 
@@ -133,21 +142,34 @@ class ReportarIncidenciaView(View):
     def get(self, request):
         return self.mostrar(IncidenciaForm(usuario=request.user))
 
+    def form_sin_revisar(self):
+        """Para los avisos de límite: no se revisa nada (ni se abren las fotos); se
+        regresa lo que escribió. Las fotos se tienen que volver a elegir."""
+        datos = self.request.POST
+        return IncidenciaForm(usuario=self.request.user, initial={
+            'descripcion': datos.get('descripcion', '')[:Incidencia.MAX_DESCRIPCION],
+            'correo_contacto': datos.get('correo_contacto', '')[:254],
+        })
+
     def post(self, request):
         if supero_el_limite(request, 'incidencia'):
-            # No se revisa nada (ni se abren las fotos): se regresa lo que escribió
-            # con el aviso del límite. Las fotos se tienen que volver a elegir.
-            form = IncidenciaForm(usuario=request.user, initial={
-                'descripcion': request.POST.get('descripcion', ''),
-                'correo_contacto': request.POST.get('correo_contacto', ''),
-            })
-            return self.mostrar(form, status=429, aviso=AVISO_DEMASIADOS_ENVIOS)
+            return self.mostrar(self.form_sin_revisar(), status=429,
+                                aviso=AVISO_DEMASIADOS_ENVIOS)
+        if supero_limite_de_cuenta(request.user):
+            return self.mostrar(self.form_sin_revisar(), status=429,
+                                aviso=limites.AVISO_INCIDENCIAS)
         form = IncidenciaForm(request.POST, request.FILES, usuario=request.user)
         if not form.is_valid():
             return self.mostrar(form, status=400)
 
         # La incidencia y sus fotos se guardan juntas: si algo falla, no queda nada a medias
         with transaction.atomic():
+            if request.user.is_authenticated:
+                # Aparta la cuenta y revisa otra vez: dos envíos a la vez no se cuelan
+                Usuario.objects.select_for_update().get(pk=request.user.pk)
+                if supero_limite_de_cuenta(request.user):
+                    return self.mostrar(self.form_sin_revisar(), status=429,
+                                        aviso=limites.AVISO_INCIDENCIAS)
             incidencia = form.save(commit=False)
             incidencia.tipo = self.tipo
             incidencia.reportante = request.user if request.user.is_authenticated else None

@@ -32,6 +32,35 @@ from .models import (
 admin.site.site_url = None
 
 
+# Inicio de sesión del panel interno con la misma espera creciente por usuario que Entrar
+# (usuarios/espera_login.py). Antes este formulario solo tenía el bloqueo de axes.
+# Mientras corre la espera, no se revisa la contraseña: se regresa a la misma página con
+# el aviso. Al entrar bien, el navegador queda como dispositivo conocido (no espera).
+# El doble factor se sigue pidiendo después, igual que siempre (DobleFactorMiddleware).
+_login_del_panel = admin.site.login
+
+
+def login_con_espera(request, extra_context=None):
+    from . import espera_login
+    from .views import aviso_espera
+    if request.method == 'POST':
+        usuario = request.POST.get('username', '')
+        segundos = espera_login.segundos_de_espera(request, usuario)
+        if segundos:
+            registro_seguridad.registrar(
+                'entrar_espera_usuario', request=request, segundos=segundos, panel=True,
+                **registro_seguridad.cuenta_intentada(usuario[:150]))
+            messages.error(request, aviso_espera(segundos))
+            return redirect(request.get_full_path())
+    respuesta = _login_del_panel(request, extra_context)
+    if request.method == 'POST' and request.user.is_authenticated:
+        espera_login.recordar_dispositivo(request, respuesta, request.user.get_username())
+    return respuesta
+
+
+admin.site.login = login_con_espera
+
+
 class AuditaBorradoMixin:
     """Todo lo que el administrador borra desde el panel queda en el registro de auditoría
     (acción "borrar", tipo y número del objeto), en la misma transacción que el borrado.
@@ -64,6 +93,20 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
     )
     list_display = ('username', 'email', 'first_name', 'last_name', 'rol', 'is_staff')
     list_filter = ('rol', 'is_staff', 'is_active')
+    actions = ['quitar_espera_login']
+
+    @admin.action(description='Quitar la espera de inicio de sesión', permissions=['change'])
+    def quitar_espera_login(self, request, queryset):
+        """Borra los intentos fallidos (axes, todas las IP) de las cuentas elegidas: pueden
+        intentar entrar de inmediato. Lo mismo que python manage.py axes_reset_username."""
+        from . import espera_login
+        for usuario in queryset:
+            espera_login.quitar_espera(usuario.get_username())
+            registro_seguridad.registrar('admin_quitar_espera', usuario_id=request.user.pk,
+                                         cuenta=usuario.pk)
+        total = queryset.count()
+        self.message_user(request, f'Se quitó la espera de inicio de sesión de {total} '
+                                   f'cuenta{"" if total == 1 else "s"}.', messages.SUCCESS)
     # Son la prueba de cuándo aceptó la persona: nadie las cambia a mano, ni el administrador
     readonly_fields = ('terminos_aceptados_en', 'datos_sensibles_aceptados_en')
 

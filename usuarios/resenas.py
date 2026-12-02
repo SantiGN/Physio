@@ -13,6 +13,7 @@ el promedio, salvo que el motivo sea "spam o reseña falsa".
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, Prefetch, Q
 
+from . import limites
 from .models import MOTIVOS_QUE_CUENTAN, Cita, ComentarioResena, Resena, Usuario
 
 # Reseñas por página en el perfil público y en "Mis reseñas"
@@ -30,6 +31,10 @@ class CitaNoCalificable(Exception):
 
 class ComentarioRepetido(Exception):
     """El paciente ya comentó esa reseña."""
+
+
+class LimiteDeResenas(Exception):
+    """Pasó el límite de reseñas o de comentarios (usuarios/limites.py). Trae el aviso."""
 
 
 def resenas_publicas(especialista):
@@ -99,12 +104,18 @@ def calificar(paciente, cita_pk, calificacion, comentario='', anonima=False):
     completada y que no tenga reseña. select_for_update "aparta" la cita: si
     el paciente envía el formulario dos veces seguidas, la segunda espera y ve
     que ya existe la reseña.
-    Lanza Cita.DoesNotExist si la cita no es suya y CitaNoCalificable si no se puede.
+    Lanza Cita.DoesNotExist si la cita no es suya, CitaNoCalificable si no se puede y
+    LimiteDeResenas si ya publicó RESENAS_POR_DIA reseñas en 24 horas.
     """
     with transaction.atomic():
+        # Aparta la cuenta: dos reseñas a la vez (de citas distintas) se revisan en fila
+        Usuario.objects.select_for_update().get(pk=paciente.pk)
         cita = Cita.objects.select_for_update().get(pk=cita_pk, paciente=paciente)
         if cita.estado != Cita.Estado.COMPLETADA or Resena.objects.filter(cita=cita).exists():
             raise CitaNoCalificable
+        suyas = Resena.objects.filter(cita__paciente=paciente)
+        if limites.cuantos_recientes(suyas, 'fecha', limites.DIA) >= limites.RESENAS_POR_DIA:
+            raise LimiteDeResenas(limites.AVISO_RESENAS)
         try:
             # atomic interno: si la base rechaza un duplicado, solo se deshace esto
             with transaction.atomic():
@@ -116,9 +127,17 @@ def calificar(paciente, cita_pk, calificacion, comentario='', anonima=False):
 
 
 def comentar(paciente, resena, texto):
-    """Guarda el comentario. La restricción única de la base evita duplicados."""
+    """Guarda el comentario. La restricción única de la base evita duplicados.
+
+    LimiteDeResenas si ya publicó COMENTARIOS_POR_HORA comentarios en la última hora.
+    """
     try:
         with transaction.atomic():
+            Usuario.objects.select_for_update().get(pk=paciente.pk)
+            suyos = ComentarioResena.objects.filter(paciente=paciente)
+            if (limites.cuantos_recientes(suyos, 'fecha', limites.HORA)
+                    >= limites.COMENTARIOS_POR_HORA):
+                raise LimiteDeResenas(limites.AVISO_COMENTARIOS)
             return ComentarioResena.objects.create(
                 resena=resena, paciente=paciente, comentario=texto)
     except IntegrityError:

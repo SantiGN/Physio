@@ -31,9 +31,12 @@
 /* Con el teclado (Tab), la hora enfocada no queda escondida debajo de la tarjeta */
 .calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 16px); }
 
-/* ===== Guía de Agendar cita (guia=True en includes/calendario.html) =====
+/* ===== Guía de Agendar cita y del perfil del especialista =====
    Lo pidió el profesor: la leyenda explica cada estado y la tarjeta trae los pasos.
-   Solo en Agendar cita; el perfil y Reprogramar se ven igual que antes. */
+   Agendar cita (guia=True en includes/calendario.html) y el "Calendario disponible" del
+   perfil (que también carga este archivo). Reprogramar se ve igual que antes.
+   Las reglas de .calendario-completo y .tarjeta-cita-fija no tocan el perfil: ahí no
+   existen esas clases. */
 
 /* Leyenda: el nombre del estado y, debajo, su explicación en letra más chica */
 .leyenda-explicada li { align-items: flex-start; }

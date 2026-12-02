@@ -274,11 +274,28 @@ class EntrarForm(AuthenticationForm):
 
         
 class RecuperarContrasenaForm(PasswordResetForm):
-    """Pide el correo para enviar el enlace de recuperación."""
+    """Pide el correo para enviar el enlace de recuperación.
+
+    Django busca las cuentas activas con ese correo y llama a send_mail() por cada una
+    (si no hay ninguna, no manda nada y la pantalla dice lo mismo). send_mail() usa
+    enviar_correo() (usuarios/correo.py): si el envío falla, la página no se cae.
+    """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['email'].label = 'Correo electrónico'
+
+    def send_mail(self, subject_template_name, email_template_name, context, from_email,
+                  to_email, html_email_template_name=None):
+        from django.template import loader
+
+        from .correo import enviar_correo
+        # El asunto en una sola línea (un salto de línea lo rechazaría el correo)
+        asunto = ' '.join(loader.render_to_string(subject_template_name, context).split())
+        texto = loader.render_to_string(email_template_name, context)
+        html = (loader.render_to_string(html_email_template_name, context)
+                if html_email_template_name else None)
+        enviar_correo(asunto, texto, to_email, html=html, tipo='recuperar_contrasena')
 
 
 class NuevaContrasenaForm(SetPasswordForm):
