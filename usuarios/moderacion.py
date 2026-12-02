@@ -26,7 +26,7 @@ from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from . import auditoria, citas
+from . import auditoria, citas, notificaciones
 from .almacen import borrar_archivo
 from .models import AccionModeracion, Incidencia, PerfilEspecialista, Usuario
 
@@ -112,6 +112,51 @@ class MotivoModeracionForm(forms.Form):
         widget=forms.Textarea(attrs={'rows': 4, 'maxlength': AccionModeracion.MAX_MOTIVO}),
         error_messages={'required': 'Escribe el motivo.',
                         'min_length': 'Explica el motivo con al menos 10 caracteres.'})
+
+
+# ===== Quitar foto desde el panel (sin reporte): motivo obligatorio =====
+
+# Lista cerrada de motivos. El texto es lo que lee el especialista en su aviso.
+OTRO = 'otro'
+MOTIVOS_FOTO = (
+    ('ofensiva', 'Lenguaje o imagen ofensiva'),
+    ('no_es_la_persona', 'No es una foto de la persona'),
+    ('datos_personales', 'Muestra datos personales'),
+    (OTRO, 'Otro'),
+)
+MAX_DETALLE_FOTO = 200
+MIN_DETALLE_FOTO = 10
+
+
+class MotivoQuitarFotoForm(forms.Form):
+    """Motivo para quitar una foto de perfil. Solo estos dos campos: a quién se le quita
+    lo decide el servidor. El texto libre solo se pide (y solo se usa) con "Otro"."""
+
+    motivo = forms.ChoiceField(
+        label='Motivo', choices=MOTIVOS_FOTO, widget=forms.RadioSelect,
+        error_messages={'required': 'Elige el motivo.',
+                        'invalid_choice': 'Elige uno de los motivos de la lista.'})
+    detalle = forms.CharField(
+        label='Si elegiste "Otro", explica el motivo', required=False, strip=True,
+        max_length=MAX_DETALLE_FOTO,
+        widget=forms.Textarea(attrs={'rows': 3, 'maxlength': MAX_DETALLE_FOTO}))
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get('motivo') == OTRO:
+            if len(datos.get('detalle', '')) < MIN_DETALLE_FOTO:
+                self.add_error('detalle', f'Si eliges "Otro", explica el motivo con al menos '
+                                          f'{MIN_DETALLE_FOTO} caracteres.')
+        else:
+            datos['detalle'] = ''  # con un motivo de la lista no se guarda texto libre
+        return datos
+
+
+def texto_motivo_foto(motivo, detalle=''):
+    """Lo que lee el especialista: el texto de la lista o, con "Otro", lo que se escribió."""
+    if motivo == OTRO:
+        return detalle.strip().rstrip('.')
+    return dict(MOTIVOS_FOTO)[motivo]
 
 
 def es_intocable(usuario):
@@ -200,27 +245,34 @@ def aplicar(incidencia_pk, accion, admin, motivo):
     return registro
 
 
-def quitar_foto_de_perfil(perfil_pk, admin):
+def quitar_foto_de_perfil(perfil_pk, admin, motivo, detalle=''):
     """Quitar la foto de un perfil desde el panel, sin que haya un reporte
     (botón del detalle del perfil y acción de la lista, en usuarios/admin.py).
 
     Igual que "Quitar foto" de un reporte: el campo queda vacío (el perfil vuelve a
     mostrar las iniciales) y el archivo se borra de la carpeta privada cuando la base
     confirma el cambio (on_commit: si algo falla, la foto no se pierde). Queda en el
-    registro de auditoría (quién y cuándo, nunca la imagen), que también se copia al
-    registro de seguridad. Aparta el perfil (select_for_update): si dos administradores
-    la quitan a la vez, el segundo ya no encuentra foto.
+    registro de auditoría (quién y cuándo, nunca la imagen ni el motivo: decisión del
+    equipo, la auditoría no cambia), que también se copia al registro de seguridad.
+    Aparta el perfil (select_for_update): si dos administradores la quitan a la vez, el
+    segundo ya no encuentra foto.
+    motivo: una clave de MOTIVOS_FOTO (ya revisada con MotivoQuitarFotoForm); detalle:
+    el texto libre de "Otro". Al especialista le llega el aviso "Foto de perfil
+    retirada" con el motivo y un enlace a Mi perfil, en la misma transacción.
     Devuelve True si la quitó y False si el perfil ya no tenía foto.
     La vista revisa antes que `admin` sea el Administrador con el doble factor verificado.
     """
+    texto = texto_motivo_foto(motivo, detalle)
     with transaction.atomic():
-        perfil = PerfilEspecialista.objects.select_for_update().get(pk=perfil_pk)
+        perfil = (PerfilEspecialista.objects.select_for_update().select_related('usuario')
+                  .get(pk=perfil_pk))
         if not perfil.foto:
             return False
         anterior = perfil.foto
         perfil.foto = ''
         perfil.save(update_fields=['foto'])
         auditoria.registrar(admin, auditoria.Accion.QUITAR_FOTO, perfil)
+        notificaciones.foto_retirada(perfil.usuario, texto)
         transaction.on_commit(lambda: borrar_archivo(anterior))
     return True
 

@@ -1548,6 +1548,8 @@ class Notificacion(models.Model):
         MENSAJE = 'mensaje', 'Mensaje nuevo'
         VERIFICACION_APROBADA = 'verificacion_aprobada', 'Verificación aprobada'
         VERIFICACION_RECHAZADA = 'verificacion_rechazada', 'Verificación rechazada'
+        # El Administrador quitó la foto de perfil desde el panel (con el motivo)
+        FOTO_RETIRADA = 'foto_retirada', 'Foto de perfil retirada'
         CODIGO = 'codigo', 'Código de descuento'
         # Solo para el Administrador: se ven en la portada del panel ("Novedades")
         SOLICITUD_VERIFICACION = 'solicitud_verificacion', 'Solicitud de verificación nueva'

@@ -42,7 +42,7 @@ from .models import (
 )
 from .tests import (
     CONTRASENA, CarpetaTemporalMixin, CitasBase, crear_cita, crear_especialista,
-    imagen_en_memoria,
+    imagen_en_memoria, limites_fijos,
 )
 
 
@@ -131,6 +131,7 @@ class IpRealEnAxesTests(TestCase):
 
 # ===== 9. Muchas peticiones seguidas =====
 
+@limites_fijos
 @override_settings(LIMITE_GENERAL_ACTIVO=True)
 class InundacionTests(TestCase):
     def setUp(self):
@@ -174,6 +175,7 @@ class InundacionTests(TestCase):
             self.assertEqual(self.client.get(reverse('ayuda')).status_code, 200)
 
 
+@limites_fijos
 class LimitesDesdeElEnvTests(TestCase):
     """LIMITE_PETICIONES_POR_MINUTO, REGISTRO_MAX_POR_HORA, ENTRAR_MAX_POR_IP y
     RECUPERAR_MAX_POR_HORA se leen del .env, con los valores de siempre por defecto."""
@@ -186,7 +188,7 @@ class LimitesDesdeElEnvTests(TestCase):
         codigo = Path(settings.BASE_DIR, 'config', 'settings.py').read_text('utf-8')
         for nombre, defecto in (('LIMITE_PETICIONES_POR_MINUTO', 240),
                                 ('REGISTRO_MAX_POR_HORA', 10), ('ENTRAR_MAX_POR_IP', 20),
-                                ('RECUPERAR_MAX_POR_HORA', 5)):
+                                ('RECUPERAR_MAX_POR_HORA', 5), ('AYUDA_MAX_POR_HORA', 5)):
             with self.subTest(nombre=nombre):
                 self.assertIn(f"{nombre} = config('{nombre}', default={defecto}, cast=int)",
                               codigo)
@@ -209,6 +211,23 @@ class LimitesDesdeElEnvTests(TestCase):
             self.assertNotEqual(self.client.post(reverse('registro_paciente'), {})
                                 .status_code, 429)
 
+    # feature/pendientes-demo: los formularios de Ayuda también se ajustan desde el .env
+    @override_settings(AYUDA_MAX_POR_HORA=2)
+    def test_ayuda_usa_el_valor_de_settings(self):
+        for nombre, url in (('incidencia', reverse('reportar_incidencia', args=['otro'])),
+                            ('olvide_usuario', reverse('olvide_usuario')),
+                            ('seguimiento', reverse('seguimiento_reporte'))):
+            with self.subTest(formulario=nombre):
+                for _ in range(2):
+                    self.assertNotEqual(self.client.post(url, {}).status_code, 429)
+                self.assertEqual(self.client.post(url, {}).status_code, 429)
+
+    @override_settings(AYUDA_MAX_POR_HORA=100)
+    def test_ayuda_con_valor_alto_deja_pasar_a_un_salon(self):
+        url = reverse('olvide_usuario')
+        for _ in range(40):
+            self.assertNotEqual(self.client.post(url, {}).status_code, 429)
+
 
 # ===== 1 y 9. Fuerza bruta al login desde muchas IP: espera creciente =====
 
@@ -225,6 +244,7 @@ def fallos_de(usuario, cuantos, hace_segundos=0):
 
 
 @override_settings(DETRAS_DE_CLOUDFLARE=True)
+@limites_fijos
 class EsperaCrecienteTests(TestCase):
     """Ataque: probar contraseñas contra UNA cuenta cambiando de IP (así axes, que bloquea
     usuario + IP tras 5 fallos, nunca bloquea). Defensa: espera creciente por usuario,
@@ -347,6 +367,7 @@ class EsperaCrecienteTests(TestCase):
 
 
 @override_settings(DETRAS_DE_CLOUDFLARE=True)
+@limites_fijos
 class EsperaEnElPanelTests(TestCase):
     """El inicio de sesión del panel interno tiene la misma espera, y el doble factor
     se sigue pidiendo aunque el navegador sea conocido."""
@@ -535,6 +556,7 @@ ENLACE = re.compile(r'(https?://[^\s"<]+/recuperar-contrasena/[^\s"<]+/[^\s"<]+/
 
 
 @override_settings(SITIO_URL='https://physio.example')
+@limites_fijos
 class RecuperarContrasenaTests(TestCase):
     def setUp(self):
         cache.clear()

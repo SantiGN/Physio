@@ -5,7 +5,7 @@ Ayuda:
 - "Olvidé mi usuario": manda el usuario por correo. Siempre muestra el mismo
   mensaje, exista o no la cuenta, para no revelar qué correos están registrados.
 - Formulario de incidencia ("Cuéntanos qué pasó") y confirmación con folio.
-- Límite: ENVIOS_MAX_POR_HORA envíos por IP en una hora, por separado para
+- Límite: AYUDA_MAX_POR_HORA envíos (settings, ajustable desde el .env) por IP en una hora, por separado para
   incidencias y para "Olvidé mi usuario".
 
 Soporte (solo rol soporte; otro rol: 403; sin sesión: a Entrar):
@@ -37,9 +37,9 @@ from . import doble_factor, limites, notificaciones
 from .correo import enviar_correo
 from .models import ImagenIncidencia, Incidencia, Usuario
 
-# Envíos máximos por IP en una hora (incidencias y "Olvidé mi usuario", cada uno
-# con su propio contador). El número vive en usuarios/limites.py.
-ENVIOS_MAX_POR_HORA = limites.INCIDENCIAS_POR_HORA_POR_IP
+# Envíos máximos por IP en una hora (incidencias, "Olvidé mi usuario" y seguimiento,
+# cada uno con su propio contador): AYUDA_MAX_POR_HORA en config/settings.py, que se
+# ajusta desde el .env (por defecto 5). Se lee en cada envío, no al arrancar.
 AVISO_DEMASIADOS_ENVIOS = 'Hiciste demasiados envíos. Intenta de nuevo en una hora.'
 
 
@@ -66,14 +66,14 @@ CLAVE_FOLIO = 'ayuda_folio'
 
 
 def supero_el_limite(request, nombre):
-    """Suma un envío al contador de esta IP. True si ya pasó de ENVIOS_MAX_POR_HORA.
+    """Suma un envío al contador de esta IP. True si ya pasó de AYUDA_MAX_POR_HORA.
 
     Igual que en Recuperar contraseña: se cuenta cada envío del formulario (sea
     válido o no), así nadie puede hacer intentos sin límite.
     """
     clave = f'{nombre}:{obtener_ip(request)}'
     cache.add(clave, 0, timeout=3600)  # crea el contador (1 hora) solo la primera vez
-    return cache.incr(clave) > ENVIOS_MAX_POR_HORA
+    return cache.incr(clave) > settings.AYUDA_MAX_POR_HORA
 
 
 # ===== Ayuda (pública) =====
@@ -220,7 +220,7 @@ class SeguimientoReporteView(View):
 
     - Si no coincide el par, siempre el mismo aviso: no se puede averiguar qué folios
       existen ni qué correos los enviaron.
-    - Límite de ENVIOS_MAX_POR_HORA consultas por IP.
+    - Límite de AYUDA_MAX_POR_HORA consultas por IP.
     - Solo se muestran folio, tipo, fecha y estado (ni descripción ni notas).
     """
 

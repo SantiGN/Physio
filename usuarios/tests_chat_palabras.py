@@ -58,13 +58,18 @@ class ListaBase(TestCase):
         self.addCleanup(carpeta.cleanup)
         self.archivo = Path(carpeta.name) / 'palabras_marcadas.txt'
         self.enterContext(override_settings(PALABRAS_MARCADAS_ARCHIVO=self.archivo))
+        # Fecha fija de inicio (14/nov/2023) que cada escritura adelanta 5 segundos
+        self.fecha_ns = 1_700_000_000 * 1_000_000_000
         self.escribir(LISTA)
 
     def escribir(self, texto, codificacion='utf-8'):
         self.archivo.write_bytes(texto.encode(codificacion))
-        # La fecha cambia aunque el tamaño no (Windows puede redondear la hora)
-        info = self.archivo.stat()
-        os.utime(self.archivo, ns=(info.st_atime_ns, info.st_mtime_ns + 5_000_000_000))
+        # La fecha del archivo se pone a mano y SIEMPRE es distinta de la anterior. Antes
+        # se sumaban 5 s a la fecha que ponía Windows, pero Windows la toma de un reloj que
+        # avanza a saltos (~15 ms): dos escrituras seguidas podían quedar con la misma
+        # fecha y el mismo tamaño, y la lista no se recargaba (la prueba fallaba a veces).
+        self.fecha_ns += 5_000_000_000
+        os.utime(self.archivo, ns=(self.fecha_ns, self.fecha_ns))
 
 
 # ===== La lista y cómo se compara =====

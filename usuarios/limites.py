@@ -48,16 +48,13 @@ COMENTARIOS_POR_HORA = 10
 REPORTES_POR_DIA = 5
 
 # Incidencias de Ayuda enviadas CON sesión, en 24 horas. Sin sesión se aplica el
-# límite por IP (INCIDENCIAS_POR_HORA_POR_IP), que también cuenta para quien tiene sesión.
+# límite por IP (AYUDA_MAX_POR_HORA en settings), que también cuenta para quien tiene sesión.
 INCIDENCIAS_POR_DIA = 5
 
 # Envíos de título y cédula (RF-04) en 24 horas. Además, nunca hay dos en revisión a la vez.
 SOLICITUDES_VERIFICACION_POR_DIA = 3
 
 # ===== Por IP (caché) =====
-
-# Ayuda: incidencias, "Olvidé mi usuario" y seguimiento, cada uno con su contador
-INCIDENCIAS_POR_HORA_POR_IP = 5
 
 # Recuperar contraseña: además del límite por IP (RECUPERAR_MAX_POR_HORA en settings),
 # máximo esta cantidad de correos a la MISMA dirección por hora. Así nadie usa la app
@@ -68,7 +65,9 @@ RECUPERAR_POR_CORREO_POR_HORA = 3
 # salón entero detrás de la misma IP de la escuela) se ajustan desde el .env y viven en
 # config/settings.py:
 #   LIMITE_PETICIONES_POR_MINUTO (todas las páginas, 240), REGISTRO_MAX_POR_HORA (10),
-#   ENTRAR_MAX_POR_IP (20 cada 5 minutos) y RECUPERAR_MAX_POR_HORA (5).
+#   ENTRAR_MAX_POR_IP (20 cada 5 minutos), RECUPERAR_MAX_POR_HORA (5) y
+#   AYUDA_MAX_POR_HORA (5 por formulario de Ayuda: incidencias, "Olvidé mi usuario" y
+#   seguimiento, cada uno con su contador).
 # La espera creciente por usuario en Entrar está en usuarios/espera_login.py.
 
 # ===== Avisos amables (se muestran tal cual) =====

@@ -242,7 +242,9 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
         ] + super().get_urls()
 
     def vista_quitar_foto(self, request, pk):
-        """Botón del detalle. GET: pantalla de confirmación. POST con CSRF: la quita."""
+        """Botón del detalle. GET: pantalla de confirmación con el motivo. POST con CSRF y
+        un motivo válido: la quita. Sin motivo (o "Otro" sin explicar): la misma pantalla
+        con el error (400) y la foto sigue."""
         if not self.puede_quitar_foto(request):
             raise PermissionDenied
         perfil = PerfilEspecialista.objects.select_related('usuario').filter(pk=pk).first()
@@ -253,13 +255,18 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
             self.message_user(request, 'Este perfil no tiene foto.', messages.INFO)
             return redirect(url_perfil)
         if request.method == 'POST':
-            self.quitar_fotos(request, [perfil])
-            return redirect(url_perfil)
+            form = moderacion.MotivoQuitarFotoForm(request.POST)
+            if form.is_valid():
+                self.quitar_fotos(request, [perfil], form.cleaned_data)
+                return redirect(url_perfil)
+            return self.pantalla_quitar_foto(request, [perfil], cancelar=url_perfil,
+                                             form=form, status=400)
         return self.pantalla_quitar_foto(request, [perfil], cancelar=url_perfil)
 
     @admin.action(description='Quitar foto de perfil', permissions=['quitar_foto'])
     def quitar_foto(self, request, queryset):
-        """Acción de la lista: primero la confirmación, luego se quitan."""
+        """Acción de la lista: primero la confirmación (con el motivo), luego se quitan.
+        El mismo motivo vale para todos los perfiles elegidos."""
         if not self.puede_quitar_foto(request):
             raise PermissionDenied
         con_foto = [perfil for perfil in queryset.select_related('usuario') if perfil.foto]
@@ -267,22 +274,32 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
             self.message_user(request, 'Ninguno de los perfiles elegidos tiene foto.',
                               messages.WARNING)
             return None
+        form = None
         if 'confirmar' in request.POST:
-            self.quitar_fotos(request, con_foto)
-            return None  # None = vuelve a la lista
+            form = moderacion.MotivoQuitarFotoForm(request.POST)
+            if form.is_valid():
+                self.quitar_fotos(request, con_foto, form.cleaned_data)
+                return None  # None = vuelve a la lista
         return self.pantalla_quitar_foto(request, con_foto, cancelar=request.get_full_path(),
-                                         en_lista=True)
+                                         en_lista=True, form=form,
+                                         status=400 if form is not None else 200)
 
-    def quitar_fotos(self, request, perfiles):
-        """Quita la foto de cada perfil (moderacion.quitar_foto_de_perfil) y lo anota en el
-        historial del panel y en el registro de seguridad (solo números, nunca la imagen)."""
+    def quitar_fotos(self, request, perfiles, datos):
+        """Quita la foto de cada perfil (moderacion.quitar_foto_de_perfil, que también avisa
+        al especialista) y lo anota en el historial del panel y en el registro de seguridad
+        (números y la clave del motivo de la lista; nunca la imagen ni el texto libre).
+        datos: cleaned_data de MotivoQuitarFotoForm."""
+        motivo, detalle = datos['motivo'], datos['detalle']
+        texto_lista = dict(moderacion.MOTIVOS_FOTO)[motivo]
         quitadas = 0
         for perfil in perfiles:
-            if moderacion.quitar_foto_de_perfil(perfil.pk, request.user):
+            if moderacion.quitar_foto_de_perfil(perfil.pk, request.user, motivo, detalle):
                 quitadas += 1
-                self.log_change(request, perfil, 'Foto de perfil quitada por el administrador.')
+                self.log_change(request, perfil, 'Foto de perfil quitada por el administrador. '
+                                                 f'Motivo: {texto_lista}.')
                 registro_seguridad.registrar('admin_quitar_foto', logging.INFO,
-                                             request=request, perfil_id=perfil.pk)
+                                             request=request, perfil_id=perfil.pk,
+                                             motivo=motivo)
         if quitadas:
             self.message_user(request, f'Se quitó la foto de {quitadas} perfil(es). Ahora se '
                                        'muestran sus iniciales.', messages.SUCCESS)
@@ -290,7 +307,8 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
             self.message_user(request, f'{len(perfiles) - quitadas} perfil(es) ya no tenían '
                                        'foto y no cambiaron.', messages.WARNING)
 
-    def pantalla_quitar_foto(self, request, perfiles, cancelar, en_lista=False):
+    def pantalla_quitar_foto(self, request, perfiles, cancelar, en_lista=False, form=None,
+                             status=200):
         return TemplateResponse(request, 'admin/usuarios/perfilespecialista/quitar_foto.html', {
             **self.admin_site.each_context(request),
             'title': 'Quitar foto de perfil',
@@ -299,7 +317,8 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
             'en_lista': en_lista,  # True: viene de la lista y hay que reenviar las casillas
             'action_checkbox_name': ACTION_CHECKBOX_NAME,
             'cancelar': cancelar,
-        })
+            'form': form or moderacion.MotivoQuitarFotoForm(),
+        }, status=status)
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad', 'municipio')
 

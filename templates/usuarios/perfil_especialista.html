@@ -192,7 +192,10 @@
         </button>
       </div>
 
-      {# Las mismas explicaciones y pasos que Agendar cita (mismos includes, mismos textos) #}
+      {% comment %}
+        La misma leyenda que Agendar cita (mismo include, mismos textos). Los pasos de la
+        tarjeta sí cambian (pasos_arriba): aquí la fecha y la hora se eligen arriba.
+      {% endcomment %}
       {% include 'includes/calendario_leyenda.html' with explicar=True %}
       {# En la vista previa no hay a dónde ir: un perfil sin verificar no tiene página de citas #}
       {% if es_vista_previa %}
@@ -200,7 +203,7 @@
       {% else %}
         <p class="calendario-mas"><a href="{{ url_agendar }}">Ver más horarios</a></p>
         {# Tarjeta con el horario elegido y el botón, debajo de "Ver más horarios" #}
-        {% include 'includes/barra_cita.html' with nota=True pasos=True %}
+        {% include 'includes/barra_cita.html' with nota=True pasos=True pasos_arriba=True %}
         {% include 'includes/calendario_mes.html' %}
       {% endif %}
     {% endif %}

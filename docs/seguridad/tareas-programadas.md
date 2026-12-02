@@ -2,20 +2,23 @@
 
 Dos tareas, cada una con su script en `scripts/`:
 
-| Tarea | Script | Cuándo |
+| Tarea (en el Programador de tareas) | Script | Cuándo |
 | --- | --- | --- |
-| Recordatorios de citas de mañana | `scripts\tarea_recordatorios.ps1` | Una vez al día, por ejemplo 9:00 |
-| Respaldo de base y carpeta privada | `scripts\tarea_respaldo.ps1` | Una vez al día, por ejemplo 2:00 (o cuando la computadora esté prendida) |
+| `\Physio\Recordatorios de citas` | `scripts\tarea_recordatorios.ps1` | Cada 15 minutos |
+| `\Physio\Respaldo diario` | `scripts\tarea_respaldo.ps1` | Todos los días a las 2:30 (cámbialo con `-HoraRespaldo`) |
 
-Los dos agregan lo que pasó a `registros\tareas.log` (carpeta ignorada por git).
+Los dos usan el Python del `venv` del proyecto y agregan lo que pasó a
+`registros\tareas.log` (carpeta ignorada por git).
 
-**Recordatorios sin duplicados:** si la tarea corre dos veces el mismo día (o la corres a
-mano), nadie recibe el recordatorio repetido. Cada cita guarda, por separado para el
-paciente y el especialista, para qué fecha y hora ya se avisó, y el envío se "aparta" con
-un `UPDATE` condicional antes de mandar el correo (`usuarios/notificaciones.py`). Hay
-pruebas de esto (`tests_seguridad_2.RecordatoriosTests`).
+**Recordatorios sin duplicados:** la tarea corre cada 15 minutos, pero nadie recibe el
+recordatorio repetido. Cada cita guarda, por separado para el paciente y el especialista,
+para qué fecha y hora ya se avisó, y el envío se "aparta" con un `UPDATE` condicional
+antes de mandar el correo (`usuarios/notificaciones.py`). Hay pruebas de esto
+(`tests_seguridad_2.RecordatoriosTests`). Correrla seguido sirve para que una cita
+confirmada hoy para mañana reciba su recordatorio el mismo día, y para reintentar pronto si
+falló el correo.
 
-## Antes: pruébalos a mano
+## 1. Pruébalos a mano
 
 En PowerShell, desde la carpeta del proyecto:
 
@@ -26,43 +29,81 @@ Get-Content .\registros\tareas.log -Tail 20
 ```
 
 `-ExecutionPolicy Bypass` solo aplica a esa ejecución; no cambia la configuración de Windows.
+Cada corrida deja en la bitácora una línea `inicio` y otra `fin (codigo N)`: `codigo 0`
+quiere decir que salió bien.
 
-## Crear la tarea (hazlo una vez por cada script)
+## 2. Regístralas con el script
 
-1. Pulsa Inicio, escribe **Programador de tareas** y ábrelo.
-2. A la derecha: **Crear tarea...** (no "Crear tarea básica").
-3. Pestaña **General**:
-   - Nombre: `Physio - recordatorios` (o `Physio - respaldo`).
-   - Marca **Ejecutar tanto si el usuario inició sesión como si no** (Windows pedirá tu
-     contraseña de Windows al guardar).
-   - **No** marques "Ejecutar con los privilegios más altos": no hace falta.
-4. Pestaña **Desencadenadores** → **Nuevo...**:
-   - **Diariamente**, a las 9:00 (recordatorios) o 2:00 (respaldo). Aceptar.
-5. Pestaña **Acciones** → **Nuevo...**:
-   - Acción: **Iniciar un programa**.
-   - Programa o script: `powershell.exe`
-   - Agregar argumentos (con las comillas):
-     ```
-     -NoProfile -ExecutionPolicy Bypass -File "D:\Tareas unitec 7mo cuatri\PROYECTO FISIOTERAPIA\Physio\scripts\tarea_recordatorios.ps1"
-     ```
-     (para el respaldo, termina en `tarea_respaldo.ps1`)
-   - Iniciar en: `D:\Tareas unitec 7mo cuatri\PROYECTO FISIOTERAPIA\Physio`
-6. Pestaña **Condiciones**: en una laptop, quita **Iniciar la tarea solo si el equipo está
-   conectado a la corriente alterna**.
-7. Pestaña **Configuración**:
-   - Marca **Ejecutar la tarea lo antes posible después de perder un inicio programado**
-     (si la computadora estaba apagada a esa hora).
-   - **Detener la tarea si se ejecuta durante más de**: 1 hora.
-   - **Si la tarea ya se está ejecutando**: **No iniciar una instancia nueva**.
-8. **Aceptar** y escribe tu contraseña de Windows.
-9. Pruébala: clic derecho sobre la tarea → **Ejecutar**. La columna "Resultado de la última
-   ejecución" debe decir `(0x0)`. Revisa `registros\tareas.log`.
+Primero **lee** `scripts\registrar_tareas.ps1` (es corto). Luego, en PowerShell normal
+(no hace falta "Ejecutar como administrador"), desde la carpeta del proyecto:
 
-Si cambias la carpeta del proyecto de lugar, edita la acción con la ruta nueva.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\registrar_tareas.ps1
+```
+
+- Crea (o reemplaza, si ya existían) las dos tareas en la carpeta **Physio** del
+  Programador de tareas, a nombre de tu usuario de Windows.
+- Por defecto corren **solo mientras tienes tu sesión de Windows abierta** (no pide
+  contraseña). Para que corran aunque no hayas entrado a Windows:
+  `.\scripts\registrar_tareas.ps1 -AunqueNoHayaSesion` (pide tu contraseña de Windows una
+  vez; la guarda Windows, no el script).
+- Otra hora para el respaldo: `.\scripts\registrar_tareas.ps1 -HoraRespaldo 03:00`.
+- Si la laptop estaba apagada a la hora del respaldo, corre en cuanto se prenda.
+- Si una corrida sigue en marcha, no se inicia otra encima.
+- Si mueves la carpeta del proyecto, vuelve a correr el script.
+
+Para borrarlas: `.\scripts\quitar_tareas.ps1` (solo borra esas dos; no toca respaldos ni la
+bitácora).
+
+## 3. Comprueba que corrieron
+
+**En el Programador de tareas** (Inicio → escribe *Programador de tareas*):
+
+1. A la izquierda, abre **Biblioteca del Programador de tareas → Physio**.
+2. En la lista, mira cada tarea:
+   - **Hora de la última ejecución**: cuándo corrió por última vez.
+   - **Resultado de la última ejecución**: `La operación se completó correctamente. (0x0)`
+     es éxito. Cualquier otro número es que falló (ver abajo).
+   - **Hora de la próxima ejecución**: cuándo vuelve a correr.
+3. Para probarla sin esperar: clic derecho sobre la tarea → **Ejecutar**, espera unos
+   segundos y presiona **F5** (Actualizar).
+4. Pestaña **Historial** (abajo): cada inicio y fin. Si dice *"El historial está
+   deshabilitado"*, actívalo en el panel derecho: **Habilitar historial de todas las
+   tareas** (pide permisos de administrador; es opcional, la bitácora basta).
+
+**Desde PowerShell:**
+
+```powershell
+Get-ScheduledTask -TaskPath '\Physio\' | Get-ScheduledTaskInfo |
+    Format-Table TaskName, LastRunTime, LastTaskResult, NextRunTime -AutoSize
+Start-ScheduledTask -TaskPath '\Physio\' -TaskName 'Recordatorios de citas'   # correrla ya
+Get-Content .\registros\tareas.log -Tail 20
+```
+
+`LastTaskResult` igual a `0` es éxito. `267011` (0x41303) quiere decir que todavía no ha
+corrido nunca.
+
+## 4. Si falló: dónde ver por qué
+
+1. **`registros\tareas.log`** (lo primero): la salida completa del comando. Busca la línea
+   `fin (codigo N)` con N distinto de 0 y lee lo que está justo arriba (por ejemplo, el
+   error de la base de datos o de `mariadb-dump`).
+2. **Resultado de la última ejecución** en el Programador de tareas:
+   - `0x1`: el comando de Django terminó con error → ver `tareas.log`.
+   - `0x2` o `0x80070002`: no encontró un archivo → la carpeta del proyecto se movió o
+     falta el `venv`; vuelve a correr `registrar_tareas.ps1`.
+   - `0x41301`: sigue corriendo. `0x41306`: se detuvo por pasar del tiempo límite
+     (1 hora el respaldo, 10 minutos los recordatorios).
+3. Si `tareas.log` no tiene ninguna línea nueva a esa hora, la tarea ni siquiera empezó:
+   revisa la pestaña **Historial** de la tarea y que la carpeta del proyecto exista.
+4. Los errores de correo **no** aparecen como falla de la tarea (la app no se cae si
+   Gmail falla): búscalos en `registros\seguridad.log` (`correo_fallido`) y prueba con
+   `python manage.py probar_correo tu-correo@ejemplo.com`.
 
 ## Notas
 
-- El correo sigue saliendo por consola: en `tareas.log` verás el texto del recordatorio.
-  Al contratar un proveedor de correo, solo cambia `MAILERS` en `config/settings.py`.
+- Sin `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD` en el `.env`, el correo sale por consola:
+  en `tareas.log` verás el texto del recordatorio. Pasos para Gmail en `PRESENTACION.md`.
 - La tarea usa el `.env` del proyecto como siempre: no hay que copiar nada.
-- Para quitar una tarea: clic derecho → **Eliminar**.
+- Con la opción por defecto (solo con sesión abierta) puede aparecer un instante una
+  ventana de PowerShell cada 15 minutos.

@@ -126,6 +126,7 @@ LIMITE_PETICIONES_POR_MINUTO=4000
 REGISTRO_MAX_POR_HORA=150
 ENTRAR_MAX_POR_IP=200
 RECUPERAR_MAX_POR_HORA=40
+AYUDA_MAX_POR_HORA=100
 ```
 
 | Variable | Normal | Demo | Por qué |
@@ -134,12 +135,13 @@ RECUPERAR_MAX_POR_HORA=40
 | `REGISTRO_MAX_POR_HORA` | 10 | 150 | 40 cuentas nuevas; cada envío con errores también cuenta |
 | `ENTRAR_MAX_POR_IP` (cada 5 min) | 20 | 200 | 40 personas entrando al mismo tiempo, con contraseñas mal escritas |
 | `RECUPERAR_MAX_POR_HORA` | 5 | 40 | Por si varios prueban "Olvidé mi contraseña" |
+| `AYUDA_MAX_POR_HORA` | 5 | 100 | Cada formulario de Ayuda (incidencia, "Olvidé mi usuario", seguimiento) lleva su contador; 40 personas, y un envío con errores (o sin foto válida) también cuenta |
 
 Lo que **no** cambia: axes sigue bloqueando cada pareja usuario + IP a los 5 fallos (un
 compañero que falla no bloquea a los demás), la espera creciente por usuario, los límites
-por cuenta (chat, reseñas...) y los 3 correos por hora a la misma dirección. Ojo: los
-formularios de Ayuda siguen con 5 envíos por hora por IP (`INCIDENCIAS_POR_HORA_POR_IP`
-en `usuarios/limites.py`). Después de la demo, borra esas líneas del `.env`.
+por cuenta (chat, reseñas...), las 5 incidencias en 24 horas por cuenta con sesión y los
+3 correos por hora a la misma dirección. Después de la demo, borra esas líneas del `.env`
+y reinicia el servidor (los valores se leen al arrancar).
 
 ## Si alguien queda esperando para entrar
 
@@ -173,12 +175,38 @@ muchas conexiones lentas a propósito lo saturan. `scripts\servir.ps1` corre
 | Dirección | solo `127.0.0.1` | Desde fuera solo se llega por el túnel (o por la wifi con `-Red`) |
 | Errores | nunca se mandan al navegador | Igual que `DEBUG=False` |
 
-## Correo de verdad (Restablecer contraseña)
+## Correo de verdad (Gmail)
 
-Si el `.env` tiene `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD`, los correos se mandan por
-Gmail (TLS, puerto 587). Si no, salen en la terminal como antes. Pasos en
-`.env.example`. Si Gmail falla, la página no se cae: queda `correo_fallido` en
-`registros/seguridad.log` (sin la dirección ni la contraseña).
+Si el `.env` tiene `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD`, los correos (restablecer
+contraseña, "Olvidé mi usuario", recordatorios) se mandan por Gmail (TLS, puerto 587).
+Si no, salen en la terminal como antes. Si Gmail falla, la página no se cae: queda
+`correo_fallido` en `registros/seguridad.log` (sin la dirección ni la contraseña).
+
+Configurarlo (una sola vez, mejor con una cuenta de Gmail solo para el proyecto):
+
+1. Entra a esa cuenta en <https://myaccount.google.com/security> y activa la
+   **Verificación en dos pasos** (sin ella Google no deja crear contraseñas de aplicación).
+2. Abre <https://myaccount.google.com/apppasswords>, escribe un nombre (por ejemplo
+   `Physio`) y presiona **Crear**. Copia las 16 letras que aparecen (solo se ven una vez).
+3. En tu `.env` (no en `.env.example`) pon, sin espacios entre las letras:
+   ```
+   EMAIL_HOST_USER=la-cuenta@gmail.com
+   EMAIL_HOST_PASSWORD=las16letrasjuntas
+   ```
+4. Pruébalo (el comando lee el `.env` al arrancar, no hace falta reiniciar nada más):
+   ```powershell
+   venv\Scripts\activate
+   python manage.py probar_correo otra-direccion@ejemplo.com
+   ```
+   Dice qué servidor y qué cuenta usa (nunca la contraseña) y termina con
+   **"Correo enviado"** o con **"NO se envió el correo"** y el motivo (contraseña
+   rechazada, sin internet, puerto bloqueado...). Si dice "Correo de consola", te faltó
+   alguna de las dos líneas del paso 3.
+5. Si el servidor ya estaba corriendo, reinícialo para que use el correo nuevo.
+
+Si la red de la escuela bloquea el puerto 587, `probar_correo` dirá que el servidor no
+respondió: prueba con los datos del celular. Si cambias la contraseña de la cuenta de
+Google, las contraseñas de aplicación dejan de servir: crea otra.
 
 ## Qué protege la app (para explicarlo en la presentación)
 

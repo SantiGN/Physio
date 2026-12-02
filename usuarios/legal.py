@@ -230,7 +230,9 @@ CLAUSULAS_TERMINOS = [
         'El Administrador también puede quitar una foto de perfil que no cumpla estos '
         'términos aunque nadie la haya reportado. La foto se borra, el perfil muestra tus '
         'iniciales y queda anotado quién la quitó y cuándo (no se guarda una copia de la '
-        'imagen). Puedes subir otra desde Mi perfil.',
+        'imagen). Te llega un aviso en tus notificaciones con el motivo (lenguaje o imagen '
+        'ofensiva, no es una foto tuya, muestra datos personales u otro explicado por el '
+        'Administrador). Puedes subir otra desde Mi perfil.',
     )),
     Clausula('Reseñas y comentarios', (
         'Cualquier persona, con o sin cuenta, puede ver las reseñas del perfil de un '
@@ -368,7 +370,8 @@ CLAUSULAS_PRIVACIDAD = [
         'guarda una copia del mensaje.',
         'De los avisos de la aplicación (notificaciones): para quién es, de qué tipo, el texto '
         'del aviso (nombres, fecha y hora de la cita o el código; en los de reportes e '
-        'incidencias, solo el folio, el tipo y, en un reporte de usuario, el motivo), si ya lo '
+        'incidencias, solo el folio, el tipo y, en un reporte de usuario, el motivo; en el de '
+        'foto de perfil retirada, el motivo que eligió o escribió el Administrador), si ya lo '
         'leíste, cuándo se creó y de qué cita, conversación, código o incidencia habla. De cada '
         'incidencia, además, qué cuenta de Soporte la escaló al administrador. De cada cita, además, para qué fecha '
         'y hora ya se envió el recordatorio por correo.',
