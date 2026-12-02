@@ -115,8 +115,9 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         self.assertIn('text-transform: uppercase', regla_css('.calendario-fecha::first-letter'))
 
     def test_leyenda_una_sola_vez_arriba_de_la_lista(self):
-        self.assertEqual(self.html.count('class="leyenda'), 1)
-        self.assertLess(self.html.index('class="leyenda'), self.html.index('data-barra-cita'))
+        leyenda = 'class="leyenda leyenda-explicada"'
+        self.assertEqual(self.html.count(leyenda), 1)
+        self.assertLess(self.html.index(leyenda), self.html.index('data-barra-cita'))
         self.assertLess(self.html.index('data-barra-cita'),
                         self.html.index('class="calendario-seccion"'))
 
