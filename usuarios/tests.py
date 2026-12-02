@@ -659,10 +659,11 @@ class RecuperarContrasenaTests(TestCase):
 
         self.assertEqual(len(mail.outbox), 1)
         correo = mail.outbox[0]
-        self.assertEqual(correo.subject, 'Restablece tu contraseña')
+        self.assertEqual(correo.subject, 'Physio: restablece tu contraseña')
         self.assertIn('Hola Ana:', correo.body)
 
-        enlace = re.search(r'http://testserver(\S+)', correo.body).group(1)
+        # El enlace usa SITIO_URL, no el dominio de la petición (chore/seguridad-3)
+        enlace = re.search(re.escape(settings.SITIO_URL) + r'(\S+)', correo.body).group(1)
         respuesta = self.client.get(enlace, follow=True)
         self.assertContains(respuesta, 'Crea tu nueva contraseña')
         self.assertContains(respuesta, 'Confirma tu contraseña nueva')

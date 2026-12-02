@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from django.conf import settings
 
+from . import limites
 from .agenda import DIAS_CALENDARIO
 from .chat import MAX_MENSAJES_POR_MINUTO
 from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
@@ -183,7 +184,8 @@ CLAUSULAS_TERMINOS = [
         'especialista solo puede responder las conversaciones que ya existen. Solo las dos '
         'personas de la conversación pueden leerla y escribir en ella. Cada mensaje puede '
         f'tener hasta {MAX_MENSAJE} caracteres y cada persona puede enviar como máximo '
-        f'{MAX_MENSAJES_POR_MINUTO} mensajes por minuto. Si el especialista deja de estar '
+        f'{MAX_MENSAJES_POR_MINUTO} mensajes por minuto y {limites.MENSAJES_POR_DIA} al día. '
+        'Si el especialista deja de estar '
         'verificado, la conversación se sigue viendo, pero no se pueden enviar mensajes nuevos.',
         'Los mensajes pueden contener datos de salud: comparte solo lo necesario. El chat no '
         'sustituye la consulta y no es para emergencias. El Administrador de Physio puede '
@@ -241,6 +243,10 @@ CLAUSULAS_TERMINOS = [
         'Comentar: solo puede comentar una reseña el paciente que tuvo una cita completada con '
         'ese mismo especialista y que no es el autor de la reseña. Cada paciente puede dejar un '
         f'comentario por reseña, de hasta {MAX_COMENTARIO_RESENA} caracteres.',
+        f'Para evitar el spam, cada paciente puede publicar como máximo '
+        f'{limites.RESENAS_POR_DIA} reseñas en 24 horas y {limites.COMENTARIOS_POR_HORA} '
+        'comentarios por hora. Si llegas al límite, la aplicación te avisa y puedes '
+        'intentarlo más tarde.',
         'Las reseñas y los comentarios son públicos y se muestran con tu nombre y la inicial de '
         'tu apellido, la fecha y las estrellas. Al calificar puedes marcar "Publicar sin mi '
         'nombre": tu reseña aparecerá como "Paciente de Physio" y el especialista tampoco verá '
@@ -502,7 +508,12 @@ CLAUSULAS_PRIVACIDAD = [
         'Servicios de terceros: las páginas cargan la tipografía desde Google Fonts, por lo que '
         'tu navegador comparte con Google tu dirección IP y datos del navegador. El enlace '
         '"Ver en Maps" del perfil de un especialista abre Google Maps solo si lo pulsas. Los '
-        'proveedores de alojamiento y de envío de correo que Physio contrate tratarán los '
+        'correos de Physio (recuperar contraseña o usuario, recordatorios de citas y avisos de '
+        'moderación) se envían por el servicio de correo de Google (Gmail), que recibe tu '
+        'dirección de correo y el contenido del mensaje solo para entregarlo. La aplicación '
+        'puede publicarse por un túnel de Cloudflare, que transporta las visitas cifradas '
+        '(https) hasta Physio y conoce tu dirección IP. Los '
+        'proveedores de alojamiento, de túnel y de envío de correo que Physio use tratarán los '
         'datos solo por cuenta de Physio y conforme a este aviso.',
         'Cómo limitar el uso o la divulgación de tus datos: el especialista decide si muestra '
         'su teléfono y si agrega foto, fecha de nacimiento, credenciales o trayectoria; puedes '
@@ -561,8 +572,9 @@ CLAUSULAS_PRIVACIDAD = [
         'e imágenes), los reportes en tu contra (sin tu cuenta ligada), los '
         'registros técnicos de inicio de sesión, el historial de cambios del panel de '
         'administración y el registro de auditoría del Administrador (que solo guarda el tipo '
-        'y el número del objeto, no a quién pertenecía). Los contadores temporales por dirección IP o por cuenta se borran '
-        'solos en una hora. El registro de seguridad se va reemplazando solo: se conservan '
+        'y el número del objeto, no a quién pertenecía). Los contadores temporales por dirección IP, '
+        'por cuenta o por correo (este último guarda solo una huella cifrada del correo, no el '
+        'correo) se borran solos en una hora. El registro de seguridad se va reemplazando solo: se conservan '
         'sus archivos más recientes, hasta un tamaño fijo. Los respaldos se borran solos '
         'después de dos semanas.',
         'Los datos que se conservan solo se usan para atender reportes, para la seguridad de '
@@ -576,10 +588,17 @@ CLAUSULAS_PRIVACIDAD = [
         'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
         'intentos por conexión al iniciar sesión y al crear una cuenta; límites de '
         'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, de mensajes '
-        'por minuto en el chat, de reportes a usuarios por día y de códigos de descuento no '
-        'válidos por hora; cierre '
+        'por minuto y por día en el chat, de reportes a usuarios por día, de reseñas, '
+        'comentarios, reportes de Ayuda y envíos de documentos por cuenta, de correos de '
+        'recuperación por dirección de correo y de códigos de descuento no '
+        'válidos por hora; enlaces para restablecer la contraseña que caducan en una hora y '
+        'sirven una sola vez; cierre '
         f'automático de la sesión tras {MINUTOS_SESION} minutos sin actividad; y protección de '
         'los formularios contra envíos desde otros sitios.',
+        'Las imágenes que subes (foto de perfil, título, cédula y evidencias) se revisan por su '
+        'contenido y se vuelven a guardar como una imagen nueva, de tamaño limitado, sin '
+        'metadatos: así se borran datos escondidos como la ubicación GPS de la foto o el modelo '
+        'del celular.',
         'Cada pantalla que muestra o cambia una cita, un chat, un documento, un perfil, una '
         'reseña, un aviso o un reporte revisa que te pertenezca o que tengas permiso para verlo. Los '
         'textos de las reseñas, los comentarios y los mensajes del chat se muestran siempre '

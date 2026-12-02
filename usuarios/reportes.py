@@ -18,13 +18,12 @@ from datetime import datetime, time
 from django.db import transaction
 from django.utils import timezone
 
-from . import notificaciones
+from . import limites, notificaciones
 from .models import ImagenIncidencia, Incidencia, Usuario
 
-MAX_REPORTES_POR_DIA = 5
+MAX_REPORTES_POR_DIA = limites.REPORTES_POR_DIA  # el número vive en usuarios/limites.py
 AVISO_A_SI_MISMO = 'No puedes reportarte a ti mismo.'
-AVISO_LIMITE_DIA = (f'Ya enviaste {MAX_REPORTES_POR_DIA} reportes hoy. Si es urgente, '
-                    'escríbenos desde Ayuda.')
+AVISO_LIMITE_DIA = limites.AVISO_REPORTES
 AVISO_REPETIDO = ('Ya tienes un reporte abierto sobre esta persona (folio {folio}). '
                   'Puedes ver su estado en Mis reportes.')
 

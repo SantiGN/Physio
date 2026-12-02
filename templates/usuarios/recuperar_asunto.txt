@@ -1,1 +1,1 @@
-Restablece tu contraseña
+{{ NOMBRE_APP }}: restablece tu contraseña

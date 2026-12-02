@@ -131,7 +131,7 @@ class TarjetaEnPerfilTests(TarjetaBase):
     def test_va_debajo_de_la_leyenda_y_de_ver_mas_horarios(self):
         seccion = self.html.split('class="calendario-corto"', 1)[1].split('</section>', 1)[0]
         self.assertIn('data-barra-cita', seccion)
-        self.assertLess(seccion.index('class="leyenda"'), seccion.index('Ver más horarios'))
+        self.assertLess(seccion.index('class="leyenda'), seccion.index('Ver más horarios'))
         self.assertLess(seccion.index('Ver más horarios'), seccion.index('data-barra-cita'))
         self.assertEqual(self.html.count('data-barra-cita'), 1)
 
@@ -140,7 +140,8 @@ class TarjetaEnPerfilTests(TarjetaBase):
         self.assertNotIn('con-barra-cita', self.html)
 
     def test_el_perfil_no_cambia_su_tarjeta_no_se_queda_pegada(self):
-        self.assertIn('class="tarjeta-cita" data-barra-cita', self.html)
+        # Lleva la guía (chore/seguridad-3), pero no se queda pegada arriba
+        self.assertIn('class="tarjeta-cita tarjeta-cita-guia" data-barra-cita', self.html)
         self.assertNotIn('tarjeta-cita-fija', self.html)
         self.assertNotIn('calendario-completo', self.html)
         # Sigue con "Horarios del <día>", el cuadro del mes y "Ver más horarios"
@@ -197,7 +198,8 @@ AVISO_SESION = 'Para agendar necesitas'
 
 class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
     """Agendar cita: explicación de cada estado en la leyenda y pasos numerados en la
-    tarjeta "Elige un día y una hora". El perfil y Reprogramar no cambian."""
+    tarjeta "Elige un día y una hora". Reprogramar no cambia (el perfil sí la lleva:
+    GuiaEnPerfilTests)."""
 
     def agendar(self):
         return self.client.get(self.url_agendar).content.decode()
@@ -236,13 +238,6 @@ class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
         self.assertNotIn(AVISO_SESION, html)
         self.assertIn(PASOS[0], tarjeta_de(html))  # los pasos sí siguen
 
-    def test_el_perfil_no_cambia(self):
-        html = self.client.get(
-            reverse('perfil_especialista', args=[self.luis.pk])).content.decode()
-        self.assertIn('class="leyenda"', html)
-        for texto in ('leyenda-explicacion', 'tarjeta-cita-pasos', AVISO_SESION,
-                      'El botón se activa'):
-            self.assertNotIn(texto, html)
 
     def test_reprogramar_no_cambia(self):
         cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
@@ -262,6 +257,75 @@ class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
         self.assertIn('padding-left', regla_css('.tarjeta-cita-pasos', CSS_CALENDARIO))
         self.assertIn('--alto-tarjeta-cita',
                       regla_css('.calendario-completo:has(.tarjeta-cita-guia)', CSS_CALENDARIO))
+
+
+class GuiaEnPerfilTests(TarjetaBase):
+    """chore/seguridad-3: el "Calendario disponible" del perfil lleva la misma guía que
+    Agendar cita, con los mismos includes (los textos viven en un solo lugar)."""
+
+    def perfil(self):
+        return self.client.get(
+            reverse('perfil_especialista', args=[self.luis.pk])).content.decode()
+
+    def seccion(self, html):
+        return html.split('class="calendario-corto"', 1)[1].split('</section>', 1)[0]
+
+    def test_la_leyenda_explica_cada_estado(self):
+        leyenda = leyenda_de(self.seccion(self.perfil()))
+        self.assertIn('leyenda-explicada', leyenda)
+        for estado, explicacion in EXPLICACIONES.items():
+            with self.subTest(estado=estado):
+                self.assertIn(f'{estado}<span class="leyenda-explicacion">{explicacion}</span>',
+                              leyenda)
+
+    def test_la_tarjeta_trae_pasos_nota_y_aviso_de_sesion(self):
+        html = self.perfil()
+        tarjeta = self.assertTarjetaInicial(html, 'Agendar cita')
+        for paso in PASOS:
+            self.assertIn(paso, tarjeta)
+        self.assertIn('Cada cita dura una hora. El botón se activa al elegir una hora.', tarjeta)
+        self.assertIn(AVISO_SESION, tarjeta)
+        # "entrar" regresa al mismo perfil
+        url = reverse('perfil_especialista', args=[self.luis.pk])
+        self.assertIn(f'href="{reverse("entrar")}?next={url}">entrar</a>', tarjeta)
+        self.assertIn(f'href="{reverse("registro")}">registrarte</a>', tarjeta)
+
+    def test_con_sesion_no_sale_el_aviso_de_entrar(self):
+        self.client.force_login(self.ana)
+        html = self.perfil()
+        self.assertNotIn(AVISO_SESION, html)
+        self.assertIn(PASOS[0], tarjeta_de(html))
+
+    def test_mismos_textos_que_agendar_cita(self):
+        """Leyenda y tarjeta salen idénticas en las dos páginas."""
+        perfil = self.perfil()
+        agendar = self.client.get(self.url_agendar).content.decode()
+        self.assertEqual(leyenda_de(perfil).replace('\n', ''),
+                         leyenda_de(agendar).replace('\n', ''))
+        quitar_clases = lambda t: re.sub(r'<div class="[^"]*"', '<div', t)  # noqa: E731
+        sin_next = lambda t: re.sub(r'\?next=[^"]*"', '"', t)  # noqa: E731
+        self.assertEqual(sin_next(quitar_clases(tarjeta_de(perfil))),
+                         sin_next(quitar_clases(tarjeta_de(agendar))))
+
+    def test_el_resto_del_calendario_no_cambia(self):
+        html = self.perfil()
+        self.assertNotIn('tarjeta-cita-fija', html)
+        self.assertNotIn('calendario-completo', html)
+        for texto in ('Horarios del lunes 23', '<dialog', 'Ver más horarios',
+                      'data-dia-anterior', 'data-franja-siguiente'):
+            self.assertIn(texto, html)
+
+    def test_vista_previa_sin_tarjeta_pero_con_leyenda_explicada(self):
+        self.client.force_login(self.luis.usuario)
+        html = self.client.get(reverse('vista_previa_perfil')).content.decode()
+        self.assertIn('leyenda-explicacion', html)
+        self.assertNotIn('data-barra-cita', html)
+
+    def test_sin_horario_no_hay_guia(self):
+        HorarioAtencion.objects.filter(especialista=self.luis.usuario).delete()
+        html = self.perfil()
+        self.assertNotIn('leyenda-explicacion', html)
+        self.assertNotIn('calendario.css', html)
 
 
 class EstilosYScriptTests(CitasBase):
@@ -404,8 +468,8 @@ class VersionDeArchivosTests(TarjetaBase, ReprogramarBase):
                    ('reprogramar paciente', self.ana, reverse('reprogramar_cita', args=[cita.pk]), True),
                    ('reprogramar especialista', self.luis.usuario,
                     reverse('reprogramar_cita_especialista', args=[cita.pk]), True),
-                   # El perfil no tiene la tarjeta fija: solo el JS con versión
-                   ('perfil', None, reverse('perfil_especialista', args=[self.luis.pk]), False)]
+                   # El perfil también carga calendario.css (estilos de la guía)
+                   ('perfil', None, reverse('perfil_especialista', args=[self.luis.pk]), True)]
         for nombre, usuario, url, con_css in paginas:
             with self.subTest(pagina=nombre):
                 if usuario:

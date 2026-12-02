@@ -1,0 +1,57 @@
+{% comment %}
+  Versión HTML del correo "Restablecer contraseña" (la de texto es recuperar_correo.txt).
+  Los programas de correo ignoran las hojas de estilo y los <style>: por eso los estilos
+  van en cada etiqueta y la estructura es una tabla. Colores y letra de la app (Poppins,
+  con Arial de respaldo porque muchos correos no cargan fuentes). Sin imágenes ni
+  emojis. El nombre de la persona se escapa solo (autoescape): nunca |safe.
+  El enlace se arma con SITIO_URL (protocol y domain), nunca con el Host de la petición.
+{% endcomment %}<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ NOMBRE_APP }}: restablece tu contraseña</title>
+</head>
+<body style="margin:0;padding:0;background:#345175;font-family:Poppins,Arial,Helvetica,sans-serif;color:#0A1D36;">
+{% with enlace=protocol|add:"://"|add:domain %}{% url 'recuperar_confirmar' uidb64=uid token=token as ruta %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#345175;padding:24px 16px;">
+  <tr>
+    <td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#F4E8D2;border:2px solid #7D96B5;border-radius:16px;">
+        <tr>
+          <td style="padding:24px 24px 8px;">
+            <p style="margin:0;font-size:24px;font-weight:700;color:#0A1D36;">{{ NOMBRE_APP }}</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:8px 24px 0;font-size:16px;line-height:1.5;">
+            <h1 style="margin:0 0 12px;font-size:20px;color:#0A1D36;">Restablece tu contraseña</h1>
+            <p style="margin:0 0 12px;">Hola {{ user.first_name|default:user.username }}:</p>
+            <p style="margin:0 0 20px;">Recibimos una solicitud para restablecer la contraseña de tu cuenta de {{ NOMBRE_APP }}. Toca el botón para elegir una nueva.</p>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="padding:0 24px 20px;">
+            <a href="{{ enlace }}{{ ruta }}" style="display:inline-block;background:#0A1D36;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:16px;padding:14px 28px;border-radius:12px;">Elegir contraseña nueva</a>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:0 24px 8px;font-size:14px;line-height:1.5;">
+            <p style="margin:0 0 12px;"><strong>El enlace caduca en {{ minutos_vigencia|default:60 }} minutos y solo sirve una vez.</strong></p>
+            <p style="margin:0 0 12px;">Si el botón no funciona, copia esta dirección en tu navegador:</p>
+            <p style="margin:0 0 16px;word-break:break-all;"><a href="{{ enlace }}{{ ruta }}" style="color:#0A1D36;">{{ enlace }}{{ ruta }}</a></p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:16px 24px 24px;border-top:2px solid #7D96B5;font-size:14px;line-height:1.5;">
+            <p style="margin:0 0 8px;">Si no fuiste tú, ignora este mensaje: tu contraseña seguirá igual.</p>
+            <p style="margin:0;">Nunca te pediremos tu contraseña por correo.</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+{% endwith %}
+</body>
+</html>

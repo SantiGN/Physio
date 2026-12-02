@@ -11,6 +11,7 @@ En el modo presentación:
   Con `DEBUG=False`, `runserver` ya no sirve los archivos estáticos.
 - **Nombres de archivo:** cada CSS y JS lleva una "huella" en el nombre
   (`estilos.3f2a1b.css`), así el navegador nunca usa una versión vieja.
+- **Servidor:** **waitress** en lugar de `runserver` (ver "Por qué waitress" abajo).
 
 No hay que tocar el `.env`: las variables se ponen **solo en la ventana de PowerShell**
 donde arrancas el servidor. Al cerrarla, todo vuelve a ser como antes.
@@ -21,54 +22,77 @@ Abre PowerShell en la carpeta del proyecto:
 
 ```powershell
 venv\Scripts\activate
-pip install -r requirements.txt        # instala WhiteNoise si todavía no lo tienes
+pip install -r requirements.txt        # instala waitress y WhiteNoise si no los tienes
 python manage.py migrate
 
-# 1. Solo en esta ventana: modo producción
+# Solo en esta ventana: modo producción
 $env:DEBUG = 'False'
-$env:ALLOWED_HOSTS = '127.0.0.1,localhost'
 
-# 2. Junta los CSS/JS en staticfiles/ (repítelo cada vez que cambie un CSS o JS)
-python manage.py collectstatic --noinput
-
-# 3. Arranca
-python manage.py runserver
+# Junta los CSS/JS (collectstatic) y arranca waitress en http://127.0.0.1:8000/
+.\scripts\servir.ps1
 ```
 
-Abre <http://127.0.0.1:8000/>.
+El script **se niega a arrancar** si `DEBUG` no es `False` (no hace nada más y te dice
+cómo arreglarlo). Para detener el servidor: `Ctrl+C`.
 
-### Si otros se conectan desde su celular (misma red wifi)
+Si PowerShell dice que no puede ejecutar scripts, permite los scripts locales una sola
+vez para tu usuario: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+### Con el túnel de Cloudflare (https://algo.trycloudflare.com)
+
+Necesitas `cloudflared` (una sola vez): `winget install --id Cloudflare.cloudflared`.
+Usa **dos ventanas** de PowerShell:
+
+```powershell
+# Ventana 1: abre el túnel hacia tu computadora
+cloudflared tunnel --url http://127.0.0.1:8000
+```
+
+Entre los mensajes sale una dirección como `https://palabras-al-azar.trycloudflare.com`.
+Cópiala (solo el dominio, sin `https://`) y en la otra ventana:
+
+```powershell
+# Ventana 2: Physio detrás del túnel
+venv\Scripts\activate
+$env:DEBUG = 'False'
+.\scripts\servir.ps1 -Tunel palabras-al-azar.trycloudflare.com
+```
+
+Con `-Tunel`, solo en esa ventana, el script activa `DETRAS_DE_CLOUDFLARE` y
+`TUNEL_DOMINIO`. Con eso Django:
+
+- acepta ese dominio exacto (`ALLOWED_HOSTS` y `CSRF_TRUSTED_ORIGINS`), y ningún otro
+  `*.trycloudflare.com`;
+- sabe que la visita llegó por https (`SECURE_PROXY_SSL_HEADER`) y usa cookies `Secure`;
+- toma la IP real de cada visitante del encabezado `CF-Connecting-IP` (axes, límites por IP
+  y registro de seguridad). Sin `-Tunel` ese encabezado se ignora, para que nadie pueda
+  inventarse otra IP;
+- arma los enlaces de los correos (Restablecer contraseña) con `https://<tu túnel>`.
+
+El dominio del túnel rápido **cambia cada vez** que abres `cloudflared`: vuelve a correr
+el script con el nuevo. Comparte con el profesor la dirección `https://...` del túnel.
+Tu computadora debe seguir encendida y sin suspenderse durante la demo.
+
+No actives `SECURE_SSL_REDIRECT` ni `SECURE_HSTS_SECONDS`: tu computadora sigue
+hablando http con el túnel, y HSTS haría que el navegador ya no deje abrir
+`http://127.0.0.1`.
+
+### Si otros se conectan desde su celular (misma red wifi, sin túnel)
 
 1. Busca tu IP con `ipconfig` (por ejemplo, `192.168.1.50`).
 2. Agrégala a `ALLOWED_HOSTS` y arranca escuchando en la red:
 
 ```powershell
+$env:DEBUG = 'False'
 $env:ALLOWED_HOSTS = '127.0.0.1,localhost,192.168.1.50'
-# Con DEBUG=False las cookies son "Secure" (solo viajan por https). El navegador las
-# acepta en http://127.0.0.1, pero NO en http://192.168.1.50: sin esto nadie podría
-# iniciar sesión desde el celular. Solo en esta ventana.
-$env:SESSION_COOKIE_SECURE = 'False'
-$env:CSRF_COOKIE_SECURE = 'False'
-python manage.py runserver 0.0.0.0:8000
+$env:SITIO_URL = 'http://192.168.1.50:8000'   # para los enlaces de los correos
+.\scripts\servir.ps1 -Red
 ```
 
-Los demás abren `http://192.168.1.50:8000/`. Si Windows pregunta por el firewall,
-permite solo **redes privadas**. Ojo: por la wifi la app va sin cifrar (http). Si se puede,
-usa el túnel de Cloudflare (https).
-
-### Si usas un túnel de Cloudflare (dirección https://algo.trycloudflare.com)
-
-```powershell
-$env:ALLOWED_HOSTS = '127.0.0.1,localhost,algo.trycloudflare.com'
-$env:CSRF_TRUSTED_ORIGINS = 'https://algo.trycloudflare.com'
-$env:DETRAS_DE_CLOUDFLARE = 'True'     # la IP real sale de CF-Connecting-IP (límites de intentos)
-```
-
-Las cookies `Secure` ya se encienden solas con `DEBUG=False` (el túnel es https).
-
-No actives `SECURE_SSL_REDIRECT` ni `SECURE_HSTS_SECONDS`: tu computadora sigue
-hablando http con el túnel, y HSTS haría que el navegador ya no deje abrir
-`http://127.0.0.1`.
+Con `-Red` el script apaga las cookies `Secure` en esa ventana (por la wifi la app va por
+http y el celular no las aceptaría). Los demás abren `http://192.168.1.50:8000/`. Si Windows
+pregunta por el firewall, permite solo **redes privadas**. Ojo: por la wifi la app va sin
+cifrar. Si se puede, usa el túnel de Cloudflare (https).
 
 ## Cómo comprobar que funciona
 
@@ -88,31 +112,38 @@ en `ALLOWED_HOSTS`.
 Cierra esa ventana de PowerShell, o escribe:
 
 ```powershell
-Remove-Item Env:DEBUG, Env:ALLOWED_HOSTS
+Remove-Item Env:DEBUG, Env:ALLOWED_HOSTS, Env:DETRAS_DE_CLOUDFLARE, Env:TUNEL_DOMINIO, Env:SITIO_URL, Env:SESSION_COOKIE_SECURE, Env:CSRF_COOKIE_SECURE -ErrorAction SilentlyContinue
 ```
 
-## Servidor: runserver o waitress
+## Por qué waitress y no runserver
 
-Para la presentación basta `runserver`: es lo que ya conocen y con WhiteNoise sirve
-todo. Django avisa que no es un servidor de producción. La razón principal es que
-abre un hilo nuevo por cada conexión, sin límite, así que muchas conexiones lentas
-a propósito lo pueden saturar.
+`runserver` es para programar: abre un hilo nuevo por cada conexión, sin límite, así que
+muchas conexiones lentas a propósito lo saturan. `scripts\servir.ps1` corre
+`python manage.py servir` (`usuarios/management/commands/servir.py`), que usa
+**waitress** con:
 
-Si quieren algo más resistente para la demo, **waitress** funciona en Windows, usa un
-número fijo de hilos y limita el tamaño de lo que recibe. No está en
-`requirements.txt`. Si deciden usarlo, agréguenlo en su propia rama:
+| Ajuste | Valor | Para qué |
+| --- | --- | --- |
+| Hilos | 8 | Número fijo: muchas peticiones esperan en fila en vez de tumbar la computadora |
+| Conexiones abiertas | 200 como máximo | Las demás se rechazan |
+| Conexión sin actividad | se cierra a los 30 s | Contra quien abre conexiones y no manda nada ("slowloris") |
+| Encabezados | 64 KB como máximo | Contra encabezados gigantes |
+| Cuerpo de la petición | 21 MB como máximo | También corta los envíos "chunked" que no dicen su tamaño |
+| Dirección | solo `127.0.0.1` | Desde fuera solo se llega por el túnel (o por la wifi con `-Red`) |
+| Errores | nunca se mandan al navegador | Igual que `DEBUG=False` |
 
-```powershell
-pip install waitress
-waitress-serve --listen=127.0.0.1:8000 --threads=8 --max-request-body-size=20971520 config.wsgi:application
-```
+## Correo de verdad (Restablecer contraseña)
 
-Usa las mismas variables `$env:...` y el mismo `collectstatic` de arriba.
+Si el `.env` tiene `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD`, los correos se mandan por
+Gmail (TLS, puerto 587). Si no, salen en la terminal como antes. Pasos en
+`.env.example`. Si Gmail falla, la página no se cae: queda `correo_fallido` en
+`registros/seguridad.log` (sin la dirección ni la contraseña).
 
 ## Qué protege la app (para explicarlo en la presentación)
 
-Las pruebas están en `usuarios/tests_seguridad.py` y `usuarios/tests_seguridad_2.py`, y se
-corren con `python manage.py test usuarios.tests_seguridad usuarios.tests_seguridad_2 --noinput`.
+Las pruebas están en `usuarios/tests_seguridad.py`, `usuarios/tests_seguridad_2.py` y
+`usuarios/tests_seguridad_3.py` (prueba de ataque), y se corren con
+`python manage.py test usuarios.tests_seguridad usuarios.tests_seguridad_2 usuarios.tests_seguridad_3 --noinput`.
 El modelo de amenazas y la lista OWASP ASVS están en `docs/seguridad/`.
 
 | Ataque | Protección |
@@ -123,7 +154,16 @@ El modelo de amenazas y la lista OWASP ASVS están en `docs/seguridad/`.
 | Fuerza bruta en Entrar | axes (5 fallos por usuario + IP) y 20 envíos por IP cada 5 minutos |
 | Crear miles de cuentas | 10 registros por IP por hora |
 | Subir un archivo que no es imagen | Pillow lo abre y lo vuelve a dibujar: solo JPG/PNG reales, máximo 5 MB, nombre aleatorio, carpeta privada |
-| Mandar archivos gigantes | Más de 20 MB se rechaza (413) antes de recibirlo |
+| Mandar archivos gigantes | Más de 20 MB se rechaza (413) antes de recibirlo; waitress corta también los envíos "chunked" |
+| Imágenes trampa (bomba de descompresión, archivo renombrado, datos escondidos) | Se revisa el contenido y las medidas antes de abrirla, y se guarda una imagen nueva solo con los píxeles (sin GPS ni metadatos) |
+| Llenar la app de spam | Límites por cuenta en chat, reseñas, comentarios, reportes, incidencias y envío de documentos (`usuarios/limites.py`) |
+| Usar la app para llenar de correos a alguien | Recuperar contraseña: 5 por IP y 3 por correo cada hora; la pantalla dice lo mismo exista o no la cuenta |
+| Robar la cuenta con un enlace viejo | El enlace de Restablecer contraseña caduca en 1 hora y sirve una sola vez |
+| Host falso para envenenar los enlaces del correo | Solo se aceptan los dominios de `ALLOWED_HOSTS` y el enlace se arma con `SITIO_URL` |
+| Búsquedas de miles de caracteres | El buscador recorta a 100 caracteres y 10 palabras y pagina de 10 en 10; en el panel interno, más de 2048 caracteres después de "?" se rechaza (400) |
+| Muchas peticiones seguidas | Más de 240 por minuto desde la misma IP: 429 "Vas demasiado rápido" (sin tocar la base de datos) |
+| Fuerza bruta contra una cuenta desde muchas IP | Después de 20 fallos en una hora con el mismo usuario, Entrar deja de revisar contraseñas para ese usuario |
+| Inventarse otra IP para saltarse los límites | `CF-Connecting-IP` solo se cree con el túnel activo y si la conexión viene de cloudflared |
 | Formularios desde otra página (CSRF) | Token CSRF en todos los POST, y no se puede meter en un iframe |
 | Errores con detalles técnicos | Con DEBUG=False, páginas propias sin detalles y sin la versión del servidor |
 | Robar la cuenta del administrador | Además de la contraseña, código de 6 dígitos de una app (doble factor) para el panel y los documentos |

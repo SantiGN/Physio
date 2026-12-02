@@ -26,7 +26,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
-from . import agenda, doble_factor, notificaciones
+from . import agenda, doble_factor, limites, notificaciones
 from .agenda import (
     es_horario_libre, fecha_hora_mexico, horarios_libres, leer_fecha, leer_hora,
 )
@@ -62,7 +62,8 @@ from .models import (
     Usuario, formatear_ubicacion, formato_hora, normalizar_texto,
 )
 from .resenas import (
-    RESENAS_POR_PAGINA, CitaNoCalificable, ComentarioRepetido, calificar, comentar,
+    RESENAS_POR_PAGINA, CitaNoCalificable, ComentarioRepetido, LimiteDeResenas, calificar,
+    comentar,
     con_calificacion, puede_comentar, resenas_publicas, resumen,
 )
 
@@ -227,7 +228,26 @@ class EntrarView(LoginView):
         if supero_el_limite(request, 'entrar', settings.ENTRAR_MAX_POR_IP,
                             settings.ENTRAR_VENTANA_SEGUNDOS):
             return formulario_con_limite(self, AVISO_DEMASIADOS_INTENTOS, request=request)
+        # Fuerza bruta contra UNA cuenta desde muchas IP (usuarios/limites.py). Se aplica
+        # a cualquier usuario escrito, exista o no: el aviso no revela si la cuenta existe.
+        if (limites.contador(self.clave_fallos()) >= limites.ENTRAR_FALLOS_POR_USUARIO_POR_HORA):
+            from .registro_seguridad import cuenta_intentada, registrar
+            registrar('entrar_limite_usuario', request=request,
+                      **cuenta_intentada(request.POST.get('username', '')[:150]))
+            return formulario_con_limite(self, AVISO_DEMASIADOS_INTENTOS, request=request)
         return super().post(request, *args, **kwargs)
+
+    def clave_fallos(self):
+        """Contador de fallos del usuario escrito: su huella, sin mayúsculas ni espacios."""
+        from .registro_seguridad import huella
+        nombre = self.request.POST.get('username', '')[:150].strip().lower()
+        return f'entrar_fallos:{huella(nombre)}'
+
+    def form_invalid(self, form):
+        """Usuario o contraseña incorrectos: suma un fallo al contador de ese usuario."""
+        if self.request.method == 'POST':
+            limites.sumar(self.clave_fallos(), limites.HORA)
+        return super().form_invalid(form)
 
     def get_default_redirect_url(self):
         """A dónde va al entrar cuando NO hay ?next= válido.
@@ -261,9 +281,17 @@ ORIGENES_RECUPERAR = ('entrar', 'ayuda')
 
 
 class RecuperarContrasenaView(PasswordResetView):
-    """Recuperar contraseña con límite: máximo RECUPERAR_MAX_POR_HORA solicitudes por IP.
+    """Recuperar contraseña con dos límites:
+    - Por IP: máximo RECUPERAR_MAX_POR_HORA solicitudes por hora (settings). Cuenta cada
+      envío del formulario (exista o no el correo), así no revela nada. Al pasarse: 429.
+    - Por correo: máximo RECUPERAR_POR_CORREO_POR_HORA correos a la MISMA dirección por
+      hora (usuarios/limites.py), aunque cambien de IP. Al pasarse NO se avisa: se
+      muestra el mismo "Revisa tu correo" y simplemente no se manda otro (así nadie usa
+      la app para llenar de correos a otra persona, ni sabe si la cuenta existe).
 
-    Cuenta cada envío del formulario (exista o no el correo), así no revela nada.
+    El correo (texto y HTML, en español, con el nombre Physio) lleva un enlace armado con
+    SITIO_URL (usuarios/correo.py), nunca con el encabezado Host. Caduca en 1 hora
+    (PASSWORD_RESET_TIMEOUT) y sirve una sola vez.
     "Regresar" vuelve a la pantalla de origen (?desde=ayuda o ?desde=entrar).
     El formulario se envía a la misma dirección, así ?desde= sigue ahí si hay errores.
     """
@@ -271,8 +299,34 @@ class RecuperarContrasenaView(PasswordResetView):
     template_name = 'usuarios/recuperar.html'
     form_class = RecuperarContrasenaForm
     email_template_name = 'usuarios/recuperar_correo.txt'
+    html_email_template_name = 'usuarios/recuperar_correo.html'
     subject_template_name = 'usuarios/recuperar_asunto.txt'
     success_url = reverse_lazy('recuperar_enviado')
+
+    def form_valid(self, form):
+        from .correo import protocolo_y_dominio
+        from .registro_seguridad import huella, registrar
+
+        correo = form.cleaned_data['email'].strip().lower()
+        if limites.supero_el_limite_clave(f'recuperar_correo:{huella(correo)}',
+                                          limites.RECUPERAR_POR_CORREO_POR_HORA, limites.HORA):
+            # Sin la dirección: solo su huella (para ver si atacan siempre la misma)
+            registrar('recuperar_limite_correo', request=self.request, huella=huella(correo))
+            return redirect(self.get_success_url())
+        protocolo, dominio = protocolo_y_dominio()
+        form.save(
+            domain_override=dominio,
+            use_https=protocolo == 'https',
+            token_generator=self.token_generator,
+            from_email=self.from_email,
+            email_template_name=self.email_template_name,
+            subject_template_name=self.subject_template_name,
+            html_email_template_name=self.html_email_template_name,
+            request=self.request,
+            extra_email_context={'NOMBRE_APP': settings.NOMBRE_APP,
+                                 'minutos_vigencia': settings.PASSWORD_RESET_TIMEOUT // 60},
+        )
+        return redirect(self.get_success_url())
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
@@ -562,6 +616,12 @@ class EnviarDocumentosView(MiPerfilView):
             if not puede_enviar_documentos(perfil, solicitud_pendiente(request.user)):
                 messages.info(request, 'Ya no puedes enviar documentos: tu cuenta ya está '
                                        'verificada o tus documentos están en revisión.')
+                return redirect('mi_perfil')
+            # Límite anti-spam (usuarios/limites.py), antes de abrir las imágenes
+            enviadas = SolicitudVerificacion.objects.filter(especialista=request.user)
+            if (limites.cuantos_recientes(enviadas, 'fecha_envio', limites.DIA)
+                    >= limites.SOLICITUDES_VERIFICACION_POR_DIA):
+                messages.info(request, limites.AVISO_SOLICITUDES_VERIFICACION)
                 return redirect('mi_perfil')
             if not form.is_valid():
                 return self.mostrar(perfil, PerfilEspecialistaForm(instance=perfil),
@@ -1027,6 +1087,9 @@ def comentar_resena(request, pk):
     except ComentarioRepetido:
         messages.info(request, 'Ya comentaste esta reseña.')
         return redirect(url_resena)
+    except LimiteDeResenas as limite:
+        messages.info(request, str(limite))  # límite anti-spam (usuarios/limites.py)
+        return redirect(url_resena)
     messages.success(request, 'Tu comentario se publicó.')
     return redirect(url_resena)
 
@@ -1200,6 +1263,7 @@ def proximo_horario(especialista):
 
 LARGO_MAX_BUSQUEDA = 100  # caracteres del campo "Nombre o especialidad"
 POR_PAGINA = 10
+MAX_NOMBRES_SUGERIDOS = 500  # nombres en las sugerencias del campo de texto
 
 
 def ubicaciones_publicas():
@@ -1265,7 +1329,8 @@ def nombres_sugeridos():
         'usuario__first_name', 'usuario__last_name', 'pk',
     ).values_list('usuario__first_name', 'usuario__last_name')
     completos = (f'{nombre} {apellidos}'.strip() for nombre, apellidos in filas)
-    return list(dict.fromkeys(nombre for nombre in completos if nombre))
+    # Como mucho MAX_NOMBRES_SUGERIDOS: van dentro de CADA página del buscador
+    return list(dict.fromkeys(nombre for nombre in completos if nombre))[:MAX_NOMBRES_SUGERIDOS]
 
 
 def especialidades_disponibles():
@@ -1816,6 +1881,12 @@ class CalificarCitaView(PacienteRequeridoMixin, TemplateView):
         except CitaNoCalificable:
             messages.info(request, 'Esta cita ya no se puede calificar.')
             return redirect('mis_citas')
+        except LimiteDeResenas as limite:
+            # Límite anti-spam (usuarios/limites.py): lo que escribió se queda en el formulario
+            form.add_error(None, str(limite))
+            respuesta = self.mostrar(cita, form)
+            respuesta.status_code = 429
+            return respuesta
         messages.success(request, 'Gracias por calificar tu cita.')
         return redirect(f"{reverse('mis_citas')}#cita-{cita.pk}")
 
