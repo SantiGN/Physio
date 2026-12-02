@@ -26,7 +26,7 @@ from .models import ComentarioResena, Incidencia, Mensaje, Resena
 from .promociones import MAX_INTENTOS_FALLIDOS as MAX_INTENTOS_CODIGO
 from .reportes import MAX_REPORTES_POR_DIA
 
-ULTIMA_ACTUALIZACION = '30 de noviembre de 2026'
+ULTIMA_ACTUALIZACION = '2 de diciembre de 2026'
 
 # Datos que todavía no sabemos. Se muestran tal cual en la página.
 RESPONSABLE = '[Nombre o razón social del responsable]'
@@ -225,6 +225,10 @@ CLAUSULAS_TERMINOS = [
         'anota el motivo, quién lo decidió y cuándo, y a la persona afectada se le envía un '
         'correo con ese motivo, sin decir quién reportó. Ocultar el perfil o suspender la '
         'cuenta se pueden revertir; quitar la foto no.',
+        'El Administrador también puede quitar una foto de perfil que no cumpla estos '
+        'términos aunque nadie la haya reportado. La foto se borra, el perfil muestra tus '
+        'iniciales y queda anotado quién la quitó y cuándo (no se guarda una copia de la '
+        'imagen). Puedes subir otra desde Mi perfil.',
     )),
     Clausula('Reseñas y comentarios', (
         'Cualquier persona, con o sin cuenta, puede ver las reseñas del perfil de un '

@@ -1,0 +1,40 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+  Confirmación de "Quitar foto de perfil" (PerfilEspecialistaAdmin en usuarios/admin.py).
+  La usan el botón del detalle del perfil y la acción de la lista (en_lista: reenvía las
+  casillas marcadas y la acción elegida). El POST lleva token CSRF.
+  No muestra la foto: para verla está el enlace "Ver la foto de perfil" del detalle.
+  Extiende admin/base_site.html: así también tiene el aviso de sesión por inactividad.
+{% endcomment %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Inicio</a>
+  &rsaquo; <a href="{% url 'admin:usuarios_perfilespecialista_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; Quitar foto de perfil
+</div>
+{% endblock %}
+
+{% block content %}
+  <p>Vas a quitar la foto de perfil de:</p>
+  <ul>
+    {% for perfil in perfiles %}
+      <li>{{ perfil.usuario.get_full_name|default:perfil.usuario.username }}</li>
+    {% endfor %}
+  </ul>
+  <p>La foto se borra y el perfil muestra las iniciales, como cuando no hay foto.
+    <strong>No se puede deshacer.</strong> El especialista puede subir otra desde Mi perfil.</p>
+
+  <form method="post">
+    {% csrf_token %}
+    {% if en_lista %}
+      {% for perfil in perfiles %}
+        <input type="hidden" name="{{ action_checkbox_name }}" value="{{ perfil.pk }}">
+      {% endfor %}
+      <input type="hidden" name="action" value="quitar_foto">
+      <input type="hidden" name="confirmar" value="1">
+    {% endif %}
+    <input type="submit" class="default" value="Confirmar: quitar foto">
+    <a class="button" href="{{ cancelar }}">Cancelar</a>
+  </form>
+{% endblock %}

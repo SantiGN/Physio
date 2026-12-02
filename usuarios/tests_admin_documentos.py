@@ -9,20 +9,26 @@ enlace a la vista protegida que revisa permisos.
 Las pruebas entran como superusuario con el doble factor ACTIVADO y VERIFICADO (el alta
 completa, igual que una persona), así no se saltan nada del panel.
 
+QuitarFotoTests: el botón "Quitar foto de perfil" del detalle y la acción de la lista.
+
 Correr solo estas: python manage.py test usuarios.tests_admin_documentos --noinput
 """
 import pyotp
 from django.contrib import admin
-from django.test import RequestFactory, TestCase, override_settings
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.contrib.messages import get_messages
+from django.db import models
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from django.db import models
-
 from . import doble_factor
-from .almacen import AlmacenDocumentos, descifrar
-from .models import ImagenIncidencia, Incidencia, PerfilEspecialista, SolicitudVerificacion
+from .almacen import AlmacenDocumentos, almacen_documentos, descifrar
+from .models import (
+    ImagenIncidencia, Incidencia, Notificacion, PerfilEspecialista, RegistroAuditoria,
+    SolicitudVerificacion, Usuario,
+)
 from .tests import crear_especialista, imagen_en_memoria
-from .tests_seguridad_2 import CarpetaPrivadaTemporal, crear_admin
+from .tests_seguridad_2 import CarpetaPrivadaTemporal, crear_admin, crear_usuario
 
 
 def campos_privados(modelo):
@@ -33,7 +39,9 @@ def campos_privados(modelo):
 
 
 @override_settings(DOBLE_FACTOR_ADMIN=True)
-class PanelConArchivosPrivadosTests(CarpetaPrivadaTemporal, TestCase):
+class PanelBase(CarpetaPrivadaTemporal, TestCase):
+    """Administradora con doble factor, especialista con foto, título y cédula, e
+    incidencia con imagen. Sin pruebas propias: las heredan las clases de abajo."""
 
     def setUp(self):
         super().setUp()
@@ -54,17 +62,18 @@ class PanelConArchivosPrivadosTests(CarpetaPrivadaTemporal, TestCase):
         self.imagen = ImagenIncidencia.objects.create(
             incidencia=self.incidencia, archivo=imagen_en_memoria())
 
-    def activar_doble_factor(self):
+    def activar_doble_factor(self, usuario=None, cliente=None):
         """Alta completa del doble factor: después de esto la sesión ya está verificada."""
-        self.client.force_login(self.admin)
-        self.client.get(reverse('doble_factor_activar'))
+        usuario, cliente = usuario or self.admin, cliente or self.client
+        cliente.force_login(usuario)
+        cliente.get(reverse('doble_factor_activar'))
         secreto = descifrar(
-            self.client.session[doble_factor.CLAVE_SECRETO_PENDIENTE].encode()).decode()
-        respuesta = self.client.post(reverse('doble_factor_activar'),
-                                     {'codigo': pyotp.TOTP(secreto).now()})
+            cliente.session[doble_factor.CLAVE_SECRETO_PENDIENTE].encode()).decode()
+        respuesta = cliente.post(reverse('doble_factor_activar'),
+                                 {'codigo': pyotp.TOTP(secreto).now()})
         self.assertEqual(respuesta.status_code, 302)
-        self.assertTrue(doble_factor.tiene_doble_factor(self.admin))
-        self.assertEqual(self.client.session[doble_factor.CLAVE_SESION], self.admin.pk)
+        self.assertTrue(doble_factor.tiene_doble_factor(usuario))
+        self.assertEqual(cliente.session[doble_factor.CLAVE_SESION], usuario.pk)
 
     def nombres_en_disco(self):
         """Los nombres aleatorios de los archivos: nunca deben salir en el HTML."""
@@ -78,6 +87,9 @@ class PanelConArchivosPrivadosTests(CarpetaPrivadaTemporal, TestCase):
         for nombre in self.nombres_en_disco():
             self.assertNotIn(nombre, html)  # ningún enlace directo al archivo
         return html
+
+
+class PanelConArchivosPrivadosTests(PanelBase):
 
     # --- Perfil del especialista (foto de perfil) ---
 
@@ -160,6 +172,7 @@ class PanelConArchivosPrivadosTests(CarpetaPrivadaTemporal, TestCase):
         Si alguien agrega un modelo nuevo con documentos, esta prueba lo avisa."""
         peticion = RequestFactory().get('/')
         peticion.user = self.admin
+        peticion.session = {doble_factor.CLAVE_SESION: self.admin.pk}
         revisados = set()
         for modelo, panel in admin.site._registry.items():
             paneles = [panel] + [inline(modelo, admin.site) for inline in panel.inlines]
@@ -176,3 +189,194 @@ class PanelConArchivosPrivadosTests(CarpetaPrivadaTemporal, TestCase):
                     if p is panel:
                         self.assertFalse(privados & set(p.get_list_display(peticion)))
         self.assertEqual(revisados, {PerfilEspecialista, SolicitudVerificacion})
+
+
+class QuitarFotoTests(PanelBase):
+    """Quitar una foto de perfil inapropiada desde el panel (sin reporte)."""
+
+    def setUp(self):
+        super().setUp()
+        self.archivo = self.perfil.foto.name
+        self.detalle = reverse('admin:usuarios_perfilespecialista_change', args=[self.perfil.pk])
+        self.lista = reverse('admin:usuarios_perfilespecialista_changelist')
+        self.url = reverse('admin:usuarios_perfilespecialista_quitar_foto', args=[self.perfil.pk])
+
+    # --- Ayudas ---
+
+    def sigue_la_foto(self):
+        self.perfil.refresh_from_db()
+        self.assertEqual(self.perfil.foto.name, self.archivo)
+        self.assertTrue(almacen_documentos.exists(self.archivo))
+        self.assertFalse(RegistroAuditoria.objects.filter(
+            accion=RegistroAuditoria.Accion.QUITAR_FOTO).exists())
+
+    def quitar(self, cliente=None):
+        """POST de confirmación del botón del detalle (ejecuta lo que espera al commit)."""
+        with self.captureOnCommitCallbacks(execute=True):
+            return (cliente or self.client).post(self.url)
+
+    def accion_lista(self, *perfiles, confirmar=False):
+        datos = {'action': 'quitar_foto', ACTION_CHECKBOX_NAME: [p.pk for p in perfiles]}
+        if confirmar:
+            datos['confirmar'] = '1'
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(self.lista, datos)
+
+    def mensajes(self, respuesta):
+        return [str(m) for m in get_messages(respuesta.wsgi_request)]
+
+    def perfil_sin_foto(self):
+        otro = crear_especialista('pepe', 'Pepe', 'Prueba', municipio='Zapopan')
+        self.assertFalse(otro.foto)
+        return otro
+
+    # --- Botón del detalle ---
+
+    def test_el_detalle_muestra_el_boton_junto_al_enlace(self):
+        html = self.client.get(self.detalle).content.decode()
+        self.assertIn('Ver la foto de perfil', html)
+        self.assertIn(f'href="{self.url}"', html)
+        self.assertIn('Quitar foto de perfil</a>', html)
+        self.assertLess(html.index('Ver la foto de perfil'), html.index('Quitar foto de perfil'))
+
+    def test_sin_foto_no_hay_boton(self):
+        otro = self.perfil_sin_foto()
+        html = self.client.get(reverse('admin:usuarios_perfilespecialista_change',
+                                       args=[otro.pk])).content.decode()
+        self.assertIn('Sin foto', html)
+        self.assertNotIn('Quitar foto de perfil</a>', html)
+
+    def test_abrir_el_boton_solo_pide_confirmacion(self):
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'admin/usuarios/perfilespecialista/quitar_foto.html')
+        self.assertContains(respuesta, 'Confirmar: quitar foto')
+        self.assertContains(respuesta, 'Laura Prueba')
+        self.assertContains(respuesta, 'csrfmiddlewaretoken')
+        self.assertNotContains(respuesta, self.archivo)  # ni el nombre del archivo
+        self.sigue_la_foto()
+
+    def test_confirmar_quita_la_foto_y_borra_el_archivo(self):
+        respuesta = self.quitar()
+        self.assertRedirects(respuesta, self.detalle, fetch_redirect_response=False)
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.foto)
+        self.assertFalse(almacen_documentos.exists(self.archivo))
+        self.assertIn('Se quitó la foto de 1 perfil(es). Ahora se muestran sus iniciales.',
+                      self.mensajes(respuesta))
+
+    def test_el_perfil_publico_muestra_las_iniciales(self):
+        url_foto = reverse('foto_perfil', args=[self.perfil.pk])
+        publico = reverse('perfil_especialista', args=[self.perfil.pk])
+        self.assertIn(url_foto, Client().get(publico).content.decode())
+        self.quitar()
+        html = Client().get(publico).content.decode()
+        self.assertNotIn(url_foto, html)
+        self.assertEqual(Client().get(url_foto).status_code, 404)
+
+    def test_queda_en_auditoria_y_en_el_registro_de_seguridad(self):
+        with self.assertLogs('seguridad', 'INFO') as registro:
+            self.quitar()
+        auditoria = RegistroAuditoria.objects.get(accion=RegistroAuditoria.Accion.QUITAR_FOTO)
+        self.assertEqual(auditoria.admin, self.admin)
+        self.assertEqual(auditoria.admin_usuario, self.admin.username)
+        self.assertEqual((auditoria.tipo_objeto, auditoria.objeto_id),
+                         ('perfilespecialista', self.perfil.pk))
+        self.assertIsNotNone(auditoria.fecha_hora)
+        lineas = '\n'.join(registro.output)
+        self.assertIn(f'admin_quitar_foto ip=127.0.0.1 usuario_id={self.admin.pk} '
+                      f'perfil_id={self.perfil.pk}', lineas)
+        self.assertIn('accion=quitar_foto', lineas)  # la copia de la auditoría
+        self.assertNotIn(self.archivo, lineas)  # nunca el archivo ni la imagen
+
+    def test_no_avisa_al_especialista_todavia(self):
+        """Decisión del equipo: sin tipo de notificación adecuado (haría falta un cambio al
+        modelo), por ahora no se crea aviso. Ver docs/legal/REVISION_LEGAL.md."""
+        self.quitar()
+        self.assertFalse(Notificacion.objects.filter(usuario=self.perfil.usuario).exists())
+
+    def test_perfil_sin_foto_no_hace_nada(self):
+        otro = self.perfil_sin_foto()
+        url = reverse('admin:usuarios_perfilespecialista_quitar_foto', args=[otro.pk])
+        for metodo in (self.client.get, self.client.post):
+            respuesta = metodo(url)
+            self.assertRedirects(respuesta, reverse(
+                'admin:usuarios_perfilespecialista_change', args=[otro.pk]),
+                fetch_redirect_response=False)
+            self.assertIn('Este perfil no tiene foto.', self.mensajes(respuesta))
+        self.assertFalse(RegistroAuditoria.objects.filter(
+            accion=RegistroAuditoria.Accion.QUITAR_FOTO).exists())
+
+    def test_perfil_que_no_existe_da_404(self):
+        url = reverse('admin:usuarios_perfilespecialista_quitar_foto', args=[999999])
+        self.assertEqual(self.client.post(url).status_code, 404)
+
+    # --- Acción de la lista ---
+
+    def test_la_accion_esta_en_la_lista(self):
+        self.assertContains(self.client.get(self.lista),
+                            '<option value="quitar_foto">Quitar foto de perfil</option>')
+
+    def test_accion_sin_confirmar_solo_muestra_la_confirmacion(self):
+        respuesta = self.accion_lista(self.perfil)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTemplateUsed(respuesta, 'admin/usuarios/perfilespecialista/quitar_foto.html')
+        self.assertContains(respuesta, '<input type="hidden" name="confirmar" value="1">',
+                            html=True)
+        self.sigue_la_foto()
+
+    def test_accion_con_confirmacion_quita_las_fotos(self):
+        sin_foto = self.perfil_sin_foto()
+        respuesta = self.accion_lista(self.perfil, sin_foto, confirmar=True)
+        self.assertEqual(respuesta.status_code, 302)
+        self.perfil.refresh_from_db()
+        self.assertFalse(self.perfil.foto)
+        self.assertFalse(almacen_documentos.exists(self.archivo))
+        self.assertEqual(RegistroAuditoria.objects.filter(
+            accion=RegistroAuditoria.Accion.QUITAR_FOTO).count(), 1)
+
+    def test_accion_con_perfiles_sin_foto_avisa(self):
+        respuesta = self.accion_lista(self.perfil_sin_foto(), confirmar=True)
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertIn('Ninguno de los perfiles elegidos tiene foto.', self.mensajes(respuesta))
+
+    # --- Quién puede ---
+
+    def test_sin_token_csrf_no_se_quita(self):
+        # La misma sesión verificada de la administradora, pero revisando el token CSRF
+        cliente = Client(enforce_csrf_checks=True)
+        cliente.cookies = self.client.cookies
+        self.assertEqual(cliente.get(self.url).status_code, 200)  # la sesión sí sirve
+        self.assertEqual(cliente.post(self.url).status_code, 403)
+        self.sigue_la_foto()
+
+    def test_admin_sin_doble_factor_verificado_no_puede(self):
+        cliente = Client()
+        cliente.force_login(self.admin)  # sesión nueva: aún no escribe su código
+        for respuesta in (cliente.get(self.url), cliente.post(self.url)):
+            self.assertEqual(respuesta.status_code, 302)
+            self.assertTrue(respuesta['Location'].startswith(reverse('doble_factor_verificar')))
+        self.sigue_la_foto()
+
+    def test_soporte_con_doble_factor_no_puede(self):
+        """Soporte (aunque sea staff y superusuario) no es "el Administrador": 403 y sin
+        botón ni acción."""
+        soporte = crear_usuario('sofi', Usuario.Rol.SOPORTE, is_staff=True, is_superuser=True)
+        cliente = Client()
+        self.activar_doble_factor(soporte, cliente)
+        self.assertEqual(cliente.get(self.url).status_code, 403)
+        self.assertEqual(cliente.post(self.url).status_code, 403)
+        detalle = cliente.get(self.detalle)
+        self.assertContains(detalle, 'Ver la foto de perfil')
+        self.assertNotContains(detalle, 'Quitar foto de perfil</a>')
+        self.assertNotContains(cliente.get(self.lista), 'value="quitar_foto"')
+        self.sigue_la_foto()
+
+    def test_sin_sesion_o_sin_staff_no_puede(self):
+        especialista = Client()
+        especialista.force_login(self.perfil.usuario)
+        for cliente in (Client(), especialista):
+            respuesta = cliente.post(self.url)
+            self.assertEqual(respuesta.status_code, 302)
+            self.assertNotIn(self.detalle, respuesta['Location'])
+        self.sigue_la_foto()
