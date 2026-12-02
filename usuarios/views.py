@@ -26,7 +26,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, FormView, TemplateView
 
-from . import agenda, doble_factor, limites, notificaciones
+from . import agenda, doble_factor, espera_login, limites, notificaciones
 from .agenda import (
     es_horario_libre, fecha_hora_mexico, horarios_libres, leer_fecha, leer_hora,
 )
@@ -70,6 +70,13 @@ from .resenas import (
 
 AVISO_DEMASIADOS_REGISTROS = 'Se crearon demasiadas cuentas desde esta conexión. Intenta de nuevo en una hora.'
 AVISO_DEMASIADOS_INTENTOS = 'Hiciste demasiados intentos. Espera unos minutos e inténtalo de nuevo.'
+
+
+def aviso_espera(segundos):
+    """"Espera 8 segundos..." (espera creciente por usuario, usuarios/espera_login.py)."""
+    unidad = 'segundo' if segundos == 1 else 'segundos'
+    return (f'Hubo varios intentos fallidos con este usuario. Espera {segundos} {unidad} '
+            'e inténtalo de nuevo.')
 
 
 def formulario_con_limite(vista, aviso, **datos_formulario):
@@ -228,26 +235,24 @@ class EntrarView(LoginView):
         if supero_el_limite(request, 'entrar', settings.ENTRAR_MAX_POR_IP,
                             settings.ENTRAR_VENTANA_SEGUNDOS):
             return formulario_con_limite(self, AVISO_DEMASIADOS_INTENTOS, request=request)
-        # Fuerza bruta contra UNA cuenta desde muchas IP (usuarios/limites.py). Se aplica
-        # a cualquier usuario escrito, exista o no: el aviso no revela si la cuenta existe.
-        if (limites.contador(self.clave_fallos()) >= limites.ENTRAR_FALLOS_POR_USUARIO_POR_HORA):
+        # Fuerza bruta contra UNA cuenta desde muchas IP: espera creciente entre intentos
+        # con ese usuario (usuarios/espera_login.py). Nunca bloquea al dueño: su navegador
+        # conocido no espera, y en uno nuevo espera como mucho un minuto. Se aplica a
+        # cualquier usuario escrito, exista o no: el aviso no revela si la cuenta existe.
+        usuario = request.POST.get('username', '')
+        segundos = espera_login.segundos_de_espera(request, usuario)
+        if segundos:
             from .registro_seguridad import cuenta_intentada, registrar
-            registrar('entrar_limite_usuario', request=request,
-                      **cuenta_intentada(request.POST.get('username', '')[:150]))
-            return formulario_con_limite(self, AVISO_DEMASIADOS_INTENTOS, request=request)
+            registrar('entrar_espera_usuario', request=request, segundos=segundos,
+                      **cuenta_intentada(usuario[:150]))
+            return formulario_con_limite(self, aviso_espera(segundos), request=request)
         return super().post(request, *args, **kwargs)
 
-    def clave_fallos(self):
-        """Contador de fallos del usuario escrito: su huella, sin mayúsculas ni espacios."""
-        from .registro_seguridad import huella
-        nombre = self.request.POST.get('username', '')[:150].strip().lower()
-        return f'entrar_fallos:{huella(nombre)}'
-
-    def form_invalid(self, form):
-        """Usuario o contraseña incorrectos: suma un fallo al contador de ese usuario."""
-        if self.request.method == 'POST':
-            limites.sumar(self.clave_fallos(), limites.HORA)
-        return super().form_invalid(form)
+    def form_valid(self, form):
+        """Entró con su contraseña: este navegador queda como dispositivo conocido."""
+        respuesta = super().form_valid(form)
+        return espera_login.recordar_dispositivo(
+            self.request, respuesta, form.get_user().get_username())
 
     def get_default_redirect_url(self):
         """A dónde va al entrar cuando NO hay ?next= válido.

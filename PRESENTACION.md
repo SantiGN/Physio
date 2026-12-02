@@ -115,6 +115,47 @@ Cierra esa ventana de PowerShell, o escribe:
 Remove-Item Env:DEBUG, Env:ALLOWED_HOSTS, Env:DETRAS_DE_CLOUDFLARE, Env:TUNEL_DOMINIO, Env:SITIO_URL, Env:SESSION_COOKIE_SECURE, Env:CSRF_COOKIE_SECURE -ErrorAction SilentlyContinue
 ```
 
+## Día de la demo: todo un salón detrás de la misma IP
+
+Por el túnel, la app ve la IP pública de cada visitante. Si unas 40 personas entran desde
+la red de la escuela, todas tienen **la misma IP** y los límites por IP las cuentan como
+una sola. Ese día, agrega al `.env` (o pon con `$env:...` en la ventana del servidor):
+
+```
+LIMITE_PETICIONES_POR_MINUTO=4000
+REGISTRO_MAX_POR_HORA=150
+ENTRAR_MAX_POR_IP=200
+RECUPERAR_MAX_POR_HORA=40
+```
+
+| Variable | Normal | Demo | Por qué |
+| --- | --- | --- | --- |
+| `LIMITE_PETICIONES_POR_MINUTO` | 240 | 4000 | Cada persona hace hasta ~60 por minuto con el chat abierto (los CSS y JS no cuentan); 40 × 60 = 2400, más margen |
+| `REGISTRO_MAX_POR_HORA` | 10 | 150 | 40 cuentas nuevas; cada envío con errores también cuenta |
+| `ENTRAR_MAX_POR_IP` (cada 5 min) | 20 | 200 | 40 personas entrando al mismo tiempo, con contraseñas mal escritas |
+| `RECUPERAR_MAX_POR_HORA` | 5 | 40 | Por si varios prueban "Olvidé mi contraseña" |
+
+Lo que **no** cambia: axes sigue bloqueando cada pareja usuario + IP a los 5 fallos (un
+compañero que falla no bloquea a los demás), la espera creciente por usuario, los límites
+por cuenta (chat, reseñas...) y los 3 correos por hora a la misma dirección. Ojo: los
+formularios de Ayuda siguen con 5 envíos por hora por IP (`INCIDENCIAS_POR_HORA_POR_IP`
+en `usuarios/limites.py`). Después de la demo, borra esas líneas del `.env`.
+
+## Si alguien queda esperando para entrar
+
+Después de 10 intentos fallidos con un mismo usuario (sumando todas las IP), Entrar pide
+esperar entre intentos: 1, 2, 4... hasta 60 segundos. Nunca bloquea por completo, y en el
+navegador donde la persona ya había entrado antes no hay espera. Para quitarla al
+instante (no hace falta reiniciar: los intentos están en la base de datos):
+
+- **Panel interno:** Usuarios, marca la cuenta, acción **"Quitar la espera de inicio de
+  sesión"**.
+- **Terminal:** `python manage.py axes_reset_username <usuario>` (también quita el bloqueo
+  de axes de esa cuenta en todas las IP). Para quitarlo a todos: `python manage.py axes_reset`.
+
+Reiniciar el servidor **no** la quita (no vive en la memoria); sí borra los contadores por
+IP (límite general, registros, Entrar, Recuperar), que están en la memoria del proceso.
+
 ## Por qué waitress y no runserver
 
 `runserver` es para programar: abre un hilo nuevo por cada conexión, sin límite, así que
@@ -161,8 +202,8 @@ El modelo de amenazas y la lista OWASP ASVS están en `docs/seguridad/`.
 | Robar la cuenta con un enlace viejo | El enlace de Restablecer contraseña caduca en 1 hora y sirve una sola vez |
 | Host falso para envenenar los enlaces del correo | Solo se aceptan los dominios de `ALLOWED_HOSTS` y el enlace se arma con `SITIO_URL` |
 | Búsquedas de miles de caracteres | El buscador recorta a 100 caracteres y 10 palabras y pagina de 10 en 10; en el panel interno, más de 2048 caracteres después de "?" se rechaza (400) |
-| Muchas peticiones seguidas | Más de 240 por minuto desde la misma IP: 429 "Vas demasiado rápido" (sin tocar la base de datos) |
-| Fuerza bruta contra una cuenta desde muchas IP | Después de 20 fallos en una hora con el mismo usuario, Entrar deja de revisar contraseñas para ese usuario |
+| Muchas peticiones seguidas | Más de 240 por minuto desde la misma IP (ajustable en el `.env`; los archivos estáticos no cuentan): 429 "Vas demasiado rápido" sin tocar la base de datos |
+| Fuerza bruta contra una cuenta desde muchas IP | Después de 10 fallos con el mismo usuario, espera creciente entre intentos (hasta 60 s), también en el panel interno; el dueño en su navegador conocido no espera |
 | Inventarse otra IP para saltarse los límites | `CF-Connecting-IP` solo se cree con el túnel activo y si la conexión viene de cloudflared |
 | Formularios desde otra página (CSRF) | Token CSRF en todos los POST, y no se puede meter en un iframe |
 | Errores con detalles técnicos | Con DEBUG=False, páginas propias sin detalles y sin la versión del servidor |

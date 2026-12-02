@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from django.conf import settings
 
-from . import limites
+from . import espera_login, limites
 from .agenda import DIAS_CALENDARIO
 from .chat import MAX_MENSAJES_POR_MINUTO
 from .citas import MAX_CITAS_CON_ESPECIALISTA, MAX_SOLICITUDES_PENDIENTES
@@ -400,8 +400,12 @@ CLAUSULAS_PRIVACIDAD = [
         'hora, la dirección IP y el número de tu cuenta en eventos como un inicio de sesión '
         'fallido, un bloqueo por intentos o una petición rechazada (sin contraseñas ni lo que '
         'escribiste), y las cookies '
-        'necesarias para mantener tu sesión y proteger los formularios. Physio no usa cookies '
-        'de publicidad ni de analítica.',
+        'necesarias para mantener tu sesión y proteger los formularios. Al iniciar sesión, tu '
+        'navegador guarda además una cookie de "dispositivo conocido" (firmada, con una huella '
+        'cifrada de tu usuario, no tu usuario ni tu contraseña) durante '
+        f'{espera_login.DISPOSITIVO_DIAS} días: si alguien hace muchos intentos fallidos con tu '
+        'usuario, a ti no te hace esperar entre intentos. Puedes borrarla desde tu navegador. '
+        'Physio no usa cookies de publicidad ni de analítica.',
         'Physio no te pide diagnósticos, estudios médicos ni tu expediente clínico.',
     )),
     Clausula('Datos sensibles de salud', (
@@ -585,7 +589,9 @@ CLAUSULAS_PRIVACIDAD = [
         'Physio aplica medidas administrativas, técnicas y físicas para proteger tus datos, '
         'entre ellas:',
         'Contraseñas guardadas cifradas con un algoritmo diseñado para ser lento de adivinar; '
-        'bloqueo temporal después de varios intentos fallidos de inicio de sesión; límites de '
+        'bloqueo temporal después de varios intentos fallidos de inicio de sesión desde la '
+        'misma conexión, y una espera creciente (de hasta un minuto) entre intentos con el '
+        'mismo usuario desde otras conexiones; límites de '
         'intentos por conexión al iniciar sesión y al crear una cuenta; límites de '
         'intentos en recuperar contraseña, recuperar usuario y reportes de Ayuda, de mensajes '
         'por minuto y por día en el chat, de reportes a usuarios por día, de reseñas, '

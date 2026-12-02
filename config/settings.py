@@ -345,15 +345,21 @@ AXES_CLIENT_IP_CALLABLE = 'usuarios.ip.obtener_ip'  # ver usuarios/ip.py
 AXES_RESET_ON_SUCCESS = True                # un acceso correcto reinicia el contador
 AXES_LOCKOUT_TEMPLATE = 'usuarios/bloqueado.html'
 
+# --- Límites por IP que se ajustan desde el .env ---
+# Si mucha gente comparte la misma IP (un salón entero en la red de la escuela), súbelos
+# para ese día (valores sugeridos en PRESENTACION.md). Sin nada en el .env, quedan estos.
 # Recuperar contraseña: solicitudes máximas por IP en una hora
-RECUPERAR_MAX_POR_HORA = 5
+RECUPERAR_MAX_POR_HORA = config('RECUPERAR_MAX_POR_HORA', default=5, cast=int)
 # Entrar: envíos máximos por IP cada 5 minutos, sea cual sea el usuario. axes bloquea
 # usuario + IP; esto frena a quien prueba UNA contraseña con cientos de usuarios
 # (cada intento hace trabajar al servidor medio segundo cifrando la contraseña).
-ENTRAR_MAX_POR_IP = 20
+ENTRAR_MAX_POR_IP = config('ENTRAR_MAX_POR_IP', default=20, cast=int)
 ENTRAR_VENTANA_SEGUNDOS = 5 * 60
 # Crear cuenta: envíos máximos por IP en una hora (evita crear miles de cuentas falsas)
-REGISTRO_MAX_POR_HORA = 10
+REGISTRO_MAX_POR_HORA = config('REGISTRO_MAX_POR_HORA', default=10, cast=int)
+# Todas las páginas: peticiones máximas por IP en un minuto (LimiteGeneralMiddleware).
+# Los archivos estáticos no cuentan. Una persona con el chat abierto hace unas 45.
+LIMITE_PETICIONES_POR_MINUTO = config('LIMITE_PETICIONES_POR_MINUTO', default=240, cast=int)
 
 # Tamaño máximo de UNA petición (formulario + archivos). La más grande legítima es una
 # incidencia con 3 fotos de 5 MB. Si alguien anuncia más, se responde 413 sin leerla:

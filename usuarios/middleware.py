@@ -262,22 +262,27 @@ class LimiteTamanoPeticionMiddleware:
 
 
 class LimiteGeneralMiddleware:
-    """Máximo PETICIONES_POR_MINUTO_POR_IP peticiones por IP en un minuto (limites.py).
+    """Máximo LIMITE_PETICIONES_POR_MINUTO peticiones por IP en un minuto (.env, 240).
 
     Contra quien manda miles de peticiones seguidas para tumbar la app. Al pasarse se
     responde 429 ("Vas demasiado rápido") con Retry-After, sin tocar la base de datos ni
-    la sesión: es muy barato. Va DESPUÉS de WhiteNoise (los CSS y JS no cuentan) y ANTES
-    de la sesión. Se apaga en las pruebas (LIMITE_GENERAL_ACTIVO), salvo las que lo prueban.
+    la sesión: es muy barato. Va DESPUÉS de WhiteNoise y ANTES de la sesión.
+    Los archivos estáticos (STATIC_URL: CSS, JS, imágenes, fuentes) NO cuentan: WhiteNoise
+    ya los responde antes de llegar aquí, y si alguno llega (por ejemplo, uno que no
+    existe), también se deja pasar sin contarlo.
+    Se apaga en las pruebas (LIMITE_GENERAL_ACTIVO), salvo las que lo prueban.
     La IP sale de obtener_ip() (con el túnel, la real de Cloudflare).
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
+        self.prefijo_estaticos = '/' + settings.STATIC_URL.lstrip('/')
 
     def __call__(self, request):
-        if getattr(settings, 'LIMITE_GENERAL_ACTIVO', False):
+        if (getattr(settings, 'LIMITE_GENERAL_ACTIVO', False)
+                and not request.path.startswith(self.prefijo_estaticos)):
             from . import limites
-            if limites.supero_el_limite(request, 'general', limites.PETICIONES_POR_MINUTO_POR_IP,
+            if limites.supero_el_limite(request, 'general', settings.LIMITE_PETICIONES_POR_MINUTO,
                                         limites.MINUTO):
                 from .views import pagina_de_error
                 respuesta = pagina_de_error('429.html', 429)

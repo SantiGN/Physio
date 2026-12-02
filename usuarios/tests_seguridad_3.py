@@ -136,7 +136,7 @@ class InundacionTests(TestCase):
     def setUp(self):
         cache.clear()
 
-    @mock.patch('usuarios.limites.PETICIONES_POR_MINUTO_POR_IP', 20)
+    @override_settings(LIMITE_PETICIONES_POR_MINUTO=20)
     def test_una_ip_que_inunda_recibe_429_y_las_demas_siguen(self):
         respuestas = [self.client.get(reverse('ayuda')).status_code for _ in range(25)]
         self.assertEqual(respuestas[:20], [200] * 20)
@@ -148,58 +148,237 @@ class InundacionTests(TestCase):
         self.assertEqual(self.client.get(reverse('ayuda'), REMOTE_ADDR='198.51.100.9')
                          .status_code, 200)
 
-    @mock.patch('usuarios.limites.PETICIONES_POR_MINUTO_POR_IP', 5)
+    @override_settings(LIMITE_PETICIONES_POR_MINUTO=5)
     def test_el_429_no_toca_la_base_de_datos(self):
         for _ in range(5):
             self.client.get(reverse('ayuda'))
         with self.assertNumQueries(0):
             self.assertEqual(self.client.get(reverse('inicio')).status_code, 429)
 
+    @override_settings(LIMITE_PETICIONES_POR_MINUTO=5)
+    def test_los_archivos_estaticos_no_cuentan(self):
+        """Cada página pide varios CSS y JS: no deben gastar el límite de nadie."""
+        for _ in range(30):
+            self.assertNotEqual(self.client.get('/static/css/estilos.css').status_code, 429)
+            self.assertNotEqual(self.client.get('/static/no-existe.js').status_code, 429)
+        self.assertEqual(self.client.get(reverse('ayuda')).status_code, 200)
+
+    @override_settings(LIMITE_PETICIONES_POR_MINUTO=500)
+    def test_el_limite_sale_de_settings(self):
+        """Con un salón detrás de la misma IP, se sube desde el .env y ya no estorba."""
+        for _ in range(300):
+            self.assertEqual(self.client.get(reverse('ayuda')).status_code, 200)
+
     def test_navegar_normal_no_llega_al_limite(self):
-        for _ in range(60):  # un minuto con el chat abierto son 40 consultas
+        for _ in range(60):  # un minuto con el chat abierto son unas 45 consultas
             self.assertEqual(self.client.get(reverse('ayuda')).status_code, 200)
 
 
-# ===== 9. Fuerza bruta al login desde muchas IP =====
+class LimitesDesdeElEnvTests(TestCase):
+    """LIMITE_PETICIONES_POR_MINUTO, REGISTRO_MAX_POR_HORA, ENTRAR_MAX_POR_IP y
+    RECUPERAR_MAX_POR_HORA se leen del .env, con los valores de siempre por defecto."""
+
+    def setUp(self):
+        cache.clear()
+
+    def test_settings_los_lee_del_env_con_sus_valores_por_defecto(self):
+        from pathlib import Path
+        codigo = Path(settings.BASE_DIR, 'config', 'settings.py').read_text('utf-8')
+        for nombre, defecto in (('LIMITE_PETICIONES_POR_MINUTO', 240),
+                                ('REGISTRO_MAX_POR_HORA', 10), ('ENTRAR_MAX_POR_IP', 20),
+                                ('RECUPERAR_MAX_POR_HORA', 5)):
+            with self.subTest(nombre=nombre):
+                self.assertIn(f"{nombre} = config('{nombre}', default={defecto}, cast=int)",
+                              codigo)
+
+    @override_settings(ENTRAR_MAX_POR_IP=2)
+    def test_entrar_usa_el_valor_de_settings(self):
+        for _ in range(2):
+            self.client.post(reverse('entrar'), {'username': 'x', 'password': 'y'})
+        respuesta = self.client.post(reverse('entrar'), {'username': 'x', 'password': 'y'})
+        self.assertEqual(respuesta.status_code, 429)
+
+    @override_settings(REGISTRO_MAX_POR_HORA=1)
+    def test_registro_usa_el_valor_de_settings(self):
+        self.client.post(reverse('registro_paciente'), {})
+        self.assertEqual(self.client.post(reverse('registro_paciente'), {}).status_code, 429)
+
+    @override_settings(REGISTRO_MAX_POR_HORA=50)
+    def test_registro_con_valor_alto_deja_pasar_a_un_salon(self):
+        for _ in range(40):
+            self.assertNotEqual(self.client.post(reverse('registro_paciente'), {})
+                                .status_code, 429)
+
+
+# ===== 1 y 9. Fuerza bruta al login desde muchas IP: espera creciente =====
+
+def fallos_de(usuario, cuantos, hace_segundos=0):
+    """Simula `cuantos` fallos de axes contra `usuario` desde otra IP."""
+    from axes.models import AccessAttempt
+    intento = AccessAttempt.objects.create(
+        username=usuario, ip_address=f'203.0.113.{AccessAttempt.objects.count() + 1}',
+        user_agent='atacante', failures_since_start=cuantos, get_data='', post_data='',
+        http_accept='', path_info='/entrar/')
+    AccessAttempt.objects.filter(pk=intento.pk).update(
+        attempt_time=timezone.now() - timedelta(seconds=hace_segundos))
+    return intento
+
 
 @override_settings(DETRAS_DE_CLOUDFLARE=True)
-class FuerzaBrutaDistribuidaTests(TestCase):
-    """Ataque: probar contraseñas contra UNA cuenta cambiando de IP cada 4 intentos (así
-    axes, que bloquea usuario + IP tras 5, nunca bloquea)."""
+class EsperaCrecienteTests(TestCase):
+    """Ataque: probar contraseñas contra UNA cuenta cambiando de IP (así axes, que bloquea
+    usuario + IP tras 5 fallos, nunca bloquea). Defensa: espera creciente por usuario,
+    sin dejar fuera nunca al dueño."""
 
     def setUp(self):
         cache.clear()
         self.ana = Usuario.objects.create_user('ana', 'ana@correo-privado.example', CONTRASENA)
 
-    def intento(self, contrasena, ip, usuario='ana'):
-        return self.client.post(reverse('entrar'), {'username': usuario, 'password': contrasena},
-                                HTTP_CF_CONNECTING_IP=ip)
+    def intento(self, contrasena, ip='198.51.100.1', usuario='ana', cliente=None):
+        return (cliente or self.client).post(
+            reverse('entrar'), {'username': usuario, 'password': contrasena},
+            HTTP_CF_CONNECTING_IP=ip)
 
-    def test_despues_de_20_fallos_desde_muchas_ip_se_detiene(self):
-        for numero in range(limites.ENTRAR_FALLOS_POR_USUARIO_POR_HORA):
-            self.intento(f'intento-{numero}', f'203.0.113.{numero // 4}')
-        # Aunque ahora acierte, desde una IP nueva, ya no se revisa la contraseña
-        respuesta = self.intento(CONTRASENA, '198.51.100.200')
-        self.assertEqual(respuesta.status_code, 429)
-        self.assertContains(respuesta, 'demasiados intentos', status_code=429)
+    def total_fallos(self):
+        from axes.models import AccessAttempt
+        return sum(AccessAttempt.objects.values_list('failures_since_start', flat=True))
+
+    def test_la_espera_crece_y_tiene_tope(self):
+        from .espera_login import ESPERA_MAXIMA, segundos_por_fallos
+        self.assertEqual([segundos_por_fallos(n) for n in range(17)],
+                         [0] * 10 + [1, 2, 4, 8, 16, 32, ESPERA_MAXIMA])
+        self.assertEqual(segundos_por_fallos(500), ESPERA_MAXIMA)
+        self.assertEqual(ESPERA_MAXIMA, 60)
+
+    def test_un_solo_atacante_no_hace_esperar_a_la_duena(self):
+        """Desde UNA IP, axes lo bloquea a los 5 fallos; la dueña entra sin esperar."""
+        for _ in range(5):
+            self.intento('mala', '203.0.113.1')
+        self.intento(CONTRASENA, '198.51.100.7')
+        self.assertTrue(en_sesion(self.client))
+
+    def test_fallos_desde_muchas_ip_hacen_esperar(self):
+        for numero in range(10):  # diez IP distintas: axes no bloquea ninguna
+            self.intento('mala', f'203.0.113.{numero}')
+        self.assertEqual(self.total_fallos(), 10)
+        respuesta = self.intento('otra-mala', '203.0.113.99')
+        self.assertContains(respuesta, 'Espera 1 segundo e', status_code=429)
+
+    def test_mientras_espera_no_se_revisa_ni_cuenta(self):
+        fallos_de('ana', 14)  # espera de 16 segundos
+        for numero in range(10):
+            respuesta = self.intento(f'intento-{numero}', f'203.0.113.{numero}')
+            self.assertEqual(respuesta.status_code, 429)
+        self.assertEqual(self.total_fallos(), 14)  # los rechazados no alargan la espera
+        # Ni la contraseña correcta se revisa desde un navegador desconocido
+        self.assertEqual(self.intento(CONTRASENA).status_code, 429)
         self.assertFalse(en_sesion(self.client))
 
+    def test_el_dueno_en_un_navegador_nuevo_espera_como_mucho_un_minuto(self):
+        fallos_de('ana', 300, hace_segundos=61)
+        self.intento(CONTRASENA)
+        self.assertTrue(en_sesion(self.client))
+
+    def test_el_dueno_en_su_navegador_conocido_entra_aunque_lo_ataquen(self):
+        self.intento(CONTRASENA)  # entra una vez: el navegador queda como conocido
+        self.assertIn('physio_dispositivo', self.client.cookies)
+        self.client.post(reverse('salir'))
+        fallos_de('ana', 300)  # el ataque sigue: espera máxima para todos los demás
+        atacante = self.client_class()
+        self.assertEqual(self.intento(CONTRASENA, cliente=atacante).status_code, 429)
+        self.intento(CONTRASENA)
+        self.assertTrue(en_sesion(self.client))
+
+    def test_el_navegador_conocido_igual_necesita_la_contrasena(self):
+        self.intento(CONTRASENA)
+        self.client.post(reverse('salir'))
+        fallos_de('ana', 300)
+        self.intento('mala')
+        self.assertFalse(en_sesion(self.client))
+
+    def test_la_cookie_no_se_puede_inventar_ni_sirve_la_de_otra_cuenta(self):
+        Usuario.objects.create_user('beto', 'beto@correo-privado.example', CONTRASENA)
+        self.intento(CONTRASENA, usuario='beto')  # el atacante entra con SU cuenta
+        self.client.post(reverse('salir'))
+        fallos_de('ana', 300)
+        self.assertEqual(self.intento(CONTRASENA).status_code, 429)  # su cookie no vale
+        self.client.cookies['physio_dispositivo'] = 'inventada:abc'
+        self.assertEqual(self.intento(CONTRASENA).status_code, 429)
+
+    def test_la_cookie_es_segura(self):
+        respuesta = self.intento(CONTRASENA)
+        cookie = respuesta.cookies['physio_dispositivo']
+        self.assertTrue(cookie['httponly'])
+        self.assertEqual(cookie['samesite'], 'Lax')
+        self.assertNotIn('ana', cookie.value)
+
     def test_el_aviso_no_revela_si_el_usuario_existe(self):
-        for usuario in ('ana', 'no-existe'):
-            for numero in range(limites.ENTRAR_FALLOS_POR_USUARIO_POR_HORA):
-                self.intento('mala', f'203.0.{len(usuario)}.{numero}', usuario)
-        a = self.intento('mala', '198.51.100.1', 'ana')
-        b = self.intento('mala', '198.51.100.2', 'no-existe')
+        fallos_de('ana', 14)
+        fallos_de('no-existe', 14)
+        a = self.intento('mala', usuario='ana')
+        b = self.intento('mala', usuario='no-existe')
         self.assertEqual(a.status_code, b.status_code)
         self.assertEqual(a.status_code, 429)
 
     def test_otro_usuario_no_se_ve_afectado(self):
         beto = Usuario.objects.create_user('beto', 'beto@correo-privado.example', CONTRASENA)
-        for numero in range(limites.ENTRAR_FALLOS_POR_USUARIO_POR_HORA):
-            self.intento('mala', f'203.0.113.{numero}')
-        self.intento(CONTRASENA, '198.51.100.3', 'beto')
+        fallos_de('ana', 300)
+        self.intento(CONTRASENA, usuario='beto')
         self.assertEqual(int(self.client.session['_auth_user_id']), beto.pk)
 
+    def test_desbloquear_con_el_comando_de_axes(self):
+        from django.core.management import call_command
+        fallos_de('ana', 300)
+        self.assertEqual(self.intento(CONTRASENA).status_code, 429)
+        call_command('axes_reset_username', 'ana', stdout=io.StringIO())
+        self.intento(CONTRASENA)
+        self.assertTrue(en_sesion(self.client))
+
+    def test_desbloquear_desde_el_panel(self):
+        admin = Usuario.objects.create_superuser('jefa', 'jefa@x.example', CONTRASENA)
+        fallos_de('ana', 300)
+        panel = self.client_class()
+        panel.force_login(admin)
+        respuesta = panel.post(reverse('admin:usuarios_usuario_changelist'), {
+            'action': 'quitar_espera_login', '_selected_action': [self.ana.pk]}, follow=True)
+        self.assertContains(respuesta, 'Se quitó la espera de inicio de sesión de 1 cuenta')
+        self.intento(CONTRASENA)
+        self.assertTrue(en_sesion(self.client))
+
+
+@override_settings(DETRAS_DE_CLOUDFLARE=True)
+class EsperaEnElPanelTests(TestCase):
+    """El inicio de sesión del panel interno tiene la misma espera, y el doble factor
+    se sigue pidiendo aunque el navegador sea conocido."""
+
+    def setUp(self):
+        cache.clear()
+        self.admin = Usuario.objects.create_superuser('jefa', 'jefa@x.example', CONTRASENA)
+        self.url = reverse('admin:login')
+
+    def entrar(self, contrasena=CONTRASENA):
+        return self.client.post(self.url, {'username': 'jefa', 'password': contrasena,
+                                           'next': reverse('admin:index')},
+                                HTTP_CF_CONNECTING_IP='198.51.100.1')
+
+    def test_atacado_hace_esperar_sin_revisar(self):
+        fallos_de('jefa', 300)
+        respuesta = self.entrar()
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertFalse(en_sesion(self.client))
+        self.assertContains(self.client.get(respuesta['Location']), 'Espera 60 segundos')
+
+    @override_settings(DOBLE_FACTOR_ADMIN=True)
+    def test_navegador_conocido_entra_pero_igual_pide_el_doble_factor(self):
+        self.entrar()
+        self.assertIn('physio_dispositivo', self.client.cookies)
+        self.client.post(reverse('admin:logout'))
+        fallos_de('jefa', 300)
+        self.entrar()
+        self.assertTrue(en_sesion(self.client))
+        panel = self.client.get(reverse('admin:index'))
+        self.assertEqual(panel.status_code, 302)
+        self.assertIn('/doble-factor/', panel['Location'])
 
 # ===== 5 y 9. Archivos falsos =====
 

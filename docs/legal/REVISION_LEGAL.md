@@ -87,7 +87,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
   - **Modelos `DobleFactor` y `CodigoRespaldo` (solo cuentas de staff):** la semilla de la app de autenticación, **cifrada** con `DOCUMENTOS_CLAVE`; el último periodo de 30 s usado (para que un código no sirva dos veces); la fecha de activación; y la huella SHA-256 de 10 códigos de respaldo con la fecha en que se usó cada uno. Pacientes y especialistas no tienen estos datos.
   - **Respaldos (`python manage.py respaldar`):** copia de la base (`mysqldump`) y de la carpeta privada en una carpeta fuera del proyecto, con fecha. Se borran solos a los 14 días (configurable). Los documentos y las imágenes de reportes van cifrados; la clave no se copia.
   - **Caché:** contadores por IP de 1 hora.
-  - **Cookies:** solo las de sesión y CSRF.
+  - **Cookies:** las de sesión y CSRF, y desde chore/seguridad-3 `physio_dispositivo` ("dispositivo conocido", `usuarios/espera_login.py`): se crea al iniciar sesión, dura 180 días, va firmada con `SECRET_KEY`, es `HttpOnly`, `SameSite=Lax` y `Secure` igual que la de sesión, y solo guarda la huella SHA-256 recortada (12 caracteres) de hasta 5 usuarios que entraron en ese navegador. Sirve para que la espera creciente por usuario no le aplique a su dueño. Se describe en "Datos técnicos" del aviso.
+  - **Pendiente (cookies):** ¿la cookie de dispositivo conocido es estrictamente necesaria (seguridad de la cuenta) o requiere aviso/consentimiento aparte? Hoy se trata como necesaria y se informa en el aviso.
 - **Pendiente:**
   - Confirmar en el despliegue que el registro de accesos de axes está activo (`AXES_DISABLE_ACCESS_LOG` no está configurado, así que usa el valor por defecto).
   - ¿Hace falta mencionar la IP de los contadores?
@@ -249,7 +250,8 @@ El encargo pedía describir el chat, las reseñas, los códigos de descuento, el
 - **Base legal:** art. 18 (medidas administrativas, técnicas y físicas); art. 19 (informar de inmediato las vulneraciones significativas); art. 20 (confidencialidad).
 - **En la app:**
   - **Contraseñas:** PBKDF2.
-  - **Inicio de sesión:** django-axes bloquea 15 minutos tras 5 intentos fallidos (usuario + IP).
+  - **Inicio de sesión:** django-axes bloquea 15 minutos tras 5 intentos fallidos (usuario + IP). Además (chore/seguridad-3), espera creciente por usuario sumando todas las IP (1, 2, 4... hasta 60 segundos después de 10 fallos en 15 minutos), calculada con los registros que axes ya guarda; no se guarda ningún dato nuevo salvo la cookie de dispositivo conocido. Nunca bloquea al dueño por completo. Se aplica también al inicio de sesión del panel interno.
+  - **Límites por IP ajustables:** `LIMITE_PETICIONES_POR_MINUTO`, `REGISTRO_MAX_POR_HORA`, `ENTRAR_MAX_POR_IP` y `RECUPERAR_MAX_POR_HORA` se pueden subir desde el `.env` (por ejemplo, cuando un salón comparte la IP de la escuela). No cambian qué datos se tratan.
   - **Límites por IP:** 5 por hora en recuperar contraseña, Olvidé mi usuario e incidencias. Además (`usuarios/limites.py`, valores en `config/settings.py`): 20 envíos de Entrar cada 5 minutos con cualquier usuario (`ENTRAR_MAX_POR_IP`) y 10 envíos de Crear cuenta por hora (`REGISTRO_MAX_POR_HORA`). Solo se guarda en la caché la IP y un número, nunca lo escrito, y se borra solo al terminar el plazo. Ya está cubierto por la cláusula de "contadores temporales por dirección IP" del aviso.
   - **Tamaño de las peticiones:** más de 20 MB (`PETICION_MAX_BYTES`) se rechaza con 413 antes de recibir el archivo.
   - **Content-Security-Policy:** el navegador solo ejecuta scripts del propio sitio (`SECURE_CSP` en `config/settings.py`). No cambia qué datos se tratan.

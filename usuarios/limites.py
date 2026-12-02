@@ -64,16 +64,12 @@ INCIDENCIAS_POR_HORA_POR_IP = 5
 # para llenar de correos a otra persona, aunque cambie de IP.
 RECUPERAR_POR_CORREO_POR_HORA = 3
 
-# Todas las páginas: peticiones por IP en un minuto (los CSS y JS no cuentan). Una persona
-# navegando, aun con el chat abierto (40 consultas por minuto), queda muy por debajo.
-# Al pasarse: 429 "Demasiadas peticiones" durante el resto del minuto.
-PETICIONES_POR_MINUTO_POR_IP = 240
-
-# Entrar: intentos FALLIDOS con el mismo usuario en una hora, sumando TODAS las IP.
-# axes bloquea usuario + IP tras 5 fallos; esto frena a quien prueba contraseñas contra
-# una misma cuenta desde muchas IP. Al pasarse, Entrar responde "demasiados intentos" para
-# ese usuario durante el resto de la hora (Recuperar contraseña sigue funcionando).
-ENTRAR_FALLOS_POR_USUARIO_POR_HORA = 20
+# Los límites por IP que dependen de cuánta gente comparte la conexión (por ejemplo, un
+# salón entero detrás de la misma IP de la escuela) se ajustan desde el .env y viven en
+# config/settings.py:
+#   LIMITE_PETICIONES_POR_MINUTO (todas las páginas, 240), REGISTRO_MAX_POR_HORA (10),
+#   ENTRAR_MAX_POR_IP (20 cada 5 minutos) y RECUPERAR_MAX_POR_HORA (5).
+# La espera creciente por usuario en Entrar está en usuarios/espera_login.py.
 
 # ===== Avisos amables (se muestran tal cual) =====
 
@@ -106,11 +102,6 @@ def cuantos_recientes(consulta, campo_fecha, segundos):
 def supero_el_limite(request, nombre, maximo, segundos):
     """Suma un envío al contador de esta IP. True si ya pasó de `maximo`."""
     return supero_el_limite_clave(f'{nombre}:{obtener_ip(request)}', maximo, segundos)
-
-
-def contador(clave):
-    """Valor actual de un contador (0 si no existe o ya venció). No suma nada."""
-    return cache.get(f'limite:{clave}', 0)
 
 
 def sumar(clave, segundos):
