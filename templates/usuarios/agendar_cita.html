@@ -54,7 +54,8 @@
   {% if reprogramar %}
     {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' texto_boton='Reprogramar cita' %}
   {% else %}
-    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' %}
+    {# guia=True: la leyenda explica cada estado y la tarjeta trae los pasos numerados #}
+    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' guia=True %}
   {% endif %}
   {% endwith %}
 {% endblock %}

@@ -68,7 +68,8 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
     def test_va_justo_debajo_de_la_leyenda_dentro_del_calendario(self):
         calendario = self.html.split('id="calendario"', 1)[1].split('</section>\n', 1)[0]
         self.assertIn('data-barra-cita', calendario)
-        despues_de_leyenda = self.html.split('class="leyenda"', 1)[1]
+        # En Agendar cita la leyenda lleva además "leyenda-explicada" (GuiaAgendarCitaTests)
+        despues_de_leyenda = self.html.split('class="leyenda leyenda-explicada"', 1)[1]
         # Después de la leyenda lo primero es la tarjeta, antes del primer día
         self.assertLess(despues_de_leyenda.index('data-barra-cita'),
                         despues_de_leyenda.index('class="calendario-seccion"'))
@@ -87,7 +88,8 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         self.assertNotIn('data-barra-cita', html)
 
     def test_es_la_tarjeta_que_se_queda_pegada_arriba(self):
-        self.assertIn('class="tarjeta-cita tarjeta-cita-fija" data-barra-cita', self.html)
+        self.assertIn('class="tarjeta-cita tarjeta-cita-fija tarjeta-cita-guia" data-barra-cita',
+                      self.html)
         self.assertIn('class="calendario calendario-completo"', self.html)
 
     def test_ya_no_hay_mes_con_flechas_ni_fila_de_dias(self):
@@ -113,8 +115,8 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         self.assertIn('text-transform: uppercase', regla_css('.calendario-fecha::first-letter'))
 
     def test_leyenda_una_sola_vez_arriba_de_la_lista(self):
-        self.assertEqual(self.html.count('class="leyenda"'), 1)
-        self.assertLess(self.html.index('class="leyenda"'), self.html.index('data-barra-cita'))
+        self.assertEqual(self.html.count('class="leyenda'), 1)
+        self.assertLess(self.html.index('class="leyenda'), self.html.index('data-barra-cita'))
         self.assertLess(self.html.index('data-barra-cita'),
                         self.html.index('class="calendario-seccion"'))
 
@@ -172,6 +174,93 @@ class TarjetaEnReprogramarTests(TarjetaBase, ReprogramarBase):
         self.client.force_login(self.marta.usuario)
         respuesta = self.client.get(reverse('reprogramar_cita_especialista', args=[cita.pk]))
         self.assertEqual(respuesta.status_code, 404)
+
+
+def leyenda_de(html):
+    """El HTML de la leyenda (desde class="leyenda hasta su </ul>)."""
+    inicio = html.index('class="leyenda')
+    return html[inicio:html.index('</ul>', inicio)]
+
+
+# Lo que pidió el profesor para Agendar cita (fix/panel-y-leyendas)
+EXPLICACIONES = {
+    'Libre': 'Puedes reservar este horario',
+    'Elegido': 'El horario que seleccionaste',
+    'Reservado': 'Otro paciente ya lo apartó',
+    'No atiende': 'El especialista no trabaja ese día u hora',
+}
+PASOS = ('<li>Baja y elige un día.</li>', '<li>Toca una hora libre.</li>',
+         '<li>Presiona Agendar cita.</li>')
+AVISO_SESION = 'Para agendar necesitas'
+
+
+class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
+    """Agendar cita: explicación de cada estado en la leyenda y pasos numerados en la
+    tarjeta "Elige un día y una hora". El perfil y Reprogramar no cambian."""
+
+    def agendar(self):
+        return self.client.get(self.url_agendar).content.decode()
+
+    def test_la_leyenda_explica_cada_estado_debajo_de_su_nombre(self):
+        leyenda = leyenda_de(self.agendar())
+        self.assertIn('leyenda-explicada', leyenda)
+        for estado, explicacion in EXPLICACIONES.items():
+            with self.subTest(estado=estado):
+                self.assertIn(f'{estado}<span class="leyenda-explicacion">{explicacion}</span>',
+                              leyenda)
+        # El orden de siempre: Libre, Elegido, Reservado, No atiende
+        posiciones = [leyenda.index(texto) for texto in EXPLICACIONES.values()]
+        self.assertEqual(posiciones, sorted(posiciones))
+
+    def test_la_tarjeta_trae_los_pasos_numerados_y_la_nota(self):
+        tarjeta = self.assertTarjetaInicial(self.agendar(), 'Agendar cita')
+        lista = tarjeta.split('<ol class="tarjeta-cita-pasos">', 1)[1].split('</ol>', 1)[0]
+        posiciones = [lista.index(paso) for paso in PASOS]
+        self.assertEqual(posiciones, sorted(posiciones))
+        self.assertIn('Cada cita dura una hora. El botón se activa al elegir una hora.', tarjeta)
+        # Los pasos van después de "Elige un día y una hora" y antes del botón
+        self.assertLess(tarjeta.index('Elige un día y una hora'), tarjeta.index('<ol'))
+        self.assertLess(tarjeta.index('</ol>'), tarjeta.index('data-barra-boton'))
+
+    def test_sin_sesion_dice_que_hay_que_entrar_o_registrarse(self):
+        tarjeta = tarjeta_de(self.agendar())
+        self.assertIn(AVISO_SESION, tarjeta)
+        # "entrar" regresa a esta misma página después de iniciar sesión
+        self.assertIn(f'href="{reverse("entrar")}?next={self.url_agendar}">entrar</a>', tarjeta)
+        self.assertIn(f'href="{reverse("registro")}">registrarte</a>', tarjeta)
+
+    def test_con_sesion_no_sale_el_aviso_de_entrar(self):
+        self.client.force_login(self.ana)
+        html = self.agendar()
+        self.assertNotIn(AVISO_SESION, html)
+        self.assertIn(PASOS[0], tarjeta_de(html))  # los pasos sí siguen
+
+    def test_el_perfil_no_cambia(self):
+        html = self.client.get(
+            reverse('perfil_especialista', args=[self.luis.pk])).content.decode()
+        self.assertIn('class="leyenda"', html)
+        for texto in ('leyenda-explicacion', 'tarjeta-cita-pasos', AVISO_SESION,
+                      'El botón se activa'):
+            self.assertNotIn(texto, html)
+
+    def test_reprogramar_no_cambia(self):
+        cita = crear_cita(self.ana, self.luis, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
+        for usuario, ruta in ((self.ana, 'reprogramar_cita'),
+                              (self.luis.usuario, 'reprogramar_cita_especialista')):
+            with self.subTest(ruta=ruta):
+                self.client.force_login(usuario)
+                html = self.client.get(reverse(ruta, args=[cita.pk])).content.decode()
+                self.assertIn('class="leyenda"', html)
+                self.assertIn('class="tarjeta-cita tarjeta-cita-fija" data-barra-cita', html)
+                for texto in ('leyenda-explicacion', 'tarjeta-cita-pasos', 'El botón se activa'):
+                    self.assertNotIn(texto, html)
+
+    def test_estilos_de_la_guia_en_calendario_css(self):
+        """En el archivo del calendario completo (se carga con versión), móvil primero."""
+        self.assertIn('font-size', regla_css('.leyenda-explicacion', CSS_CALENDARIO))
+        self.assertIn('padding-left', regla_css('.tarjeta-cita-pasos', CSS_CALENDARIO))
+        self.assertIn('--alto-tarjeta-cita',
+                      regla_css('.calendario-completo:has(.tarjeta-cita-guia)', CSS_CALENDARIO))
 
 
 class EstilosYScriptTests(CitasBase):

@@ -4,7 +4,7 @@ from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect
@@ -16,6 +16,7 @@ from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import auditoria, moderacion, notificaciones
+from .almacen import AlmacenDocumentos
 from .citas import cancelar_por_suspension
 from .promociones import contar_usos
 from .models import (
@@ -115,13 +116,48 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
+def campos_privados(modelo):
+    """Nombres de los campos de archivo del modelo guardados en la carpeta privada
+    (usuarios/almacen.py: AlmacenDocumentos y AlmacenCifrado, que hereda de él).
+
+    Esos archivos no tienen URL pública (almacen.url() da error a propósito), así que el
+    panel NUNCA debe mostrarlos con el widget normal de Django (que llama a url() y daba
+    NotImplementedError) ni dejar subirlos sin pasar por limpiar_imagen().
+    """
+    return tuple(
+        campo.name for campo in modelo._meta.concrete_fields
+        if isinstance(campo, models.FileField) and isinstance(campo.storage, AlmacenDocumentos))
+
+
+class ArchivosPrivadosMixin:
+    """Quita del formulario del panel los archivos de la carpeta privada.
+
+    En su lugar, cada ModelAdmin muestra un campo de solo lectura con un enlace a la
+    vista protegida que los sirve (ver_documento, foto_perfil o imagen_incidencia), que
+    revisa permisos y el doble factor. Va ANTES de la clase del panel.
+    """
+
+    def get_exclude(self, request, obj=None):
+        return tuple(super().get_exclude(request, obj) or ()) + campos_privados(self.model)
+
+
 @admin.register(PerfilEspecialista)
-class PerfilEspecialistaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
+class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.ModelAdmin):
     list_display = ('usuario', 'especialidad', 'estado', 'ciudad', 'municipio',
                     'estado_verificacion', 'oculto')
     list_filter = ('estado_verificacion', 'oculto', 'estado')
-    # Solo cambia con una acción sobre un reporte escalado y se revierte en "Acciones de moderación"
-    readonly_fields = ('oculto',)
+    # oculto: solo cambia con una acción sobre un reporte escalado y se revierte en
+    # "Acciones de moderación". foto_protegida: la foto se ve con la vista protegida
+    # foto_perfil y solo la cambia el especialista (así pasa por limpiar_imagen).
+    readonly_fields = ('oculto', 'foto_protegida')
+
+    @admin.display(description='Foto de perfil')
+    def foto_protegida(self, obj):
+        if obj is None or obj.pk is None or not obj.foto:
+            return 'Sin foto'
+        url = reverse('foto_perfil', args=[obj.pk])
+        return format_html('<a href="{}" target="_blank" rel="noopener">Ver la foto de perfil</a>',
+                           url)
     search_fields = ('usuario__username', 'usuario__first_name', 'usuario__last_name',
                      'especialidad', 'ciudad', 'municipio')
 
@@ -721,7 +757,7 @@ def foto(solicitud, tipo, texto, ancho):
 
 
 @admin.register(SolicitudVerificacion)
-class SolicitudVerificacionAdmin(admin.ModelAdmin):
+class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
     """Revisión de solicitudes: lista por estado, Aprobar, Rechazar y Volver a pendiente.
 
     La solicitud NO se puede editar: el detalle es de solo lectura y el estado solo

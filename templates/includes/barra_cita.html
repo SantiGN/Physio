@@ -13,9 +13,22 @@
   fija=True (solo en el calendario completo): la tarjeta se queda pegada arriba
   mientras el usuario baja por la lista de días (position: sticky en el CSS).
   En el perfil no se usa: ahí la vista es corta y no hace falta.
+  pasos=True (solo en Agendar cita): los pasos numerados para agendar, el aviso de que el
+  botón se activa al elegir una hora y, sin sesión, que hay que entrar o registrarse.
+  Sin <div> aquí dentro: las pruebas toman la tarjeta hasta su primer </div>.
 {% endcomment %}
-<div class="tarjeta-cita{% if fija %} tarjeta-cita-fija{% endif %}" data-barra-cita hidden>
+<div class="tarjeta-cita{% if fija %} tarjeta-cita-fija{% endif %}{% if pasos %} tarjeta-cita-guia{% endif %}" data-barra-cita hidden>
   <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite">Elige un día y una hora</p>
-  {% if nota %}<p class="tarjeta-cita-nota">Cada cita dura una hora</p>{% endif %}
+  {% if pasos %}
+    <ol class="tarjeta-cita-pasos">
+      <li>Baja y elige un día.</li>
+      <li>Toca una hora libre.</li>
+      <li>Presiona {{ texto_boton|default:"Agendar cita" }}.</li>
+    </ol>
+  {% endif %}
+  {% if nota %}<p class="tarjeta-cita-nota">Cada cita dura una hora{% if pasos %}. El botón se activa al elegir una hora.{% endif %}</p>{% endif %}
+  {% if pasos and not user.is_authenticated %}
+    <p class="tarjeta-cita-nota">Para agendar necesitas <a href="{% url 'entrar' %}?next={{ request.get_full_path|urlencode }}">entrar</a> o <a href="{% url 'registro' %}">registrarte</a>.</p>
+  {% endif %}
   <a class="boton boton-secundario" data-barra-boton role="link" aria-disabled="true">{{ texto_boton|default:"Agendar cita" }}</a>
 </div>

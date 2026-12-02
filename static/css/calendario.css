@@ -31,6 +31,29 @@
 /* Con el teclado (Tab), la hora enfocada no queda escondida debajo de la tarjeta */
 .calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 16px); }
 
+/* ===== Guía de Agendar cita (guia=True en includes/calendario.html) =====
+   Lo pidió el profesor: la leyenda explica cada estado y la tarjeta trae los pasos.
+   Solo en Agendar cita; el perfil y Reprogramar se ven igual que antes. */
+
+/* Leyenda: el nombre del estado y, debajo, su explicación en letra más chica */
+.leyenda-explicada li { align-items: flex-start; }
+.leyenda-texto { display: flex; flex-direction: column; gap: 2px; font-weight: 500; }
+.leyenda-explicacion { color: var(--azul-claro); font-size: 0.8125rem; font-weight: 400; line-height: 1.35; }
+
+/* Tarjeta: pasos numerados, compactos para que la tarjeta pegada no tape demasiado */
+.tarjeta-cita-pasos {
+  margin: 0 0 8px;
+  padding-left: 1.25em;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.tarjeta-cita-guia .tarjeta-cita-nota { margin-bottom: 4px; }
+/* Enlaces "entrar" y "registrarte": crema y en negritas sobre el fondo oscuro */
+.tarjeta-cita-nota a { color: var(--crema); font-weight: 600; }
+/* La tarjeta con la guía es más alta: el hueco del final y el margen de las horas
+   enfocadas crecen con ella */
+.calendario-completo:has(.tarjeta-cita-guia) { --alto-tarjeta-cita: 300px; }
+
 /* Escritorio: la barra de arriba sí es fija (48 px al bajar) y, con sesión, las pestañas
    van debajo (hasta 101 px). La tarjeta se pega justo debajo; cuando las pestañas se
    esconden al bajar (barra-menu-oculto), sube a 56 px. */
