@@ -412,6 +412,10 @@ if not DOCUMENTOS_CLAVE and sys.argv[1:2] == ['test']:
     # Solo para las pruebas, igual que el hasher MD5 de arriba: no protege nada real.
     # Nunca la copies a tu .env: "python manage.py check" avisa si alguien lo hace.
     DOCUMENTOS_CLAVE = 'ikw-lt6J9trHy9CFn4QrfuA4dPXhoeJHLJ5nNePYiI0='
+# Solo mientras se cambia la clave: la clave VIEJA. La app lee con las dos y
+# "python manage.py rotar_clave_documentos" pasa todo a DOCUMENTOS_CLAVE. Cuando el
+# comando diga "Con error: 0", se borra del .env (docs/seguridad/rotar-clave.md).
+DOCUMENTOS_CLAVE_ANTERIOR = config('DOCUMENTOS_CLAVE_ANTERIOR', default='')
 
 # --- Doble factor (TOTP) para el panel interno (usuarios/doble_factor.py) ---
 # Siempre encendido. Solo se apaga mientras corren las pruebas, porque cientos de pruebas

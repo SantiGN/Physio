@@ -21,6 +21,8 @@ borra otra cosa.
 > en otro lugar (por ejemplo, un gestor de contraseñas o una memoria USB guardada aparte).
 > Si pierdes la clave, los documentos del respaldo no se pueden recuperar.
 > La semilla del doble factor (en `base.sql`) también está cifrada con esa clave.
+> Si cambias la clave (`rotar-clave.md`), los respaldos de antes siguen con la clave
+> **vieja**: guárdala hasta que esos respaldos se borren.
 
 ## Configuración
 

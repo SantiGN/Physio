@@ -15,6 +15,8 @@ mostrarlas, y eso solo pasa en las vistas ver_documento e imagen_incidencia, que
 revisan permisos. Las fotos de perfil NO se cifran: son públicas en el perfil.
 La clave es DOCUMENTOS_CLAVE en el .env. Si falta, guardar o abrir un documento da un
 error claro (ClaveDocumentosFaltante): NUNCA se guarda sin cifrar.
+Para CAMBIAR la clave: DOCUMENTOS_CLAVE_ANTERIOR (la vieja) + DOCUMENTOS_CLAVE (la nueva)
+y `python manage.py rotar_clave_documentos` (ver obtener_fernet y docs/seguridad/rotar-clave.md).
 Si un archivo no se puede descifrar, queda anotado en el registro de seguridad
 (usuarios/registro_seguridad.py) con su nombre aleatorio, nunca con su contenido.
 """
@@ -23,7 +25,7 @@ import logging
 import uuid
 import warnings
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.files.base import ContentFile
@@ -92,20 +94,52 @@ class DocumentoNoDescifrable(Exception):
     """El archivo está cifrado pero esta clave no lo abre (clave equivocada o archivo dañado)."""
 
 
-def obtener_fernet():
-    """El Fernet con la clave de DOCUMENTOS_CLAVE. Error claro si falta o es inválida."""
-    clave = (getattr(settings, 'DOCUMENTOS_CLAVE', '') or '').strip()
+def _fernet_de(nombre_ajuste):
+    """El Fernet de una clave del .env (DOCUMENTOS_CLAVE o DOCUMENTOS_CLAVE_ANTERIOR).
+
+    None si esa clave está vacía; ClaveDocumentosFaltante si está escrita mal.
+    """
+    clave = (getattr(settings, nombre_ajuste, '') or '').strip()
     if not clave:
-        raise ClaveDocumentosFaltante(
-            'Falta DOCUMENTOS_CLAVE en el archivo .env: sin ella no se pueden guardar ni '
-            'abrir las fotos del título y la cédula (nunca se guardan sin cifrar). '
-            f'Genera una con: {COMANDO_PARA_GENERAR_CLAVE}')
+        return None
     try:
         return Fernet(clave.encode())
     except (ValueError, TypeError):
         raise ClaveDocumentosFaltante(
-            'DOCUMENTOS_CLAVE del archivo .env no es una clave válida (deben ser 44 '
+            f'{nombre_ajuste} del archivo .env no es una clave válida (deben ser 44 '
             f'caracteres generados por Fernet). Genera una con: {COMANDO_PARA_GENERAR_CLAVE}')
+
+
+def fernet_nuevo():
+    """Solo la clave actual (DOCUMENTOS_CLAVE). Error claro si falta o es inválida."""
+    fernet = _fernet_de('DOCUMENTOS_CLAVE')
+    if fernet is None:
+        raise ClaveDocumentosFaltante(
+            'Falta DOCUMENTOS_CLAVE en el archivo .env: sin ella no se pueden guardar ni '
+            'abrir las fotos del título y la cédula (nunca se guardan sin cifrar). '
+            f'Genera una con: {COMANDO_PARA_GENERAR_CLAVE}')
+    return fernet
+
+
+def fernet_anterior():
+    """Solo la clave vieja (DOCUMENTOS_CLAVE_ANTERIOR), o None si no hay."""
+    return _fernet_de('DOCUMENTOS_CLAVE_ANTERIOR')
+
+
+def obtener_fernet():
+    """Con qué se cifra y se descifra en la app.
+
+    - Normal: solo DOCUMENTOS_CLAVE.
+    - Mientras se cambia la clave (hay DOCUMENTOS_CLAVE_ANTERIOR en el .env): un
+      MultiFernet con las dos. CIFRA siempre con la primera (la nueva) y, al DESCIFRAR,
+      prueba la nueva y luego la anterior. Así la app sigue mostrando todos los archivos
+      mientras `python manage.py rotar_clave_documentos` los pasa a la clave nueva.
+    """
+    nuevo = fernet_nuevo()
+    anterior = fernet_anterior()
+    if anterior is None:
+        return nuevo
+    return MultiFernet([nuevo, anterior])
 
 
 def esta_cifrado(datos):
@@ -123,8 +157,9 @@ def descifrar(datos):
         return obtener_fernet().decrypt(datos)
     except InvalidToken:
         raise DocumentoNoDescifrable(
-            'No se pudo descifrar el documento: DOCUMENTOS_CLAVE no es la clave con la que '
-            'se cifró, o el archivo está dañado.')
+            'No se pudo descifrar el documento: ni DOCUMENTOS_CLAVE ni '
+            'DOCUMENTOS_CLAVE_ANTERIOR (si la hay) son la clave con la que se cifró, o el '
+            'archivo está dañado.')
 
 
 class AlmacenCifrado(AlmacenDocumentos):

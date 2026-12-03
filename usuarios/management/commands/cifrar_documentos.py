@@ -38,6 +38,8 @@ CARPETAS = {
     'incidencias': 'imágenes de incidencias y reportes',
 }
 SUFIJO_TEMPORAL = '.cifrando'
+# Temporales de este comando y de rotar_clave_documentos: nunca se tratan como documentos
+SUFIJOS_TEMPORALES = (SUFIJO_TEMPORAL, '.rotando')
 
 
 class Command(BaseCommand):
@@ -111,7 +113,7 @@ class Command(BaseCommand):
         if not carpeta.is_dir():
             return []
         return [ruta for ruta in sorted(carpeta.rglob('*'))
-                if ruta.is_file() and not ruta.name.endswith(SUFIJO_TEMPORAL)]
+                if ruta.is_file() and not ruta.name.endswith(SUFIJOS_TEMPORALES)]
 
     @staticmethod
     def cifrar_archivo(ruta, datos):

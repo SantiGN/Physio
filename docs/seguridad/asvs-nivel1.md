@@ -98,7 +98,7 @@ N/A: la app usa la sesión de Django, sin JWT ni inicio de sesión con terceros.
 | Algoritmos probados, nada inventado | Sí | Fernet (AES-128-CBC + HMAC-SHA256), PBKDF2, TOTP (RFC 6238), `secrets` |
 | Números aleatorios seguros | Sí | `secrets`, `uuid4`, `pyotp.random_base32` |
 | Claves fuera del código | Sí | `.env` (`SECRET_KEY`, `DOCUMENTOS_CLAVE`) |
-| Rotación de claves | **No** | Cambiar `DOCUMENTOS_CLAVE` exige descifrar y volver a cifrar todo (no hay comando) |
+| Rotación de claves | Sí | `python manage.py rotar_clave_documentos` con `DOCUMENTOS_CLAVE_ANTERIOR`; la app lee con las dos claves mientras tanto (`rotar-clave.md`) |
 
 ## V12 Comunicación segura
 
@@ -151,6 +151,5 @@ N/A: la app usa la sesión de Django, sin JWT ni inicio de sesión con terceros.
 2. Usuario de MariaDB que no sea `root`.
 3. Verificación de correo al registrarse (enumeración completa de cuentas).
 4. Avisar por correo los cambios de contraseña y correo.
-5. Comando para rotar `DOCUMENTOS_CLAVE`.
-6. Decidir si se cifran los mensajes del chat.
-7. Servir la fuente Poppins desde el propio sitio.
+5. Decidir si se cifran los mensajes del chat.
+6. Servir la fuente Poppins desde el propio sitio.
