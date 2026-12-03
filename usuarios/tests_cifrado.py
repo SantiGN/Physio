@@ -457,7 +457,9 @@ class ConfiguracionTests(TestCase):
 
     def test_la_clave_se_lee_de_settings_y_no_esta_escrita_en_el_codigo(self):
         codigo = self.raiz('usuarios/almacen.py') + self.raiz('usuarios/models.py')
-        self.assertIn("settings, 'DOCUMENTOS_CLAVE'", codigo)
+        self.assertIn('getattr(settings, nombre_ajuste', codigo)
+        self.assertIn("_fernet_de('DOCUMENTOS_CLAVE')", codigo)
+        self.assertIn("_fernet_de('DOCUMENTOS_CLAVE_ANTERIOR')", codigo)
         self.assertNotRegex(codigo, r"[A-Za-z0-9_-]{43}=")
 
     def test_el_aviso_legal_habla_del_cifrado(self):

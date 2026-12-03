@@ -47,4 +47,11 @@ def revisar_clave_de_documentos(app_configs, **kwargs):
             hint='Genera una nueva para tu .env (ver .env.example) ANTES de subir fotos '
                  'reales. Si ya cifraste fotos con ella, pide ayuda para volver a cifrarlas.',
             id='usuarios.W002')]
+    if (settings.DOCUMENTOS_CLAVE_ANTERIOR or '').strip():
+        # Recordatorio: la clave vieja solo debe quedarse mientras se rota
+        return [checks.Warning(
+            'DOCUMENTOS_CLAVE_ANTERIOR sigue en el .env: la app lee con las dos claves.',
+            hint='Corre "python manage.py rotar_clave_documentos". Cuando diga '
+                 '"Con error: 0", borra DOCUMENTOS_CLAVE_ANTERIOR del .env.',
+            id='usuarios.W003')]
     return []

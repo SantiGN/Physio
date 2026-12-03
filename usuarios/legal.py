@@ -616,7 +616,9 @@ CLAUSULAS_PRIVACIDAD = [
         'verificación, las fotos de perfil y las imágenes de los reportes se guardan en una '
         'carpeta privada, con nombre aleatorio y sin metadatos, y solo se muestran a quien '
         'tiene permiso; las fotos del título y de la cédula y las imágenes de los reportes, '
-        'además, se guardan cifradas en el disco y solo se descifran al mostrarlas. Las '
+        'además, se guardan cifradas en el disco y solo se descifran al mostrarlas; si la '
+        'clave de cifrado pudiera estar comprometida, se cambia y todo se vuelve a cifrar '
+        'con la nueva. Las '
         'imágenes de los reportes solo las ven Soporte y el Administrador.',
         'El panel de administración está en una dirección privada, solo entra el personal '
         'autorizado y, además de la contraseña, pide un código de una aplicación de '
