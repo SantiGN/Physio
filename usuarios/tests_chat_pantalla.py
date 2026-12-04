@@ -75,6 +75,13 @@ class PantallaDelChatTests(TestCase):
         self.assertIn('overflow-y: auto', css)
         self.assertIn('overflow-wrap: anywhere', css)
 
+    def test_el_contador_va_dentro_del_campo(self):
+        html = self.client.get(reverse('chat_conversacion',
+                                       args=[self.conversacion.pk])).content.decode()
+        caja = html.split('<div class="chat-caja">', 1)[1].split('</div>', 1)[0]
+        self.assertIn('<textarea', caja)
+        self.assertIn('id="contador-mensaje"', caja)
+
     def test_usa_la_paleta_y_no_agrega_colores_nuevos(self):
         css = (ESTATICOS / 'css' / 'chat-conversacion.css').read_text(encoding='utf-8')
         self.assertNotRegex(css, r'#[0-9a-fA-F]{3,8}\b')  # solo variables de estilos.css
