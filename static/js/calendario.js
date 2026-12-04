@@ -1,9 +1,9 @@
 // Calendario de Agendar cita y del perfil público. Mejora la página; NO consulta al servidor.
 // Sin este archivo todo funciona: cada hora libre es un enlace a "Confirmar cita".
 // Con este archivo se agrega:
-//   - Elegir una hora (estado "Elegido") y mostrar la barra "día · hora" con el botón
+//   - Elegir una hora (estado "Elegido") y la tarjeta debajo de la leyenda con el botón
 //     "Agendar cita". Elegir NO mueve la página (nada de scrollIntoView ni scrollTo).
-//     La barra se queda abajo de la pantalla con CSS (sticky).
+//     En el calendario completo la tarjeta se queda pegada arriba con CSS (sticky).
 //   - Perfil: un día a la vez, con flechas para cambiar de día y para mover las horas,
 //     y el cuadro del mes.
 (function () {
@@ -41,9 +41,11 @@
     if (siguiente) siguiente.disabled = fila.scrollLeft + fila.clientWidth >= fila.scrollWidth - 1;
   }
 
-  // ===== Barra del horario elegido y estado "Elegido" =====
+  // ===== Tarjeta del horario elegido y estado "Elegido" =====
   var enlacesHora = lista('a.boton-hora');
   if (barra && textoBarra && botonBarra) {
+    barra.hidden = false;
+
     enlacesHora.forEach(function (enlace) {
       enlace.addEventListener('click', function (evento) {
         evento.preventDefault(); // no sale de la página ni la mueve: solo elige
@@ -70,9 +72,8 @@
     botonBarra.href = enlace.href; // el servidor vuelve a revisar esta hora
     botonBarra.removeAttribute('aria-disabled');
     botonBarra.removeAttribute('role');
-    barra.hidden = false; // aparece hasta que hay una hora elegida
-    // Nada más: no se mueve la página ni ninguna fila. La barra ya queda a la vista
-    // abajo de la pantalla (CSS, position: sticky).
+    // Nada más: no se mueve la página ni ninguna fila. En el calendario completo la
+    // tarjeta ya está a la vista (se queda pegada arriba con CSS, position: sticky).
   }
 
   // ===== Perfil: un día a la vez =====

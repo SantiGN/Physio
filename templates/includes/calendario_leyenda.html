@@ -1,0 +1,22 @@
+{% comment %}
+  Leyenda de los cuatro estados de una hora del calendario.
+  Cada estado se distingue por forma y texto, no solo por color:
+  Libre (azul claro), Elegido (oscuro con borde blanco), Reservado (borde punteado)
+  y No atiende (diagonales).
+  explicar=True (Agendar cita y el perfil del especialista, lo pidió el profesor): debajo
+  de cada estado va una explicación corta de qué significa. En Reprogramar no se usa.
+  Los textos viven SOLO aquí: así las dos páginas dicen siempre lo mismo.
+{% endcomment %}
+<ul class="leyenda{% if explicar %} leyenda-explicada{% endif %}" aria-label="Significado de los colores">
+  {% if explicar %}
+    <li><span class="leyenda-muestra leyenda-libre" aria-hidden="true"></span><span class="leyenda-texto">Libre<span class="leyenda-explicacion">Puedes reservar este horario</span></span></li>
+    <li><span class="leyenda-muestra leyenda-elegido" aria-hidden="true"></span><span class="leyenda-texto">Elegido<span class="leyenda-explicacion">El horario que seleccionaste</span></span></li>
+    <li><span class="leyenda-muestra leyenda-reservado" aria-hidden="true"></span><span class="leyenda-texto">Reservado<span class="leyenda-explicacion">Otro paciente ya lo apartó</span></span></li>
+    <li><span class="leyenda-muestra leyenda-no-atiende" aria-hidden="true"></span><span class="leyenda-texto">No atiende<span class="leyenda-explicacion">El especialista no trabaja ese día u hora</span></span></li>
+  {% else %}
+    <li><span class="leyenda-muestra leyenda-libre" aria-hidden="true"></span>Libre</li>
+    <li><span class="leyenda-muestra leyenda-elegido" aria-hidden="true"></span>Elegido</li>
+    <li><span class="leyenda-muestra leyenda-reservado" aria-hidden="true"></span>Reservado</li>
+    <li><span class="leyenda-muestra leyenda-no-atiende" aria-hidden="true"></span>No atiende</li>
+  {% endif %}
+</ul>
