@@ -629,12 +629,7 @@ a.barra-usuario:hover { text-decoration: underline; }
   letter-spacing: 1px;
 }
 /* Cabecera del perfil: iniciales a la izquierda, datos a la derecha */
-.perfil-cabecera-nueva { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
-/* Foto o iniciales grandes en el perfil; la foto se recorta sin deformarse (object-fit) */
-.perfil-cabecera-nueva .perfil-iniciales { width: clamp(112px, 34vw, 160px); height: clamp(112px, 34vw, 160px); font-size: 2.5rem; }
-.perfil-cabecera-nueva .perfil-nombre { font-size: 1.3125rem; line-height: 1.25; }
-.perfil-cabecera-nueva .perfil-especialidad,
-.perfil-cabecera-nueva .perfil-precio { font-size: 0.875rem; line-height: 1.4; }
+.perfil-cabecera-nueva { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .perfil-cabecera-datos { min-width: 0; }
 .perfil-cabecera-datos p { margin: 0; }
 .perfil-nombre { margin: 0 0 4px; font-size: 1.5rem; color: var(--blanco); overflow-wrap: anywhere; }
@@ -651,11 +646,11 @@ a.barra-usuario:hover { text-decoration: underline; }
   font-weight: 600;
 }
 
-.perfil-acciones { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+.perfil-acciones { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 16px; }
 
 .perfil-tarjeta {
-  margin-bottom: 12px;
-  padding: 12px 16px;
+  margin-bottom: 16px;
+  padding: 16px;
   background: var(--azul-claro);
   color: var(--oscuro);
   border: 1px solid var(--azul-medio);
@@ -667,20 +662,9 @@ a.barra-usuario:hover { text-decoration: underline; }
 .perfil-titulo { margin: 0 0 8px; font-size: 1.0625rem; font-weight: 600; }
 .perfil-precio { font-size: 0.9375rem; font-weight: 500; color: var(--azul-claro); }
 
-.perfil-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 0; }
-.perfil-datos > div { min-width: 0; }
-.perfil-datos dd { font-size: 0.9375rem; line-height: 1.4; }
+.perfil-datos { display: flex; flex-direction: column; gap: 12px; margin: 0; }
 .perfil-datos dt { font-size: 0.8125rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 .perfil-datos dd { margin: 0; }
-/* Credenciales y Trayectoria: <details> plegadas, se abren sin JavaScript */
-.perfil-plegable summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--alto-tocable); margin: -12px -16px; padding: 4px 16px; border-radius: var(--radio); cursor: pointer; list-style: none; }
-.perfil-plegable summary::-webkit-details-marker { display: none; }
-/* Flecha dibujada con bordes: hacia abajo (cerrada) o hacia arriba (abierta) */
-.perfil-plegable summary::after { content: ''; width: 8px; height: 8px; margin-right: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.perfil-plegable[open] summary::after { transform: rotate(225deg); }
-.perfil-plegable summary .perfil-titulo { margin: 0; }
-.perfil-plegable[open] summary { margin-bottom: 4px; }
-.perfil-plegable summary:focus-visible { outline: 3px solid var(--oscuro); outline-offset: -3px; }
 
 .enlace-maps {
   display: inline-flex;

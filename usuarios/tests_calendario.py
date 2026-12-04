@@ -211,15 +211,6 @@ class TarjetaEnPerfilTests(TarjetaBase):
         self.assertIn('tarjeta-cita-fija', tarjeta)
         self.assertIn(f'href="{reverse("entrar")}?next={self.url}">entrar</a>', tarjeta)
 
-    def test_credenciales_y_trayectoria_van_plegadas(self):
-        self.luis.credenciales, self.luis.trayectoria = 'Cédula en trámite', 'Diez años'
-        self.luis.save()
-        html = self.client.get(self.url).content.decode()
-        for titulo in ('Credenciales', 'Trayectoria'):
-            # Sin "open": empiezan cerradas
-            self.assertRegex(html, r'<details class="perfil-tarjeta perfil-plegable">\s+'
-                                   rf'<summary><h2 class="perfil-titulo">{titulo}</h2></summary>')
-
     def test_vista_previa_sin_barra(self):
         self.client.force_login(self.luis.usuario)
         html = self.client.get(reverse('vista_previa_perfil')).content.decode()
