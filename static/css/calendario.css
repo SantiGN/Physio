@@ -117,14 +117,23 @@
 
 /* Computadora: días en columnas y panel angosto a la derecha, fijo al bajar */
 @media (min-width: 900px) {
-  .calendario-agendar { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+  /* Contenedor muy ancho, con margen a los lados cuando la pantalla es menor */
+  body.pagina-ancha.pagina-agendar { --ancho-pagina: 1500px; }
+  body.pagina-agendar .contenedor { padding-left: 32px; padding-right: 32px; }
+  /* La separación entre columnas llega a 48 px; en ventanas angostas se reduce */
+  .calendario-agendar { --separacion: clamp(24px, 3.5vw, 48px); display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--separacion); align-items: start; }
   .calendario-agendar > .perfil-vacio { grid-column: 1 / -1; }
   /* Cabecera más baja: el panel completo cabe antes en la pantalla de una portátil */
   body.pagina-agendar .contenedor { padding-top: 20px; }
   body.pagina-agendar .pantalla-titulo { margin-bottom: 10px; }
   body.pagina-agendar .agendar-resumen { margin-bottom: 12px; padding: 10px 16px; line-height: 1.35; }
   body.pagina-agendar .agendar-resumen .agendar-resumen-precio { margin-top: 0; }
-  .agendar-dias { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); column-gap: 20px; align-items: start; }
+  .agendar-dias { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--separacion); align-items: start; }
+  /* 16 px arriba y abajo: 32 px entre una fila de días y la siguiente */
+  .calendario-agendar .calendario-seccion,
+  .calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) { padding: 16px 0; }
+  .calendario-agendar .calendario-fecha { margin-bottom: 14px; }
+  .calendario-agendar .calendario-horas { gap: 12px; }
   .agendar-panel {
     display: flex;
     flex-direction: column;
@@ -154,7 +163,7 @@
 @media (min-width: 900px) and (prefers-reduced-motion: reduce) {
   .agendar-panel { transition: none; }
 }
-/* Pantallas grandes: caben 3 columnas de días */
-@media (min-width: 1240px) {
-  body.pagina-ancha.pagina-agendar { --ancho-pagina: 1200px; }
+/* Pantallas grandes: 3 columnas de días (en 1366 px se quedan 2, con más aire) */
+@media (min-width: 1500px) {
+  .agendar-dias { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
