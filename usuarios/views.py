@@ -1110,11 +1110,43 @@ def agendar_cita(request, pk):
     perfil = get_object_or_404(perfiles_publicos(), pk=pk)
     calendario = calendario_publico(perfil)
     return render(request, 'usuarios/agendar_cita.html', {
+        'sin_reserva': motivo_sin_reserva(request, perfil, calendario),
         'perfil': perfil,
         'calendario': calendario,
         'tiene_horario': bool(calendario),
         'url_perfil': reverse('perfil_especialista', args=[perfil.pk]),
     })
+
+
+AVISO_SIN_HORAS_LIBRES = 'No hay horarios libres en los próximos 28 días.'
+
+
+def motivo_sin_reserva(request, perfil, calendario, cita=None):
+    """Por qué quien ve "Agendar cita" no puede elegir hora; None si sí puede.
+
+    Solo es un aviso temprano para no dejar elegir en vano: las reglas se revisan
+    otra vez al confirmar (usuarios/citas.py). Sin sesión no se sabe quién es, así
+    que solo puede faltar horario libre.
+    cita: la que se está reprogramando (no cuenta para los límites).
+    """
+    if not calendario:
+        return None  # sin horario publicado: la plantilla ya lo dice
+    usuario = request.user
+    texto = url = texto_url = None
+    if usuario.is_authenticated and not es_paciente(usuario):
+        texto = AVISO_SOLO_PACIENTES
+    elif usuario.is_authenticated:
+        try:
+            revisar_limites(usuario, perfil.usuario, sin_contar=cita.pk if cita else None)
+        except LimiteDeCitas as limite:
+            texto, url, texto_url = str(limite), reverse('mis_citas'), 'Ver mis citas'
+    if texto is None and not any(dia['libres'] for dia in calendario):
+        texto = AVISO_SIN_HORAS_LIBRES
+    if texto is None:
+        return None
+    # Si ya viene como mensaje (al regresar de "Confirmar cita"), no se repite
+    ya_avisado = any(str(m) == texto for m in messages.get_messages(request))
+    return {'texto': texto, 'url': url, 'texto_url': texto_url, 'ya_avisado': ya_avisado}
 
 
 def url_solicitar_cita(perfil_pk, fecha, hora):
@@ -1165,6 +1197,12 @@ def armar_calendario(especialista, url_hora, sin_contar=None, hora_propia=None):
                 datos['etiqueta'] = f'{etiqueta_dia} · {formato_hora(hora)}'
             dia['horas'].append(datos)
         dias.append(dia)
+    # En el calendario completo cada día se pliega: empieza abierto solo el primero
+    # con horas libres (si no hay ninguno, el primero que tenga horas)
+    primero = (next((d for d in dias if d['libres']), None)
+               or next((d for d in dias if d['horas']), None))
+    for dia in dias:
+        dia['abierto'] = dia is primero
     return dias
 
 
@@ -2060,7 +2098,14 @@ class ReprogramarCalendarioMixin(ReprogramarMixin, TemplateView):
         calendario = armar_calendario(
             cita.especialista, lambda fecha, hora: self.url_hora(cita, fecha, hora),
             sin_contar=cita.pk, hora_propia=(actual.date(), actual.time().replace(tzinfo=None)))
+        # Solo el paciente tiene límites; el especialista que reprograma no
+        sin_reserva = None
+        if self.por == Cita.ReprogramadaPor.PACIENTE:
+            sin_reserva = motivo_sin_reserva(request, extra['perfil'], calendario, cita=cita)
+        elif calendario and not any(dia['libres'] for dia in calendario):
+            sin_reserva = {'texto': AVISO_SIN_HORAS_LIBRES}
         return self.render_to_response(self.get_context_data(
+            sin_reserva=sin_reserva,
             cita=cita, calendario=calendario, reprogramar=True,
             tiene_horario=HorarioAtencion.objects.filter(especialista=cita.especialista).exists(),
             url_lista=reverse(self.ruta_lista), **extra))

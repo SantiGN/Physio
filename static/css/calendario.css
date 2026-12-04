@@ -1,70 +1,79 @@
-/* Calendario completo (Agendar cita y Reprogramar): la tarjeta "Elige un día y una hora"
-   se queda pegada arriba mientras se baja por los días, así no hace falta mover la página
-   al elegir una hora.
+/* Calendario: barra del horario elegido (Agendar cita, Reprogramar y perfil) y calendario
+   completo compacto (días plegables, horas en 4 o 5 columnas).
    Va en un archivo aparte de estilos.css para poder cargarlo con versión (?v=...) desde
-   includes/calendario.html sin tocar base.html: si el navegador guardó un estilos.css
-   viejo, este archivo igual llega nuevo. Usa las variables de color de estilos.css.
-   - En el teléfono la barra de arriba no es fija: la tarjeta se pega a 8 px del borde.
-   - z-index 20: menor que la barra (30) y las pestañas (29), así nunca tapa el menú.
-   - La sombra separa la tarjeta de las horas que pasan por debajo.
-   Sticky solo funciona dentro de su contenedor: la tarjeta y los 28 días están dentro
-   del mismo <section class="calendario-completo">, y ningún contenedor (main, body,
-   html) tiene overflow ni transform. */
-.calendario-completo { --alto-tarjeta-cita: 184px; } /* lo que mide la tarjeta, más un margen */
+   includes/calendario_estilos.html sin tocar base.html. Usa las variables de estilos.css. */
+
+/* ===== Barra "día · hora" + botón =====
+   Se queda abajo de la pantalla mientras se recorre el calendario. Es sticky (no fixed):
+   al llegar al final del calendario se queda en su lugar y nunca tapa el pie.
+   - z-index 20: menor que la barra de arriba (30) y las pestañas (29).
+   - env(): en iPhone no queda debajo de la rayita de abajo.
+   Sticky solo funciona si ningún contenedor (main, body, html) tiene overflow ni transform. */
 .tarjeta-cita-fija {
   position: -webkit-sticky; /* Safari viejo */
   position: sticky;
-  top: 8px;
+  bottom: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom, 0px));
   z-index: 20;
-  box-shadow: 0 4px 12px rgba(10, 29, 54, 0.45);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--azul-medio);
+  box-shadow: 0 -2px 12px rgba(10, 29, 54, 0.45);
 }
-
-/* Espacio al final: cuando la lista termina, la tarjeta sube con ella y quedaría encima
-   de la última fila de horas; este hueco del alto de la tarjeta lo evita. Solo cuando la
-   tarjeta se ve (sin JavaScript o sin horario no hay tarjeta y no hace falta el hueco). */
-.calendario-completo:has(.tarjeta-cita-fija:not([hidden]))::after {
-  content: '';
-  display: block;
-  height: var(--alto-tarjeta-cita);
-}
-
-/* Con el teclado (Tab), la hora enfocada no queda escondida debajo de la tarjeta */
-.calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 16px); }
-
-/* ===== Guía de Agendar cita y del perfil del especialista =====
-   Lo pidió el profesor: la leyenda explica cada estado y la tarjeta trae los pasos.
-   Agendar cita (guia=True en includes/calendario.html) y el "Calendario disponible" del
-   perfil (que también carga este archivo). Reprogramar se ve igual que antes.
-   Las reglas de .calendario-completo y .tarjeta-cita-fija no tocan el perfil: ahí no
-   existen esas clases. */
-
-/* Leyenda: el nombre del estado y, debajo, su explicación en letra más chica */
-.leyenda-explicada li { align-items: flex-start; }
-.leyenda-texto { display: flex; flex-direction: column; gap: 2px; font-weight: 500; }
-.leyenda-explicacion { color: var(--azul-claro); font-size: 0.8125rem; font-weight: 400; line-height: 1.35; }
-
-/* Tarjeta: pasos numerados, compactos para que la tarjeta pegada no tape demasiado */
-.tarjeta-cita-pasos {
-  margin: 0 0 8px;
-  padding-left: 1.25em;
-  font-size: 0.875rem;
-  line-height: 1.45;
-}
-.tarjeta-cita-guia .tarjeta-cita-nota { margin-bottom: 4px; }
+.tarjeta-cita-fija .tarjeta-cita-texto { flex: 1 1 140px; min-width: 0; margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.35; }
+.tarjeta-cita-fija .boton { flex: 0 0 auto; width: auto; min-height: var(--alto-tocable); margin: 0; padding: 0 16px; }
+.tarjeta-cita-fija .tarjeta-cita-nota { flex: 1 1 100%; margin: 0; font-size: 0.8125rem; }
 /* Enlaces "entrar" y "registrarte": crema y en negritas sobre el fondo oscuro */
 .tarjeta-cita-nota a { color: var(--crema); font-weight: 600; }
-/* La tarjeta con la guía es más alta: el hueco del final y el margen de las horas
-   enfocadas crecen con ella */
-.calendario-completo:has(.tarjeta-cita-guia) { --alto-tarjeta-cita: 300px; }
 
-/* Escritorio: la barra de arriba sí es fija (48 px al bajar) y, con sesión, las pestañas
-   van debajo (hasta 101 px). La tarjeta se pega justo debajo; cuando las pestañas se
-   esconden al bajar (barra-menu-oculto), sube a 56 px. */
-@media (min-width: 900px) {
-  .tarjeta-cita-fija { top: 56px; transition: top 0.25s ease; }
-  body:has(.barra-rol):not(.barra-menu-oculto) .tarjeta-cita-fija { top: 109px; }
-  .calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 120px); }
+/* Con el teclado (Tab), lo enfocado no queda escondido debajo de la barra */
+.calendario .boton-hora,
+.calendario summary { scroll-margin-bottom: 130px; }
+
+/* ===== Calendario completo ===== */
+.calendario-indicacion { margin: 0 0 4px; color: var(--azul-claro); font-size: 0.875rem; }
+.calendario-completo .calendario-seccion { padding: 0; border-top: 1px solid var(--divisor); }
+.calendario-completo .calendario-fecha { margin: 0; font-size: 1rem; }
+
+/* Renglón de un día: el que se abre y el cerrado miden lo mismo (44 px para el dedo) */
+.calendario-plegable summary,
+.calendario-cerrado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--alto-tocable);
+  padding: 4px 0;
 }
-@media (min-width: 900px) and (prefers-reduced-motion: reduce) {
-  .tarjeta-cita-fija { transition: none; }
+.calendario-plegable summary { cursor: pointer; list-style: none; }
+.calendario-plegable summary::-webkit-details-marker { display: none; }
+/* Flecha dibujada con bordes: apunta a la derecha (cerrado) o hacia abajo (abierto) */
+.calendario-plegable summary::before {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 0 2px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
 }
+.calendario-plegable[open] summary::before { transform: rotate(135deg); }
+.calendario-plegable summary:focus-visible { outline: 3px solid var(--blanco); outline-offset: -3px; border-radius: 6px; }
+.calendario-libres { margin-left: auto; flex-shrink: 0; color: var(--azul-claro); font-size: 0.8125rem; }
+.calendario-cerrado { justify-content: space-between; }
+.calendario-cerrado .calendario-fecha { padding-left: 22px; font-weight: 500; } /* alineado con los plegables */
+.calendario-completo .dia-no-atiende { flex-shrink: 0; min-height: 28px; padding: 0 10px; border-radius: 8px; font-size: 0.8125rem; }
+.calendario-completo .dia-sin-horas { font-size: 0.8125rem; text-align: right; }
+
+/* Horas: botones compactos, 5 por fila en un teléfono de 390 px y 4 en uno angosto */
+.calendario-completo .calendario-horas { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 6px; padding: 2px 0 10px; }
+.calendario-completo .boton-hora,
+.calendario-completo .hora-reservada { height: 100%; min-height: var(--alto-tocable); border-radius: 8px; font-size: 0.9375rem; }
+.calendario-completo .hora-reservada { font-size: 0.6875rem; line-height: 1.2; }
+.calendario-completo .hora-reservada span:first-child { font-size: 0.875rem; }
+/* No se puede reservar: las horas libres se ven apagadas y con borde punteado */
+.calendario-completo .boton-hora-inerte { background: transparent; color: var(--azul-claro); border: 1.5px dashed var(--azul-medio); }

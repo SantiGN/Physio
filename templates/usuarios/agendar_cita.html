@@ -3,10 +3,10 @@
 
 {% comment %}
   Agendar cita = "Calendario completo" (docs/disenos/Calendario completo (Ver más horarios).png).
-  Pública, sin sesión. Muestra los próximos 28 días con TODOS los horarios y sus cuatro
-  estados: Libre, Elegido, Reservado y No atiende (includes/calendario.html). Del
-  especialista solo se muestran datos públicos y de las horas ocupadas solo la palabra
-  "Reservado": nunca de quién es.
+  Pública, sin sesión. Lo primero es el resumen del especialista y enseguida los
+  horarios de los próximos 28 días (includes/calendario.html). Del especialista solo se
+  muestran datos públicos y de las horas ocupadas solo la palabra "Reservado": nunca de
+  quién es. Si quien la ve no puede reservar, sale un aviso breve (sin_reserva).
   NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
 
   Modo reprogramar (CU-10, reprogramar=True): la misma página, pero para cambiar
@@ -32,30 +32,29 @@
     <h1>{% if reprogramar %}Reprogramar cita{% else %}Calendario disponible{% endif %}</h1>
   </div>
 
-  {% if reprogramar %}
-    <div class="aviso">
-      <p>Tu cita es el <strong>{{ cita.fecha_hora|date:"l j \d\e F"|lower }}</strong>
-        a las <strong>{{ cita.fecha_hora|time:"G:i" }}</strong>.</p>
-      <p>Elige la nueva hora. Quedará solicitada hasta que el especialista la confirme.</p>
-    </div>
-  {% endif %}
-
   {# --- Resumen del especialista (su foto o, si no tiene, las iniciales) --- #}
-  <section class="agendar-resumen" aria-label="Especialista">
+  <section class="agendar-resumen agendar-resumen-compacto" aria-label="Especialista">
     {% include 'includes/avatar.html' with perfil=perfil clase='iniciales-chicas' %}
     <div class="agendar-resumen-datos">
       <p class="agendar-resumen-nombre">{{ usuario.get_full_name }}</p>
       <p class="agendar-resumen-especialidad">{{ perfil.especialidad }}</p>
-      <p>{{ perfil.ubicacion }}</p>
+      <p class="agendar-resumen-lugar">{{ perfil.ubicacion }}</p>
       {% include 'includes/precio.html' with perfil=perfil clase='agendar-resumen-precio' %}
     </div>
   </section>
 
   {% if reprogramar %}
+    <div class="aviso">
+      <p>Tu cita es el <strong>{{ cita.fecha_hora|date:"l j \d\e F"|lower }}</strong>
+        a las <strong>{{ cita.fecha_hora|time:"G:i" }}</strong>.</p>
+      <p>La nueva hora quedará solicitada hasta que el especialista la confirme.</p>
+    </div>
+  {% endif %}
+
+  {% if reprogramar %}
     {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' texto_boton='Reprogramar cita' %}
   {% else %}
-    {# guia=True: la leyenda explica cada estado y la tarjeta trae los pasos numerados #}
-    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' guia=True %}
+    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' %}
   {% endif %}
   {% endwith %}
 {% endblock %}

@@ -1,41 +1,20 @@
 {% comment %}
-  Tarjeta "Tu horario": muestra el día y la hora elegidos y el botón "Agendar cita".
-  Va DENTRO del calendario, justo debajo de la leyenda (y de "Ver más horarios" en el
-  perfil). Ya no es una barra fija al fondo: no tapa el pie de página.
-  La activa js/calendario.js (empieza oculta: sin JavaScript cada hora libre ya es un
-  enlace normal que lleva a Confirmar cita, así que todo funciona igual).
-  Mientras no se elija una hora dice "Elige un día y una hora" y el botón está
-  deshabilitado (un enlace sin href no se puede tocar ni enfocar).
+  Barra "día · hora" + botón "Agendar cita". La usan el calendario completo (Agendar
+  cita y Reprogramar) y el calendario corto del perfil.
+  Empieza oculta y js/calendario.js la muestra al elegir una hora. Sin JavaScript no
+  hace falta: cada hora libre ya es un enlace a Confirmar cita.
+  Va al FINAL de la sección del calendario: con position: sticky (css/calendario.css)
+  se queda abajo de la pantalla mientras se recorre el calendario y no tapa el pie.
   El botón no guarda nada: lleva a "Confirmar cita", que pide sesión y revisa todo
   en el servidor. Sin sesión pasa por Entrar y regresa al mismo horario.
-  Uso: {% include 'includes/barra_cita.html' with nota=True texto_boton='Reprogramar cita' %}
+  Uso: {% include 'includes/barra_cita.html' with texto_boton='Reprogramar cita' %}
   (texto_boton es opcional: por defecto dice "Agendar cita".)
-  fija=True (solo en el calendario completo): la tarjeta se queda pegada arriba
-  mientras el usuario baja por la lista de días (position: sticky en el CSS).
-  En el perfil no se usa: ahí la vista es corta y no hace falta.
-  pasos=True (Agendar cita y el perfil del especialista): los pasos numerados para agendar, el aviso de que el
-  botón se activa al elegir una hora y, sin sesión, que hay que entrar o registrarse.
-  pasos_arriba=True (solo el perfil): ahí la fecha y la hora se eligen arriba (flechas de
-  día, "Horarios del <día>" y la barra de horas), no hay que bajar. Cambia SOLO la
-  lista de pasos; la nota, el aviso de sesión y la leyenda siguen iguales.
-  Sin <div> aquí dentro: las pruebas toman la tarjeta hasta su primer </div>.
+  Sin <div> aquí dentro: las pruebas toman la barra hasta su primer </div>.
 {% endcomment %}
-<div class="tarjeta-cita{% if fija %} tarjeta-cita-fija{% endif %}{% if pasos %} tarjeta-cita-guia{% endif %}" data-barra-cita hidden>
-  <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite">Elige un día y una hora</p>
-  {% if pasos %}
-    <ol class="tarjeta-cita-pasos">
-      {% if pasos_arriba %}
-        <li>Elige la fecha y la hora en la parte de arriba.</li>
-      {% else %}
-        <li>Baja y elige un día.</li>
-        <li>Toca una hora libre.</li>
-      {% endif %}
-      <li>Presiona {{ texto_boton|default:"Agendar cita" }}.</li>
-    </ol>
-  {% endif %}
-  {% if nota %}<p class="tarjeta-cita-nota">Cada cita dura una hora{% if pasos %}. El botón se activa al elegir una hora.{% endif %}</p>{% endif %}
-  {% if pasos and not user.is_authenticated %}
+<div class="tarjeta-cita tarjeta-cita-fija" data-barra-cita hidden>
+  <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite"></p>
+  <a class="boton boton-secundario" data-barra-boton role="link" aria-disabled="true">{{ texto_boton|default:"Agendar cita" }}</a>
+  {% if not user.is_authenticated %}
     <p class="tarjeta-cita-nota">Para agendar necesitas <a href="{% url 'entrar' %}?next={{ request.get_full_path|urlencode }}">entrar</a> o <a href="{% url 'registro' %}">registrarte</a>.</p>
   {% endif %}
-  <a class="boton boton-secundario" data-barra-boton role="link" aria-disabled="true">{{ texto_boton|default:"Agendar cita" }}</a>
 </div>

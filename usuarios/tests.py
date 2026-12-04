@@ -1008,15 +1008,14 @@ class PerfilPublicoTests(TestCase):
                 self.assertNotContains(
                     respuesta, f'href="/especialistas/{pk}/agendar/">Agendar cita</a>')
 
-    def test_calendario_corto_con_leyenda_y_barra_de_abajo(self):
+    def test_calendario_corto_y_barra_de_abajo(self):
         self.agregar_lunes()
         # Lunes 23 de noviembre de 2026, 10:30 (hora de México)
         lunes = datetime(2026, 11, 23, 10, 30, tzinfo=ZoneInfo('America/Mexico_City'))
         with mock.patch('usuarios.agenda.ahora_local', return_value=lunes):
             respuesta = self.client.get(self.url)
         for texto in ('id="calendario"', 'Calendario disponible', 'js/calendario.js',
-                      'data-barra-cita', 'Agendar cita', 'Horarios del lunes 23',
-                      'Libre', 'Elegido', 'Reservado', 'No atiende'):
+                      'data-barra-cita', 'Agendar cita', 'Horarios del lunes 23'):
             self.assertContains(respuesta, texto)
         html = respuesta.content.decode()
         # Solo se ven los días en que atiende (4 lunes) y el primero con horas libres
@@ -6399,12 +6398,11 @@ class CalendarioCuatroEstadosTests(CitasBase):
         self.assertEqual(lunes.count('Reservado'), 4)
         self.assertNotIn('boton-hora', lunes)
 
-    def test_leyenda_con_los_cuatro_estados(self):
-        # En Agendar cita la leyenda lleva además "leyenda-explicada" (explicación de cada estado)
-        self.assertEqual(self.html.count('class="leyenda leyenda-explicada"'), 1)
-        for estado in ('leyenda-libre', 'leyenda-elegido', 'leyenda-reservado',
-                       'leyenda-no-atiende'):
-            self.assertIn(estado, self.html)
+    def test_los_estados_se_entienden_sin_leyenda(self):
+        # Reservado y No atiende lo dicen con palabras
+        self.assertNotIn('class="leyenda', self.html)
+        self.assertIn('<span>Reservado</span>', self.html)
+        self.assertIn('>No atiende</p>', self.html)
 
     def test_tarjeta_con_agendar_cita(self):
         # Más detalle en usuarios/tests_calendario.py
