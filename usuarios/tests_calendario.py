@@ -76,6 +76,12 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         self.assertIn('<body class="pagina-ancha pagina-agendar">', self.html)
         self.assertNotIn('<details', self.html.split('id="calendario"', 1)[1].split('</main>', 1)[0])
 
+    def test_hoy_sin_horas_lleva_la_etiqueta_corta(self):
+        with mock.patch('usuarios.agenda.ahora_local', return_value=en_mexico('2026-11-23 13:30')):
+            html = self.client.get(self.url_agendar).content.decode()
+        self.assertIn('<p class="dia-sin-horas">Sin horarios</p>', html)
+        self.assertNotIn('Ya no hay horarios para hoy', html)
+
     def test_la_pregunta_va_entre_el_titulo_y_el_paso_1(self):
         tarjeta = tarjeta_de(self.html)
         self.assertLess(tarjeta.index('Elige un día y una hora'), tarjeta.index('¿Tienes alguna duda?'))

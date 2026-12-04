@@ -85,8 +85,10 @@
   display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0;
 }
 .calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) .calendario-fecha { margin: 0; font-size: 1rem; }
-.calendario-agendar .dia-no-atiende { flex-shrink: 0; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 0.8125rem; }
-.calendario-agendar .dia-sin-horas { font-size: 0.8125rem; text-align: right; }
+.calendario-agendar .dia-no-atiende,
+.calendario-agendar .dia-sin-horas { display: flex; align-items: center; flex-shrink: 0; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 0.8125rem; }
+/* "Sin horarios": la misma etiqueta, sin rayas ni borde punteado (en la leyenda significan otra cosa) */
+.calendario-agendar .dia-sin-horas { background: rgba(10, 29, 54, 0.45); font-style: normal; font-weight: 600; }
 
 /* Barra corta: cita elegida y botón; debajo, el aviso en una línea. Sin los pasos */
 .calendario-agendar .tarjeta-cita {
