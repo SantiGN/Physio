@@ -24,13 +24,17 @@
 
   var INTERVALO_MS = 1500;
 
-  // ----- Contador "0 / 1000" de la caja de texto -----
+  // ----- Contador "900 / 1000" de la caja de texto: solo se ve desde data-desde -----
   var contador = document.getElementById('contador-mensaje');
   if (contador) {
     var caja = document.getElementById(contador.dataset.campo);
     var cuenta = contador.querySelector('[data-cuenta]');
     if (caja && cuenta) {
-      var actualizar = function () { cuenta.textContent = caja.value.length; };
+      var desde = parseInt(contador.dataset.desde, 10) || 0;
+      var actualizar = function () {
+        cuenta.textContent = caja.value.length;
+        contador.hidden = caja.value.length < desde;
+      };
       caja.addEventListener('input', actualizar);
       actualizar();
     }

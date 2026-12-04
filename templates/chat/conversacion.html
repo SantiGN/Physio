@@ -4,7 +4,8 @@
 {% comment %}
   Una conversación del chat (RF-09), para pacientes y especialistas.
   - Burbujas: las mías a la derecha, las del otro a la izquierda (chat/burbuja.html).
-  - Caja de texto con contador (máximo {{ max_texto }}) y botón Enviar: POST con CSRF.
+  - Caja de texto (máximo {{ max_texto }}) y botón Enviar: POST con CSRF. El contador va
+    dentro de la caja y solo se ve a partir de 900 caracteres (data-desde).
   - "nueva": el paciente llegó desde "¡Escríbeme!" y todavía no hay conversación.
     No se crea nada hasta que envía el primer mensaje.
   - Diseño (css/chat-conversacion.css): en computadora (desde 900 px) mide unos 800 px y va
@@ -69,15 +70,19 @@
     <form method="post" action="{{ url_enviar }}" class="chat-formulario" id="escribir" novalidate>
       {% csrf_token %}
       {% for error in form.non_field_errors %}<p class="error-campo" role="alert">{{ error }}</p>{% endfor %}
+      {% for error in form.texto.errors %}<p class="error-campo" role="alert">{{ error }}</p>{% endfor %}
       <div class="campo chat-campo">
         <label class="solo-lector" for="{{ form.texto.id_for_label }}">Escribe tu mensaje</label>
-        {{ form.texto }}
-        {% for error in form.texto.errors %}<p class="error-campo" role="alert">{{ error }}</p>{% endfor %}
-        {# El servidor escribe la cuenta; js/chat.js la actualiza al escribir. Sin JavaScript, maxlength limita el texto. #}
-        <p class="chat-contador" id="contador-mensaje" data-campo="{{ form.texto.id_for_label }}">
-          <span data-cuenta>{{ form.texto.value|default:''|length }}</span> / {{ max_texto }}
-          <span class="solo-lector">caracteres</span>
-        </p>
+        {# chat-caja se ve como un solo campo: el texto y, dentro, el contador #}
+        <div class="chat-caja">
+          {{ form.texto }}
+          {# El servidor escribe la cuenta; js/chat.js la actualiza al escribir. Sin JavaScript, maxlength limita el texto. #}
+          <p class="chat-contador" id="contador-mensaje" data-campo="{{ form.texto.id_for_label }}"
+             data-desde="900"{% if form.texto.value|default:''|length < 900 %} hidden{% endif %}>
+            <span data-cuenta>{{ form.texto.value|default:''|length }}</span> / {{ max_texto }}
+            <span class="solo-lector">caracteres</span>
+          </p>
+        </div>
       </div>
       <button type="submit" class="boton boton-principal chat-enviar">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
