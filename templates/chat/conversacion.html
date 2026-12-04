@@ -4,7 +4,8 @@
 {% comment %}
   Una conversación del chat (RF-09), para pacientes y especialistas.
   - Burbujas: las mías a la derecha, las del otro a la izquierda (chat/burbuja.html).
-  - Caja de texto con el contador dentro (máximo {{ max_texto }}) y botón Enviar: POST con CSRF.
+  - Caja de texto (máximo {{ max_texto }}) y botón Enviar: POST con CSRF. El contador va
+    dentro de la caja y solo se ve a partir de 900 caracteres (data-desde).
   - "nueva": el paciente llegó desde "¡Escríbeme!" y todavía no hay conversación.
     No se crea nada hasta que envía el primer mensaje.
   - Diseño (css/chat-conversacion.css): en computadora (desde 900 px) mide unos 800 px y va
@@ -76,7 +77,8 @@
         <div class="chat-caja">
           {{ form.texto }}
           {# El servidor escribe la cuenta; js/chat.js la actualiza al escribir. Sin JavaScript, maxlength limita el texto. #}
-          <p class="chat-contador" id="contador-mensaje" data-campo="{{ form.texto.id_for_label }}">
+          <p class="chat-contador" id="contador-mensaje" data-campo="{{ form.texto.id_for_label }}"
+             data-desde="900"{% if form.texto.value|default:''|length < 900 %} hidden{% endif %}>
             <span data-cuenta>{{ form.texto.value|default:''|length }}</span> / {{ max_texto }}
             <span class="solo-lector">caracteres</span>
           </p>

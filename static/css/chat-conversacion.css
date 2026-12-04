@@ -76,7 +76,8 @@ body.chat-conversacion .chat-burbuja-texto { overflow-wrap: anywhere; }
 
 /* ----- Cuadro de escritura + Enviar (abajo, siempre visible) -----
    Con una línea de texto el campo y el botón miden lo mismo (48 px); si el texto crece,
-   los dos siguen alineados por abajo. El contador va DENTRO del campo.
+   los dos siguen alineados por abajo. El contador (solo cerca del límite) va DENTRO del
+   campo, en su propio renglón debajo del texto: nunca lo tapa.
    Nada se sale: el cuadro se encoge (min-width: 0). */
 body.chat-conversacion .chat-formulario {
   flex-direction: row;
@@ -89,11 +90,14 @@ body.chat-conversacion .chat-formulario {
 /* Los errores del formulario ocupan toda la fila, arriba del cuadro */
 body.chat-conversacion .chat-formulario > .error-campo { flex: 1 1 100%; margin: 0; }
 body.chat-conversacion .chat-campo { flex: 1 1 0; min-width: 0; gap: 0; }
-/* Se ve como un solo campo: 4 + 26 (una línea) + 16 (contador) + 2 = 48 px */
+/* Se ve como un solo campo de 48 px como mínimo. Sin contador, la línea de texto queda
+   centrada; con contador: 3 + 26 (una línea) + 16 (contador) + 3 = 48 px */
 body.chat-conversacion .chat-caja {
   display: flex;
   flex-direction: column;
-  padding: 4px 12px 2px;
+  justify-content: center;
+  min-height: var(--alto-control);
+  padding: 3px 12px;
   background: var(--crema);
   color: var(--oscuro);
   border-radius: var(--radio);

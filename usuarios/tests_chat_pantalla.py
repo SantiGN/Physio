@@ -82,6 +82,20 @@ class PantallaDelChatTests(TestCase):
         self.assertIn('<textarea', caja)
         self.assertIn('id="contador-mensaje"', caja)
 
+    def test_el_contador_empieza_oculto_y_aparece_desde_900(self):
+        url = reverse('chat_conversacion', args=[self.conversacion.pk])
+        html = self.client.get(url).content.decode()
+        self.assertRegex(html, r'data-desde="900" hidden>')
+        self.assertIn('maxlength="1000"', html)
+        js = (ESTATICOS / 'js' / 'chat.js').read_text(encoding='utf-8')
+        self.assertIn('contador.hidden = caja.value.length < desde', js)
+
+    def test_con_900_o_mas_el_servidor_ya_lo_muestra(self):
+        """Si el formulario regresa con un texto largo (error), el contador se ve sin JavaScript."""
+        url = reverse('chat_conversacion', args=[self.conversacion.pk])
+        html = self.client.post(url, {'texto': 'a' * 1001}).content.decode()
+        self.assertRegex(html, r'data-desde="900">')
+
     def test_usa_la_paleta_y_no_agrega_colores_nuevos(self):
         css = (ESTATICOS / 'css' / 'chat-conversacion.css').read_text(encoding='utf-8')
         self.assertNotRegex(css, r'#[0-9a-fA-F]{3,8}\b')  # solo variables de estilos.css
