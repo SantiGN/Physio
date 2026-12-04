@@ -107,18 +107,18 @@
   </section>
 
   {% if perfil.credenciales %}
-    <section class="perfil-tarjeta">
-      <h2 class="perfil-titulo">Credenciales</h2>
+    <details class="perfil-tarjeta perfil-plegable">
+      <summary><h2 class="perfil-titulo">Credenciales</h2></summary>
       {# linebreaksbr respeta los saltos de línea y escapa el texto (seguro) #}
       <p>{{ perfil.credenciales|linebreaksbr }}</p>
-    </section>
+    </details>
   {% endif %}
 
   {% if perfil.trayectoria %}
-    <section class="perfil-tarjeta">
-      <h2 class="perfil-titulo">Trayectoria</h2>
+    <details class="perfil-tarjeta perfil-plegable">
+      <summary><h2 class="perfil-titulo">Trayectoria</h2></summary>
       <p>{{ perfil.trayectoria|linebreaksbr }}</p>
-    </section>
+    </details>
   {% endif %}
 
   {# Reseñas visibles con su promedio; "Comentar" solo para quien puede (views.datos_resenas) #}
