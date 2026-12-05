@@ -116,6 +116,34 @@
 .soporte-tarjeta-cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .soporte-folio { display: inline-flex; align-items: center; min-height: var(--alto-tocable); color: var(--oscuro); font-weight: 600; }
 .soporte-dato { font-size: 0.875rem; }
+/* Lista de incidencias (solo esa pantalla). Teléfono: una columna, filtros compactos arriba */
+.soporte-grupo-titulo { margin: 0 0 6px; font-size: 0.875rem; font-weight: 600; }
+.soporte-lateral .soporte-filtros { gap: 6px; margin-bottom: 12px; }
+.soporte-lateral .soporte-filtro { padding: 0 12px; font-size: 0.875rem; }
+.soporte-resultados { margin-top: 20px; }
+.soporte-resultados .soporte-lista { overflow-wrap: anywhere; }
+
+/* Computadora: filtros en un panel angosto a la izquierda, fijo al bajar, y tarjetas en 2 columnas
+   (se llenan de izquierda a derecha: la más reciente queda arriba a la izquierda) */
+@media (min-width: 900px) {
+  body.pagina-ancha.pagina-soporte { --ancho-pagina: 1500px; }
+  body.pagina-soporte .contenedor { padding-top: 20px; padding-left: 32px; padding-right: 32px; }
+  .soporte-panel { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(24px, 3.5vw, 48px); align-items: start; }
+  .soporte-lateral {
+    position: sticky;
+    top: 56px;                      /* debajo de la barra compacta (48 px) */
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;               /* solo si la ventana es muy baja */
+    margin: -6px;                   /* con el padding: el contorno de enfoque no se recorta */
+    padding: 6px;
+  }
+  .soporte-lateral .soporte-filtros { flex-direction: column; flex-wrap: nowrap; margin-bottom: 20px; }
+  .soporte-lateral .soporte-filtros:last-child { margin-bottom: 0; }
+  .soporte-lateral .soporte-filtro { flex-shrink: 0; padding: 0 16px; font-size: 1rem; }
+  .soporte-resultados { margin-top: 0; }
+  .soporte-resultados .soporte-lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 0; }
+}
+
 /* Reporte de usuario (RF-18): etiqueta con texto y borde izquierdo grueso (no solo color) */
 .soporte-tarjeta-reporte { border-left: 6px solid var(--oscuro); }
 .etiqueta-reporte {
