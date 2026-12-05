@@ -12,6 +12,9 @@
 
 {% block titulo %}Incidencias{% endblock %}
 
+{# Contenedor ancho en computadora (ver ayuda.css) #}
+{% block clase_body %}pagina-ancha pagina-soporte{% endblock %}
+
 {% block estilos %}
   {% include 'ayuda/estilos.html' %}
 {% endblock %}
@@ -19,41 +22,50 @@
 {% block contenido %}
   <h1>Incidencias</h1>
 
-  <nav class="soporte-filtros" aria-label="Filtrar por estado">
-    {% for texto, url, actual in filtros %}
-      <a class="soporte-filtro" href="{{ url }}"{% if actual %} aria-current="page"{% endif %}>{{ texto }}</a>
-    {% endfor %}
-  </nav>
-  <nav class="soporte-filtros" aria-label="Filtrar por tipo">
-    {% for texto, url, actual in filtros_tipo %}
-      <a class="soporte-filtro" href="{{ url }}"{% if actual %} aria-current="page"{% endif %}>{{ texto }}</a>
-    {% endfor %}
-  </nav>
+  <div class="soporte-panel">
+    {# En computadora: panel angosto a la izquierda, fijo al bajar. En el teléfono: arriba. #}
+    <div class="soporte-lateral">
+      <h2 class="soporte-grupo-titulo">Estado</h2>
+      <nav class="soporte-filtros" aria-label="Filtrar por estado">
+        {% for texto, url, actual in filtros %}
+          <a class="soporte-filtro" href="{{ url }}"{% if actual %} aria-current="page"{% endif %}>{{ texto }}</a>
+        {% endfor %}
+      </nav>
+      <h2 class="soporte-grupo-titulo">Tipo</h2>
+      <nav class="soporte-filtros" aria-label="Filtrar por tipo">
+        {% for texto, url, actual in filtros_tipo %}
+          <a class="soporte-filtro" href="{{ url }}"{% if actual %} aria-current="page"{% endif %}>{{ texto }}</a>
+        {% endfor %}
+      </nav>
+    </div>
 
-  {% if pagina.object_list %}
-    {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de incidencias' %}
-    <ul class="soporte-lista">
-      {% for incidencia in pagina.object_list %}
-        <li class="soporte-tarjeta{% if incidencia.tipo == 'reporte_usuario' %} soporte-tarjeta-reporte{% endif %}">
-          <p class="soporte-tarjeta-cabecera">
-            <a class="soporte-folio" href="{% url 'detalle_incidencia' incidencia.pk %}">{{ incidencia.folio }}</a>
-            {% include 'ayuda/estado.html' with incidencia=incidencia %}
-          </p>
-          {% if incidencia.tipo == 'reporte_usuario' %}
-            <p><span class="etiqueta-reporte">Reporte de usuario</span></p>
-            <p>Reportado: {% include 'ayuda/usuario_reportado.html' with usuario=incidencia.usuario_reportado %}</p>
-            <p>Motivo: {{ incidencia.get_motivo_reporte_display|default:"Sin motivo" }}{% if incidencia.origen_reporte %} · Desde: {{ incidencia.get_origen_reporte_display|lower }}{% endif %}</p>
-          {% else %}
-            <p>{{ incidencia.get_tipo_display }}</p>
-          {% endif %}
-          <p class="soporte-dato">{{ incidencia.fecha_creacion|date:"j \d\e F \d\e Y, G:i" }}</p>
-          <p class="soporte-dato">
-            {% if incidencia.atendida_por %}Atiende: {{ incidencia.atendida_por.username }}{% else %}Sin atender{% endif %}
-          </p>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <div class="aviso"><p>No hay incidencias{% if estado or tipo %} con estos filtros{% endif %}.</p></div>
-  {% endif %}
+    <div class="soporte-resultados">
+    {% if pagina.object_list %}
+      {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de incidencias' %}
+      <ul class="soporte-lista">
+        {% for incidencia in pagina.object_list %}
+          <li class="soporte-tarjeta{% if incidencia.tipo == 'reporte_usuario' %} soporte-tarjeta-reporte{% endif %}">
+            <p class="soporte-tarjeta-cabecera">
+              <a class="soporte-folio" href="{% url 'detalle_incidencia' incidencia.pk %}">{{ incidencia.folio }}</a>
+              {% include 'ayuda/estado.html' with incidencia=incidencia %}
+            </p>
+            {% if incidencia.tipo == 'reporte_usuario' %}
+              <p><span class="etiqueta-reporte">Reporte de usuario</span></p>
+              <p>Reportado: {% include 'ayuda/usuario_reportado.html' with usuario=incidencia.usuario_reportado %}</p>
+              <p>Motivo: {{ incidencia.get_motivo_reporte_display|default:"Sin motivo" }}{% if incidencia.origen_reporte %} · Desde: {{ incidencia.get_origen_reporte_display|lower }}{% endif %}</p>
+            {% else %}
+              <p>{{ incidencia.get_tipo_display }}</p>
+            {% endif %}
+            <p class="soporte-dato">{{ incidencia.fecha_creacion|date:"j \d\e F \d\e Y, G:i" }}</p>
+            <p class="soporte-dato">
+              {% if incidencia.atendida_por %}Atiende: {{ incidencia.atendida_por.username }}{% else %}Sin atender{% endif %}
+            </p>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="aviso"><p>No hay incidencias{% if estado or tipo %} con estos filtros{% endif %}.</p></div>
+    {% endif %}
+    </div>
+  </div>
 {% endblock %}
