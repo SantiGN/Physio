@@ -1111,6 +1111,7 @@ def agendar_cita(request, pk):
     calendario = calendario_publico(perfil)
     return render(request, 'usuarios/agendar_cita.html', {
         'perfil': perfil,
+        'url_chat': reverse('chat_especialista', args=[perfil.pk]),
         'calendario': calendario,
         'tiene_horario': bool(calendario),
         'url_perfil': reverse('perfil_especialista', args=[perfil.pk]),

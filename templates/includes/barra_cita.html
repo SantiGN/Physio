@@ -18,10 +18,20 @@
   pasos_arriba=True (solo el perfil): ahí la fecha y la hora se eligen arriba (flechas de
   día, "Horarios del <día>" y la barra de horas), no hay que bajar. Cambia SOLO la
   lista de pasos; la nota, el aviso de sesión y la leyenda siguen iguales.
+  con_duda=True (solo Agendar cita): entre el título y los pasos, la pregunta con el
+  enlace al chat (url_chat), con la misma lógica que "¡Escríbeme!" del perfil. Trae un
+  texto largo (computadora) y uno corto (barra del teléfono).
   Sin <div> aquí dentro: las pruebas toman la tarjeta hasta su primer </div>.
 {% endcomment %}
 <div class="tarjeta-cita{% if fija %} tarjeta-cita-fija{% endif %}{% if pasos %} tarjeta-cita-guia{% endif %}" data-barra-cita hidden>
   <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite">Elige un día y una hora</p>
+  {% if con_duda %}
+    {% if user.is_authenticated %}
+      <p class="tarjeta-cita-duda"><span class="duda-larga">¿Tienes alguna duda? <a href="{{ url_chat }}">Escríbele a tu fisioterapeuta antes de agendar</a></span><span class="duda-corta">¿Dudas? <a href="{{ url_chat }}">Escríbele antes de agendar</a></span></p>
+    {% else %}
+      <p class="tarjeta-cita-duda"><span class="duda-larga">¿Tienes alguna duda? <a href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">Escríbele a tu fisioterapeuta antes de agendar</a></span><span class="duda-corta">¿Dudas? <a href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">Escríbele antes de agendar</a></span></p>
+    {% endif %}
+  {% endif %}
   {% if pasos %}
     <ol class="tarjeta-cita-pasos">
       {% if pasos_arriba %}
@@ -35,7 +45,7 @@
   {% endif %}
   {% if nota %}<p class="tarjeta-cita-nota">Cada cita dura una hora{% if pasos %}. El botón se activa al elegir una hora.{% endif %}</p>{% endif %}
   {% if pasos and not user.is_authenticated %}
-    <p class="tarjeta-cita-nota">Para agendar necesitas <a href="{% url 'entrar' %}?next={{ request.get_full_path|urlencode }}">entrar</a> o <a href="{% url 'registro' %}">registrarte</a>.</p>
+    <p class="tarjeta-cita-nota{% if con_duda %} tarjeta-cita-sesion{% endif %}">Para agendar necesitas <a href="{% url 'entrar' %}?next={{ request.get_full_path|urlencode }}">entrar</a> o <a href="{% url 'registro' %}">registrarte</a>.</p>
   {% endif %}
   <a class="boton boton-secundario" data-barra-boton role="link" aria-disabled="true">{{ texto_boton|default:"Agendar cita" }}</a>
 </div>

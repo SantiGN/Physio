@@ -16,6 +16,9 @@
 
 {% block titulo %}{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %} · {{ perfil.usuario.get_full_name }}{% endblock %}
 
+{# Agendar cita usa el contenedor ancho en computadora; reprogramar se queda como estaba #}
+{% block clase_body %}{% if not reprogramar %}pagina-ancha pagina-agendar{% endif %}{% endblock %}
+
 {% block estilos %}{% include 'includes/calendario_estilos.html' %}{% endblock %}
 
 {% block contenido %}
@@ -54,8 +57,7 @@
   {% if reprogramar %}
     {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' texto_boton='Reprogramar cita' %}
   {% else %}
-    {# guia=True: la leyenda explica cada estado y la tarjeta trae los pasos numerados #}
-    {% include 'includes/calendario.html' with texto_sin_horario='Este especialista todavía no publica su horario.' guia=True %}
+    {% include 'includes/calendario_agendar.html' with texto_sin_horario='Este especialista todavía no publica su horario.' %}
   {% endif %}
   {% endwith %}
 {% endblock %}

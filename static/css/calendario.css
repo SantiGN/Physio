@@ -1,4 +1,4 @@
-/* Calendario completo (Agendar cita y Reprogramar): la tarjeta "Elige un día y una hora"
+/* Calendario completo (Reprogramar): la tarjeta "Elige un día y una hora"
    se queda pegada arriba mientras se baja por los días, así no hace falta mover la página
    al elegir una hora.
    Va en un archivo aparte de estilos.css para poder cargarlo con versión (?v=...) desde
@@ -33,7 +33,7 @@
 
 /* ===== Guía de Agendar cita y del perfil del especialista =====
    Lo pidió el profesor: la leyenda explica cada estado y la tarjeta trae los pasos.
-   Agendar cita (guia=True en includes/calendario.html) y el "Calendario disponible" del
+   Agendar cita (includes/calendario_agendar.html) y el "Calendario disponible" del
    perfil (que también carga este archivo). Reprogramar se ve igual que antes.
    Las reglas de .calendario-completo y .tarjeta-cita-fija no tocan el perfil: ahí no
    existen esas clases. */
@@ -53,10 +53,6 @@
 .tarjeta-cita-guia .tarjeta-cita-nota { margin-bottom: 4px; }
 /* Enlaces "entrar" y "registrarte": crema y en negritas sobre el fondo oscuro */
 .tarjeta-cita-nota a { color: var(--crema); font-weight: 600; }
-/* La tarjeta con la guía es más alta: el hueco del final y el margen de las horas
-   enfocadas crecen con ella */
-.calendario-completo:has(.tarjeta-cita-guia) { --alto-tarjeta-cita: 300px; }
-
 /* Escritorio: la barra de arriba sí es fija (48 px al bajar) y, con sesión, las pestañas
    van debajo (hasta 101 px). La tarjeta se pega justo debajo; cuando las pestañas se
    esconden al bajar (barra-menu-oculto), sube a 56 px. */
@@ -67,4 +63,109 @@
 }
 @media (min-width: 900px) and (prefers-reduced-motion: reduce) {
   .tarjeta-cita-fija { transition: none; }
+}
+
+/* ===== Agendar cita (includes/calendario_agendar.html) =====
+   Teléfono primero: una columna con los días, la leyenda y, pegada abajo, la barra corta
+   de la cita. La barra es sticky: al llegar al final se queda en su lugar y no tapa el pie.
+   .agendar-panel usa display: contents para que la barra pueda acompañar toda la página. */
+.calendario-agendar { display: flex; flex-direction: column; }
+.agendar-panel { display: contents; }
+.agendar-leyenda { order: 1; margin: 8px 0 12px; }
+.agendar-leyenda .leyenda { gap: 8px 12px; padding: 10px 12px; font-size: 0.8125rem; }
+.agendar-leyenda .leyenda li { gap: 8px; }
+.agendar-leyenda .leyenda-muestra { width: 18px; height: 18px; border-radius: 5px; }
+.agendar-leyenda .leyenda-explicacion { font-size: 0.75rem; }
+.agendar-duracion { margin: 0; color: var(--azul-claro); font-size: 0.8125rem; }
+
+/* Días: los mismos de siempre, con menos aire; los que no tienen horarios, en un renglón */
+.calendario-agendar .calendario-seccion { padding: 14px 0; }
+.calendario-agendar .calendario-fecha { margin-bottom: 8px; font-size: 1.125rem; }
+.calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0;
+}
+.calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) .calendario-fecha { margin: 0; font-size: 1rem; }
+.calendario-agendar .dia-no-atiende,
+.calendario-agendar .dia-sin-horas { display: flex; align-items: center; flex-shrink: 0; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 0.8125rem; }
+/* "Sin horarios": la misma etiqueta, sin rayas ni borde punteado (en la leyenda significan otra cosa) */
+.calendario-agendar .dia-sin-horas { background: rgba(10, 29, 54, 0.45); font-style: normal; font-weight: 600; }
+
+/* Barra corta: cita elegida y botón; debajo, el aviso en una línea. Sin los pasos */
+.calendario-agendar .tarjeta-cita {
+  position: -webkit-sticky;
+  position: sticky;
+  bottom: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  order: 2;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--azul-medio);
+  box-shadow: 0 -2px 12px rgba(10, 29, 54, 0.45);
+}
+.calendario-agendar .tarjeta-cita-texto { grid-column: 1; grid-row: 1; min-height: 2.7em; margin: 0; font-size: 0.875rem; font-weight: 600; line-height: 1.35; }
+.calendario-agendar .tarjeta-cita .boton { grid-column: 2; grid-row: 1; width: auto; min-height: var(--alto-tocable); margin: 0; padding: 0 14px; }
+.calendario-agendar .tarjeta-cita-pasos,
+.calendario-agendar .tarjeta-cita-nota:not(.tarjeta-cita-sesion),
+.calendario-agendar .duda-larga { display: none; }
+.calendario-agendar .tarjeta-cita-duda,
+.calendario-agendar .tarjeta-cita-sesion { grid-column: 1 / -1; margin: 0; font-size: 0.75rem; }
+.tarjeta-cita-duda a { color: var(--crema); font-weight: 600; }
+.calendario-agendar .boton-hora { scroll-margin-bottom: 140px; }
+
+/* Computadora: días en columnas y panel angosto a la derecha, fijo al bajar */
+@media (min-width: 900px) {
+  /* Contenedor muy ancho, con margen a los lados cuando la pantalla es menor */
+  body.pagina-ancha.pagina-agendar { --ancho-pagina: 1500px; }
+  body.pagina-agendar .contenedor { padding-left: 32px; padding-right: 32px; }
+  /* La separación entre columnas llega a 48 px; en ventanas angostas se reduce */
+  .calendario-agendar { --separacion: clamp(24px, 3.5vw, 48px); display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--separacion); align-items: start; }
+  .calendario-agendar > .perfil-vacio { grid-column: 1 / -1; }
+  /* Cabecera más baja: el panel completo cabe antes en la pantalla de una portátil */
+  body.pagina-agendar .contenedor { padding-top: 20px; }
+  body.pagina-agendar .pantalla-titulo { margin-bottom: 10px; }
+  body.pagina-agendar .agendar-resumen { margin-bottom: 12px; padding: 10px 16px; line-height: 1.35; }
+  body.pagina-agendar .agendar-resumen .agendar-resumen-precio { margin-top: 0; }
+  .agendar-dias { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--separacion); align-items: start; }
+  /* 16 px arriba y abajo: 32 px entre una fila de días y la siguiente */
+  .calendario-agendar .calendario-seccion,
+  .calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) { padding: 16px 0; }
+  .calendario-agendar .calendario-fecha { margin-bottom: 14px; }
+  .calendario-agendar .calendario-horas { gap: 12px; }
+  .agendar-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: sticky;
+    top: 56px;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto; /* solo si la ventana es muy baja */
+    transition: top 0.25s ease;
+  }
+  body:has(.barra-rol):not(.barra-menu-oculto) .agendar-panel { top: 109px; max-height: calc(100vh - 117px); }
+  .calendario-agendar .tarjeta-cita { order: 0; position: static; display: block; flex-shrink: 0; padding: 12px 14px; box-shadow: none; }
+  .calendario-agendar .tarjeta-cita-texto { min-height: 3em; font-size: 1rem; font-weight: 400; line-height: 1.5; }
+  .calendario-agendar .tarjeta-cita .boton { width: 100%; min-height: var(--alto-control); margin-top: 8px; }
+  .calendario-agendar .tarjeta-cita-pasos { display: block; }
+  .calendario-agendar .tarjeta-cita-nota:not(.tarjeta-cita-sesion),
+  .calendario-agendar .duda-larga { display: inline; }
+  .calendario-agendar .tarjeta-cita-nota:not(.tarjeta-cita-sesion) { display: block; }
+  .calendario-agendar .duda-corta,
+  .agendar-duracion { display: none; }
+  .calendario-agendar .tarjeta-cita-duda { margin: 0 0 8px; font-size: 0.8125rem; line-height: 1.4; }
+  .calendario-agendar .tarjeta-cita-sesion { margin: 0 0 4px; font-size: 0.8125rem; }
+  .agendar-leyenda { margin: 0; flex-shrink: 0; }
+  .agendar-leyenda .leyenda { margin: 0; }
+  .calendario-agendar .boton-hora { scroll-margin: 120px 0 16px; }
+}
+@media (min-width: 900px) and (prefers-reduced-motion: reduce) {
+  .agendar-panel { transition: none; }
+}
+/* Pantallas grandes: 3 columnas de días (en 1366 px se quedan 2, con más aire) */
+@media (min-width: 1500px) {
+  .agendar-dias { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

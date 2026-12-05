@@ -65,15 +65,45 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         super().setUp()
         self.html = self.client.get(self.url_agendar).content.decode()
 
-    def test_va_justo_debajo_de_la_leyenda_dentro_del_calendario(self):
-        calendario = self.html.split('id="calendario"', 1)[1].split('</section>\n', 1)[0]
-        self.assertIn('data-barra-cita', calendario)
-        # En Agendar cita la leyenda lleva además "leyenda-explicada" (GuiaAgendarCitaTests)
-        despues_de_leyenda = self.html.split('class="leyenda leyenda-explicada"', 1)[1]
-        # Después de la leyenda lo primero es la tarjeta, antes del primer día
-        self.assertLess(despues_de_leyenda.index('data-barra-cita'),
-                        despues_de_leyenda.index('class="calendario-seccion"'))
+    def test_los_dias_primero_y_el_cuadro_con_la_leyenda_en_el_panel(self):
+        self.assertLess(self.html.index('agendar-resumen'), self.html.index('class="agendar-dias"'))
+        panel = self.html.split('class="agendar-panel"', 1)[1].split('</section>', 1)[0]
+        self.assertLess(panel.index('data-barra-cita'), panel.index('class="leyenda'))
         self.assertEqual(self.html.count('data-barra-cita'), 1)
+        # Ya no hay leyenda arriba de los días
+        self.assertGreater(self.html.index('class="leyenda'),
+                           self.html.rindex('class="calendario-seccion"'))
+        self.assertIn('<body class="pagina-ancha pagina-agendar">', self.html)
+        self.assertNotIn('<details', self.html.split('id="calendario"', 1)[1].split('</main>', 1)[0])
+
+    def test_hoy_sin_horas_lleva_la_etiqueta_corta(self):
+        with mock.patch('usuarios.agenda.ahora_local', return_value=en_mexico('2026-11-23 13:30')):
+            html = self.client.get(self.url_agendar).content.decode()
+        self.assertIn('<p class="dia-sin-horas">Sin horarios</p>', html)
+        self.assertNotIn('Ya no hay horarios para hoy', html)
+
+    def test_la_pregunta_va_entre_el_titulo_y_el_paso_1(self):
+        tarjeta = tarjeta_de(self.html)
+        self.assertLess(tarjeta.index('Elige un día y una hora'), tarjeta.index('¿Tienes alguna duda?'))
+        self.assertLess(tarjeta.index('¿Tienes alguna duda?'), tarjeta.index('<ol'))
+        self.assertIn('Escríbele a tu fisioterapeuta antes de agendar</a>', tarjeta)
+
+    def test_sin_sesion_la_pregunta_pasa_por_entrar_y_va_al_chat(self):
+        chat = reverse('chat_especialista', args=[self.luis.pk])
+        self.assertIn(f'href="{reverse("entrar")}?next={chat}">Escríbele a tu fisioterapeuta',
+                      tarjeta_de(self.html))
+
+    def test_con_sesion_la_pregunta_va_directo_al_chat(self):
+        self.client.force_login(self.ana)
+        tarjeta = tarjeta_de(self.client.get(self.url_agendar).content.decode())
+        chat = reverse('chat_especialista', args=[self.luis.pk])
+        self.assertIn(f'href="{chat}">Escríbele a tu fisioterapeuta', tarjeta)
+
+    def test_el_perfil_no_lleva_la_pregunta(self):
+        html = self.client.get(reverse('perfil_especialista', args=[self.luis.pk])).content.decode()
+        for texto in ('¿Tienes alguna duda?', 'tarjeta-cita-duda', 'calendario-agendar',
+                      'tarjeta-cita-sesion'):
+            self.assertNotIn(texto, html)
 
     def test_texto_inicial_y_boton_agendar_cita_deshabilitado(self):
         tarjeta = self.assertTarjetaInicial(self.html, 'Agendar cita')
@@ -87,10 +117,11 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         html = self.client.get(self.url_agendar).content.decode()
         self.assertNotIn('data-barra-cita', html)
 
-    def test_es_la_tarjeta_que_se_queda_pegada_arriba(self):
-        self.assertIn('class="tarjeta-cita tarjeta-cita-fija tarjeta-cita-guia" data-barra-cita',
-                      self.html)
-        self.assertIn('class="calendario calendario-completo"', self.html)
+    def test_usa_su_propia_distribucion(self):
+        self.assertIn('class="tarjeta-cita tarjeta-cita-guia" data-barra-cita', self.html)
+        self.assertIn('class="calendario calendario-agendar"', self.html)
+        self.assertIn('position: sticky',
+                      regla_css('.calendario-agendar .tarjeta-cita', CSS_CALENDARIO))
 
     def test_ya_no_hay_mes_con_flechas_ni_fila_de_dias(self):
         # En esta página todos los días ya se ven en lista: eran redundantes
@@ -114,12 +145,8 @@ class TarjetaEnAgendarCitaTests(TarjetaBase):
         # El CSS pone en mayúscula solo la primera letra: "Lunes 7 de diciembre"
         self.assertIn('text-transform: uppercase', regla_css('.calendario-fecha::first-letter'))
 
-    def test_leyenda_una_sola_vez_arriba_de_la_lista(self):
-        leyenda = 'class="leyenda leyenda-explicada"'
-        self.assertEqual(self.html.count(leyenda), 1)
-        self.assertLess(self.html.index(leyenda), self.html.index('data-barra-cita'))
-        self.assertLess(self.html.index('data-barra-cita'),
-                        self.html.index('class="calendario-seccion"'))
+    def test_leyenda_una_sola_vez(self):
+        self.assertEqual(self.html.count('class="leyenda leyenda-explicada"'), 1)
 
 
 class TarjetaEnPerfilTests(TarjetaBase):
@@ -262,8 +289,7 @@ class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
         """En el archivo del calendario completo (se carga con versión), móvil primero."""
         self.assertIn('font-size', regla_css('.leyenda-explicacion', CSS_CALENDARIO))
         self.assertIn('padding-left', regla_css('.tarjeta-cita-pasos', CSS_CALENDARIO))
-        self.assertIn('--alto-tarjeta-cita',
-                      regla_css('.calendario-completo:has(.tarjeta-cita-guia)', CSS_CALENDARIO))
+        self.assertIn('display: contents', regla_css('.agendar-panel', CSS_CALENDARIO))
 
 
 class GuiaEnPerfilTests(TarjetaBase):
@@ -319,8 +345,11 @@ class GuiaEnPerfilTests(TarjetaBase):
         sin_next = lambda t: re.sub(r'\?next=[^"]*"', '"', t)  # noqa: E731
         sin_pasos = lambda t: re.sub(r'<ol class="tarjeta-cita-pasos">.*?</ol>', '', t,  # noqa: E731
                                      flags=re.S)
-        self.assertEqual(sin_pasos(sin_next(quitar_clases(tarjeta_de(perfil)))),
-                         sin_pasos(sin_next(quitar_clases(tarjeta_de(agendar)))))
+        # Agendar cita suma la pregunta con el enlace al chat; lo demás es igual
+        limpia = lambda x: re.sub(r'\s+', ' ', re.sub(  # noqa: E731
+            r'<p class="tarjeta-cita-duda">.*?</p>', '', sin_pasos(sin_next(quitar_clases(
+                x.replace(' tarjeta-cita-sesion', '')))), flags=re.S))
+        self.assertEqual(limpia(tarjeta_de(perfil)), limpia(tarjeta_de(agendar)))
 
     def test_el_resto_del_calendario_no_cambia(self):
         html = self.perfil()
@@ -396,7 +425,7 @@ class EstilosYScriptTests(CitasBase):
         # (hidden, auto, scroll, clip) o transform. Se revisan sus reglas en los dos CSS.
         for archivo in (CSS, CSS_CALENDARIO):
             for selector in ('html', 'body', 'main', '.contenedor', '.calendario',
-                             '.calendario-completo'):
+                             '.calendario-completo', '.calendario-agendar'):
                 with self.subTest(archivo=archivo.name, selector=selector):
                     regla = regla_css(selector, archivo)
                     self.assertNotRegex(regla, r'overflow(-x|-y)?\s*:\s*(hidden|auto|scroll|clip)')
