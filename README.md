@@ -23,7 +23,7 @@ python --version
 Con Git:
 
 ```powershell
-git clone <enlace del repositorio>
+git clone https://github.com/SantiGN/Physio.git
 cd Physio
 ```
 
