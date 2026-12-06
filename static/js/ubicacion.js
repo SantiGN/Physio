@@ -1,10 +1,5 @@
-// Filtros en cascada del buscador: Estado -> Ciudad -> Municipio.
-// Los lugares vienen en la página (json_script "datos-ubicaciones") como
-// [estado, ciudad, municipio], solo de perfiles verificados. No hay rutas JSON.
-// - Al cambiar el estado, la lista de ciudades muestra solo las de ese estado.
-// - Al cambiar la ciudad, la lista de municipios muestra solo los de esa ciudad.
-// Si lo elegido ya no está en la nueva lista, vuelve a "Todas"/"Todos".
-// El servidor valida todo otra vez: esto solo ayuda a elegir.
+// Filtros en cascada Estado -> Ciudad -> Municipio, con lugares que vienen en la página
+// (json_script), sin rutas JSON. El servidor valida todo otra vez.
 (function () {
   'use strict';
 
@@ -16,7 +11,7 @@
 
   var ubicaciones = JSON.parse(datos.textContent);
 
-  // Igual que normalizar_texto() en usuarios/models.py: sin acentos ni mayúsculas
+  // Igual que normalizar_texto() en usuarios/models.py
   function normalizar(texto) {
     return (texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
       .toLowerCase().split(/\s+/).filter(Boolean).join(' ');
@@ -26,7 +21,7 @@
     return !elegido || normalizar(valor) === normalizar(elegido);
   }
 
-  // Sin vacíos ni repetidos, en orden alfabético (igual que el servidor)
+  // Igual que el servidor
   function sinRepetirEnOrden(valores) {
     var porClave = {};
     valores.forEach(function (valor) {
@@ -36,7 +31,6 @@
     return Object.keys(porClave).sort().map(function (clave) { return porClave[clave]; });
   }
 
-  // Cambia las opciones del selector y deja la primera ("Todas"/"Todos")
   function llenar(selector, valores) {
     var elegido = selector.value;
     while (selector.options.length > 1) selector.remove(1);

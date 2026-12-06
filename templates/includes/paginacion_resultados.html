@@ -1,10 +1,5 @@
-{% comment %}
-  "Mostrando 1–10 de 53" y, si hay más de una página, Anterior / Página X de Y / Siguiente.
-  Va arriba y abajo de los resultados. Cada enlace conserva los filtros (filtros_url).
-  Recibe: pagina (la página de resultados) y etiqueta (nombre del bloque para lectores de pantalla).
-  Opcional: ancla (por ejemplo 'codigos'): los enlaces terminan en #ancla para que la
-  página no regrese hasta arriba. Lo pone la vista; nunca viene del usuario.
-{% endcomment %}
+{# Recibe pagina y etiqueta; ancla (opcional) evita que la página regrese hasta arriba. #}
+{# Los enlaces conservan los filtros (filtros_url). #}
 <div class="resultados-resumen">
   <p class="busqueda-total">
     Mostrando {{ pagina.start_index }}&ndash;{{ pagina.end_index }} de {{ pagina.paginator.count }}

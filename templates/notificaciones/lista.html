@@ -1,15 +1,8 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% comment %}
-  Notificaciones (RF-12): los avisos del usuario, el más nuevo primero
-  (views_notificaciones.NotificacionesView). Solo los suyos.
-  - Cada aviso es un enlace que lo marca como leído y lleva a lo que corresponde.
-  - Sin leer: etiqueta "Nueva" Y borde izquierdo grueso (no solo color).
-  - El texto se muestra escapado (nunca |safe). No lleva datos de salud ni el
-    texto del chat (lo cuida usuarios/notificaciones.py).
-  - "Marcar todas como leídas" es un formulario POST con token CSRF.
-{% endcomment %}
+{# Solo los avisos del usuario. Sin leer: "Nueva" y borde grueso, no solo color. #}
+{# El texto se muestra escapado. #}
 
 {% block titulo %}Notificaciones{% endblock %}
 

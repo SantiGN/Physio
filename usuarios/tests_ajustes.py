@@ -1,10 +1,4 @@
-"""Vigila que el hasheador rápido de contraseñas solo exista durante las pruebas.
-
-En config/settings.py las pruebas usan MD5 para ir más rápido. MD5 es inseguro para
-contraseñas reales, así que estas pruebas comprueban las dos mitades de la regla:
-- Durante las pruebas se usa MD5 (si dejara de pasar, las pruebas volverían a ser lentas).
-- Fuera de las pruebas (la app de verdad) se usa el hasheador seguro de Django.
-"""
+"""Vigila que MD5 solo se use durante las pruebas y nunca en la app real."""
 
 import os
 import subprocess

@@ -1,14 +1,6 @@
 {% extends 'base.html' %}
-{% comment %}
-  Plantilla para las pantallas de acceso (entrar, registro, términos, etc.).
-  Sin barra superior: caja crema grande con el nombre o logo y una línea debajo.
-
-  Bloques que llena cada pantalla:
-    contenido       -> lo principal de la pantalla
-    enlaces_cuenta  -> enlaces como "¿Ya tienes cuenta? Inicia sesión"
-    regresar        -> {% include 'includes/regresar.html' with destino='nombre_de_ruta' %}
-    ayuda           -> vacío (el enlace Ayuda ya está en el pie oscuro de base.html)
-{% endcomment %}
+{# Pantallas de acceso: sin barra superior. Bloques: contenido, enlaces_cuenta, regresar #}
+{# y ayuda (vacío: Ayuda ya está en el pie de base.html). #}
 
 {% block clase_body %}acceso{% endblock %}
 

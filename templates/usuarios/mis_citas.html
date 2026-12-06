@@ -1,12 +1,6 @@
 ﻿{% extends 'base.html' %}
 
-{% comment %}
-  Mis citas del paciente (RF-08, CU-10). Solo las suyas, en tres secciones:
-  Próximas (solicitadas y confirmadas futuras), Canceladas y rechazadas (futuras)
-  y Anteriores (las que ya pasaron).
-  Del especialista se muestra solo el nombre (nunca correo, usuario ni teléfono).
-  Fechas en hora de México: el filtro |date convierte la hora guardada en UTC.
-{% endcomment %}
+{# Del especialista solo el nombre. |date convierte la hora guardada en UTC a la de México. #}
 
 {% block titulo %}Mis citas{% endblock %}
 

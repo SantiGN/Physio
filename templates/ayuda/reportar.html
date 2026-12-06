@@ -1,12 +1,7 @@
 {% extends 'base_acceso.html' %}
 {% load static %}
 
-{% comment %}
-  "Cuéntanos qué pasó" (diseño "Ayuda describe el problema").
-  Pública: con o sin sesión. enctype multipart: lleva fotos.
-  El contador "0 / 500" lo escribe el servidor y js/ayuda.js lo actualiza al escribir;
-  sin JavaScript, maxlength igual impide pasar de 500.
-{% endcomment %}
+{# Pública, con o sin sesión. Sin JavaScript, maxlength impide pasar de 500. #}
 
 {% block titulo %}Cuéntanos qué pasó{% endblock %}
 

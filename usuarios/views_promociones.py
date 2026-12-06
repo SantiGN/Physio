@@ -1,18 +1,8 @@
-"""Promociones: códigos de descuento (RF-19, RF-20). Las reglas están en promociones.py.
+"""Códigos de descuento (RF-19, RF-20); las reglas están en promociones.py.
 
-Panel de Marketing (/marketing/, solo rol marketing; otro rol: 403; sin sesión: a Entrar):
-- Crear un código para un especialista verificado. Nace "propuesto".
-- Ver SUS códigos en pestañas (Propuestos, Contrapropuestas, Aceptados, Rechazados,
-  Vencidos) con su estado, cuántas veces se usaron y el historial de la negociación.
-  Solo un número de usos: Marketing nunca ve pacientes, citas, chats ni documentos.
-- En una contrapropuesta: Aceptar cambios, Rechazar o Enviar otra propuesta.
-
-"Mis promociones" del especialista (/mis-promociones/, solo rol especialista):
-- Las mismas pestañas, solo con SUS códigos.
-- En un propuesto: Aceptar, Rechazar o Proponer cambios.
-
-Quién ve la negociación: solo el especialista dueño del código y la cuenta de
-Marketing que lo creó. El código de otro da 404. Todo cambio es por POST con token CSRF.
+Marketing solo ve sus códigos y un número de usos, nunca pacientes, citas ni chats.
+La negociación solo la ven el especialista dueño y la cuenta que lo creó; otro código
+da 404. Todo cambio es por POST.
 """
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -37,9 +27,7 @@ from .views import EspecialistaRequeridoMixin, es_especialista
 
 
 def con_usos(codigos):
-    """Agrega a cada código `usos`: en cuántas citas solicitadas, confirmadas o
-    completadas se aplicó (promociones.contar_usos). Solo un número.
-    También trae el historial de cada código en una sola consulta más."""
+    """Agrega `usos` y precarga el historial. Solo un número."""
     return (codigos.annotate(usos=contar_usos())
             .prefetch_related('propuestas__autor'))
 
@@ -49,9 +37,9 @@ def url_pestana(ruta, pestana):
 
 
 class PestanasMixin:
-    """Arma las pestañas con conteo y los códigos de la pestaña elegida (?pestana=)."""
+    """Pestañas con conteo y los códigos de la elegida."""
 
-    ruta = ''           # la página (panel_marketing o mis_promociones)
+    ruta = ''
     por_pagina = 20
 
     def mis_codigos(self):
@@ -69,15 +57,13 @@ class PestanasMixin:
             'pestana': pestana,
             'pestanas': pestanas_con_conteo(mios, pestana, reverse(self.ruta), hoy),
             'pagina': Paginator(codigos, self.por_pagina).get_page(self.request.GET.get('pagina')),
-            # Para que Anterior/Siguiente conserven la pestaña (un valor de la lista)
+            # Anterior/Siguiente conservan la pestaña
             'filtros_url': f'pestana={pestana}',
         }
 
 
-# ===== Panel de Marketing =====
-
 class MarketingRequeridoMixin(LoginRequiredMixin):
-    """Pantallas SOLO del rol marketing. Sin sesión: a Entrar con ?next=. Otro rol: 403."""
+    """Solo rol marketing. Sin sesión: a Entrar. Otro rol: 403."""
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated and request.user.rol != Usuario.Rol.MARKETING:
@@ -86,13 +72,12 @@ class MarketingRequeridoMixin(LoginRequiredMixin):
 
 
 class PanelMarketingView(MarketingRequeridoMixin, PestanasMixin, TemplateView):
-    """Formulario "Nuevo código" arriba y "Mis códigos" en pestañas abajo."""
+    """"Nuevo código" arriba y "Mis códigos" en pestañas."""
 
     template_name = 'promociones/panel_marketing.html'
     ruta = 'panel_marketing'
 
     def mis_codigos(self):
-        # Solo los códigos que creó esta cuenta de Marketing
         return CodigoDescuento.objects.filter(creado_por=self.request.user)
 
     def get_context_data(self, **kwargs):
@@ -124,16 +109,12 @@ class PanelMarketingView(MarketingRequeridoMixin, PestanasMixin, TemplateView):
 
 
 class ProponerMixin(TemplateView):
-    """Formulario de "Proponer cambios" / "Enviar otra propuesta" (GET y POST).
-
-    El formulario empieza con los términos actuales del código, y debe cambiar al
-    menos uno. Si el código ya no está en el estado que toca, regresa con aviso.
-    """
+    """"Proponer cambios" / "Enviar otra propuesta". Debe cambiar al menos un término."""
 
     template_name = 'promociones/proponer.html'
     ruta_lista = ''
-    pestana_regreso = ''       # a qué pestaña lleva "Cancelar"
-    pestana_al_terminar = ''   # a qué pestaña regresa al guardar
+    pestana_regreso = ''
+    pestana_al_terminar = ''
     titulo = ''
 
     def codigo_del_usuario(self):
@@ -151,7 +132,7 @@ class ProponerMixin(TemplateView):
     def mostrar(self, codigo, form):
         return self.render_to_response(self.get_context_data(
             codigo=codigo, form=form, titulo=self.titulo,
-            # #codigos: al cancelar, la lista se abre a la altura de las pestañas
+            # Al cancelar, la lista se abre a la altura de las pestañas
             url_cancelar=f'{url_pestana(self.ruta_lista, self.pestana_regreso)}#codigos'))
 
     def no_se_puede(self):
@@ -183,7 +164,7 @@ class ProponerMixin(TemplateView):
 
 
 class NuevaPropuestaView(MarketingRequeridoMixin, ProponerMixin):
-    """Marketing contesta una contrapropuesta con otra propuesta (vuelve a "propuesto")."""
+    """Marketing contesta con otra propuesta (vuelve a "propuesto")."""
 
     ruta_lista = 'panel_marketing'
     pestana_regreso = 'contrapropuestas'
@@ -216,10 +197,7 @@ ACCIONES_MARKETING = {
 
 @require_POST
 def responder_contrapropuesta_view(request, pk, accion):
-    """Botones "Aceptar cambios" y "Rechazar" de Marketing en una contrapropuesta. Solo POST.
-
-    Solo códigos que creó esta cuenta de Marketing: los demás dan 404.
-    """
+    """"Aceptar cambios" y "Rechazar" de Marketing. Solo POST; un código ajeno da 404."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('panel_marketing'))
     if request.user.rol != Usuario.Rol.MARKETING:
@@ -237,11 +215,8 @@ def responder_contrapropuesta_view(request, pk, accion):
     return redirect(url_pestana('panel_marketing', pestana))
 
 
-# ===== "Mis promociones" del especialista =====
-
 class MisPromocionesView(EspecialistaRequeridoMixin, PestanasMixin, TemplateView):
-    """Los códigos del especialista en pestañas. En los propuestos: Aceptar,
-    Rechazar y Proponer cambios."""
+    """Códigos del especialista en pestañas."""
 
     template_name = 'promociones/mis_promociones.html'
     ruta = 'mis_promociones'
@@ -256,7 +231,7 @@ class MisPromocionesView(EspecialistaRequeridoMixin, PestanasMixin, TemplateView
 
 
 class ContraproponerView(EspecialistaRequeridoMixin, ProponerMixin):
-    """"Proponer cambios" del especialista en un código propuesto."""
+    """"Proponer cambios" del especialista."""
 
     ruta_lista = 'mis_promociones'
     pestana_regreso = 'propuestos'
@@ -279,7 +254,7 @@ class ContraproponerView(EspecialistaRequeridoMixin, ProponerMixin):
                 'revisará.')
 
 
-# accion de la dirección -> (¿aceptar?, mensaje si sale bien, pestaña a la que regresa)
+# acción -> (¿aceptar?, mensaje, pestaña a la que regresa)
 ACCIONES_CODIGO = {
     'aceptar': (True, 'Aceptaste el código {codigo}. Tus pacientes ya pueden usarlo al '
                       'confirmar una cita contigo dentro de su vigencia.', 'aceptados'),
@@ -289,11 +264,9 @@ ACCIONES_CODIGO = {
 
 @require_POST
 def responder_codigo(request, pk, accion):
-    """Botones Aceptar y Rechazar de "Mis promociones" (responderCodigo). Solo POST.
+    """Aceptar y Rechazar del especialista. Solo POST.
 
-    Busca el código ENTRE LOS DEL ESPECIALISTA: el de otro da 404. La acción es
-    de una lista cerrada (otra palabra también da 404). El modelo revisa dentro
-    de una transacción que siga propuesto y sin vencer (CodigoDescuento.responder).
+    El código se busca entre los suyos (otro da 404) y la acción es de una lista cerrada.
     """
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('mis_promociones'))

@@ -1,17 +1,9 @@
-"""Reportar a un usuario (RF-18, CU "Reportar usuario").
+"""Reportar a un usuario (RF-18): es una Incidencia de tipo "reporte de usuario".
 
-No hay tabla nueva: el reporte es una Incidencia de tipo "reporte de usuario"
-con el usuario reportado, el motivo y, si viene de un chat, esa conversación.
-Soporte la atiende desde su panel o la escala al Administrador.
-
-Reglas (las revisa reportar(), dentro de una transacción):
-- Nadie puede reportarse a sí mismo.
-- Máximo MAX_REPORTES_POR_DIA reportes por persona en el mismo día (hora de México).
-- Solo UN reporte abierto a la vez por la misma pareja (quien reporta y reportado).
-  "Abierto" = todavía no está resuelto (abierta, en atención o escalada).
-- La persona reportada no recibe aviso ni puede ver el reporte (no es suyo).
-- Soporte ve a quién se reporta, el motivo y si viene de un chat, pero NUNCA el
-  contenido del chat. Si necesita revisarlo, la escala al Administrador.
+- Nadie se reporta a sí mismo; máximo MAX_REPORTES_POR_DIA por persona.
+- Un solo reporte abierto por pareja.
+- La persona reportada no recibe aviso ni ve el reporte.
+- Soporte nunca ve el contenido del chat; si hace falta, lo escala al administrador.
 """
 from datetime import datetime, time
 
@@ -21,7 +13,7 @@ from django.utils import timezone
 from . import limites, notificaciones
 from .models import ImagenIncidencia, Incidencia, Usuario
 
-MAX_REPORTES_POR_DIA = limites.REPORTES_POR_DIA  # el número vive en usuarios/limites.py
+MAX_REPORTES_POR_DIA = limites.REPORTES_POR_DIA
 AVISO_A_SI_MISMO = 'No puedes reportarte a ti mismo.'
 AVISO_LIMITE_DIA = limites.AVISO_REPORTES
 AVISO_REPETIDO = ('Ya tienes un reporte abierto sobre esta persona (folio {folio}). '
@@ -45,15 +37,14 @@ def reportes_abiertos(reportante, reportado):
 
 
 def reportes_de_hoy(reportante):
-    """Reportes de usuario que la persona envió hoy (desde las 0:00, hora de México)."""
+    """Reportes de usuario enviados hoy (hora de México)."""
     inicio = timezone.make_aware(datetime.combine(timezone.localdate(), time.min))
     return Incidencia.objects.filter(tipo=Incidencia.Tipo.REPORTE_USUARIO,
                                      reportante=reportante, fecha_creacion__gte=inicio)
 
 
 def revisar(reportante, reportado):
-    """Lanza NoSePuedeReportar si no se puede. Se usa al abrir el formulario (aviso
-    temprano) y otra vez al guardar, dentro de la transacción."""
+    """Lanza NoSePuedeReportar. Se usa al abrir el formulario y otra vez dentro de la transacción."""
     if reportante.pk == reportado.pk:
         raise NoSePuedeReportar(AVISO_A_SI_MISMO)
     abierto = reportes_abiertos(reportante, reportado).first()
@@ -64,17 +55,12 @@ def revisar(reportante, reportado):
 
 
 def reportar(reportante, reportado, motivo, descripcion, conversacion=None, imagenes=()):
-    """Guarda el reporte como Incidencia y la devuelve (ya con su folio).
+    """Guarda el reporte como Incidencia con sus fotos, en una transacción, y la devuelve.
 
-    motivo y descripcion ya vienen revisados por el formulario.
-    conversacion: si se reporta desde un chat (la vista ya revisó que el
-    reportante participa en ella y que el reportado es la otra persona).
-    imagenes: fotos de evidencia que el formulario ya revisó y re-guardó (limpiar_imagen).
-    Se guardan en la carpeta PRIVADA como ImagenIncidencia, en la misma transacción.
+    La vista ya revisó que el reportante participa en la conversación.
     """
     with transaction.atomic():
-        # "Aparta" la cuenta de quien reporta: si manda dos reportes a la vez, el
-        # segundo espera y ya ve el primero (así no se pasa de los límites).
+        # Aparta la cuenta: dos reportes a la vez no se pasan del límite.
         Usuario.objects.select_for_update().get(pk=reportante.pk)
         revisar(reportante, reportado)
         incidencia = Incidencia.objects.create(
@@ -90,5 +76,5 @@ def reportar(reportante, reportado, motivo, descripcion, conversacion=None, imag
         )
         for imagen in imagenes:
             ImagenIncidencia.objects.create(incidencia=incidencia, archivo=imagen)
-        notificaciones.incidencia_nueva(incidencia)  # aviso a Soporte (sin decir quién reportó)
+        notificaciones.incidencia_nueva(incidencia)  # sin decir quién reportó
         return incidencia

@@ -4,7 +4,7 @@
 {% block titulo %}Registro de especialista{% endblock %}
 
 {% block contenido %}
-  {# Flecha de regresar arriba: el formulario es largo y el botón Regresar queda muy abajo #}
+  {# El formulario es largo y el botón Regresar queda muy abajo #}
   <a class="flecha-regresar" href="{% url 'registro' %}" aria-label="Regresar a elegir el tipo de cuenta">
     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
@@ -39,7 +39,6 @@
 
     <p class="nota">Tu teléfono no aparecerá en tu perfil a menos que lo actives. Tu correo nunca se muestra.</p>
 
-    {# Casilla obligatoria de términos, antes del botón #}
     <div class="campo">
       <div class="casilla">
         {{ form.terminos }}
@@ -51,7 +50,7 @@
       {% for error in form.terminos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
     </div>
 
-    {# Segunda casilla obligatoria, separada: consentimiento para datos sensibles (de salud) #}
+    {# Separada de los términos: consentimiento para datos de salud #}
     <div class="campo">
       <div class="casilla">
         {{ form.datos_sensibles }}

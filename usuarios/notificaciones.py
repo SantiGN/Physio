@@ -1,39 +1,12 @@
-"""Notificaciones (RF-12) en un solo lugar: cuándo se crean, qué dicen y a dónde llevan.
+"""Notificaciones (RF-12): cuándo se crean, qué dicen y a dónde llevan.
 
-Avisos dentro de la app (tabla Notificacion, la campana del menú):
-- Citas: se solicita (al especialista); se confirma, se rechaza o se cancela (a la
-  otra parte); se reprograma (a la otra parte); se marca completada (al paciente,
-  invitándolo a calificar); se cancela porque se suspendió una de las cuentas (a la
-  otra persona; no se dice el motivo de la suspensión).
-- Chat: llega un mensaje nuevo (al otro participante). Si ya tiene un aviso SIN LEER
-  de esa conversación, no se crea otro: así 10 mensajes seguidos no llenan la lista.
-  Al abrir la conversación, su aviso se marca como leído (marcar_leidas_de_conversacion).
-- Verificación: el administrador aprueba o rechaza la solicitud (al especialista).
-- Foto de perfil: el administrador la quita desde el panel (al especialista, con el
-  motivo y enlace a Mi perfil).
-- Códigos de descuento: cada paso de la negociación (al otro lado: Marketing o el
-  especialista). Lo llama PropuestaCodigo.anotar, por donde pasan todos los pasos.
-
-Incidencias y reportes de usuario (campana de la app; solo folio y, en un reporte, el
-motivo de la lista cerrada: nunca la descripción, la nota, el chat ni a quién se reporta):
-- Llega una nueva: a cada cuenta activa de Soporte.
-- El administrador resuelve una que Soporte escaló: a quien la escaló (escalada_por).
-- Se resuelve (Soporte o administrador): a quien la envió, solo si tenía cuenta.
-La persona reportada nunca recibe aviso.
-
-Avisos del panel interno (para cada Administrador, sección "Novedades" de la portada):
-- Un especialista envía documentos (solicitud de verificación nueva).
-- Soporte escala una incidencia o un reporte de usuario.
-- Un mensaje de chat coincide con la lista de palabras marcadas (palabras_marcadas.py):
-  solo el número de la conversación, nunca el mensaje ni las palabras ni los nombres.
-
-Reglas del texto: solo nombres, fechas y el código. NUNCA datos de salud, el
-motivo del rechazo ni el texto del chat (excepción: el motivo de quitar la foto). El texto lo arma el servidor; en la
-plantilla se muestra escapado (nunca |safe).
-
-Recordatorio por correo: enviar_recordatorios() (comando de gestión del mismo
-nombre, una vez al día) avisa a paciente y especialista un día antes de cada cita
-confirmada, una sola vez por persona y por fecha y hora de la cita.
+- Citas, chat, verificación, foto de perfil, códigos e incidencias avisan a la otra
+parte en la campana. Un chat no repite el aviso si ya hay uno sin leer.
+- Avisos del panel ("Novedades") para cada administrador: solicitudes nuevas,
+escalamientos y palabras marcadas.
+- Nunca datos de salud, motivos de rechazo, texto del chat ni a quién se reporta
+(excepción: el motivo de quitar la foto). Se muestran escapados, nunca con |safe.
+- enviar_recordatorios(): correo un día antes de cada cita confirmada, una vez por persona.
 """
 import logging
 from datetime import timedelta
@@ -56,37 +29,31 @@ NOMBRE_SIN_DATOS = 'Usuario de Physio'
 
 
 def nombre(usuario):
-    """Nombre completo; si no tiene, un texto genérico (nunca el usuario ni el correo)."""
+    """Nombre completo o un texto genérico (nunca el usuario ni el correo)."""
     return usuario.get_full_name() or NOMBRE_SIN_DATOS
 
 
 def cuando(cita):
-    """'lunes 30 de noviembre a las 9:00' (hora de México).
-
-    Es igual a citas.texto_de_cita. No la importamos de ahí porque citas.py ya
-    importa este archivo (se harían un círculo).
-    """
+    """Igual que citas.texto_de_cita; no se importa porque citas.py importa este archivo."""
     local = timezone.localtime(cita.fecha_hora)
     dia = date_format(local, 'l j \\d\\e F').lower()
     return f'{dia} a las {formato_hora(local)}'
 
 
 def crear(usuario, tipo, mensaje, **objeto):
-    """Guarda el aviso. objeto: cita=, conversacion= o codigo= (de qué trata)."""
+    """Guarda el aviso. objeto: cita=, conversacion= o codigo=."""
     return Notificacion.objects.create(
         usuario=usuario, tipo=tipo, mensaje=mensaje[:Notificacion.MAX_MENSAJE], **objeto)
 
 
-# ===== Citas =====
-
 def cita_solicitada(cita):
-    """El paciente pidió una cita: avisa al especialista."""
+    """Avisa al especialista de una cita solicitada."""
     return crear(cita.especialista, Tipo.CITA_SOLICITADA,
                  f'{nombre(cita.paciente)} solicitó una cita para el {cuando(cita)}. '
                  'Confírmala o recházala.', cita=cita)
 
 
-# Lo que hace el especialista desde su pestaña Citas -> (tipo, texto para el paciente)
+# (tipo, texto para el paciente)
 TEXTOS_AL_PACIENTE = {
     'confirmar': (Tipo.CITA_CONFIRMADA, '{otro} confirmó tu cita del {cuando}.'),
     'rechazar': (Tipo.CITA_RECHAZADA, '{otro} rechazó tu solicitud de cita del {cuando}. '
@@ -98,30 +65,24 @@ TEXTOS_AL_PACIENTE = {
 
 
 def cita_respondida(cita, accion):
-    """El especialista confirmó, rechazó, canceló o completó la cita: avisa al paciente.
-
-    accion: una clave de TEXTOS_AL_PACIENTE (las mismas de views.ACCIONES_ESPECIALISTA).
-    """
+    """El especialista cambió el estado de la cita: avisa al paciente."""
     tipo, texto = TEXTOS_AL_PACIENTE[accion]
     return crear(cita.paciente, tipo,
                  texto.format(otro=nombre(cita.especialista), cuando=cuando(cita)), cita=cita)
 
 
 def cita_cancelada_por_paciente(cita):
-    """El paciente canceló desde Mis citas: avisa al especialista."""
+    """El paciente canceló: avisa al especialista."""
     return crear(cita.especialista, Tipo.CITA_CANCELADA,
                  f'{nombre(cita.paciente)} canceló la cita del {cuando(cita)}. '
                  'El horario quedó libre.', cita=cita)
 
 
 def cita_cancelada_por_suspension(cita, suspendido):
-    """Se suspendió una cuenta y su cita se canceló: avisa a la OTRA persona.
+    """Se suspendió una cuenta y su cita se canceló: avisa a la otra persona.
 
-    suspendido: el paciente o el especialista de la cita cuya cuenta se suspendió.
-    El texto NO dice por qué (puede ser por un reporte): solo que la cuenta ya no está
-    disponible y que el horario quedó libre. A quien se suspendió no se le avisa aquí:
-    ya no puede entrar. Si la otra cuenta está desactivada, tampoco (no lo vería).
-    Usa el tipo CITA_CANCELADA, así el enlace ya lleva a Mis citas o a Citas.
+    No dice por qué (puede ser un reporte). No avisa a quien se suspendió ni a cuentas
+    desactivadas.
     """
     otra = cita.especialista if suspendido.pk == cita.paciente_id else cita.paciente
     if not otra.is_active:
@@ -132,10 +93,7 @@ def cita_cancelada_por_suspension(cita, suspendido):
 
 
 def cita_reprogramada(cita, por):
-    """Alguien cambió la fecha y hora: avisa a la OTRA parte.
-
-    por: Cita.ReprogramadaPor.PACIENTE o .ESPECIALISTA (quién la cambió).
-    """
+    """Alguien cambió la fecha y hora: avisa a la otra parte."""
     if por == Cita.ReprogramadaPor.PACIENTE:
         return crear(cita.especialista, Tipo.CITA_REPROGRAMADA,
                      f'{nombre(cita.paciente)} cambió su cita al {cuando(cita)}. '
@@ -145,13 +103,8 @@ def cita_reprogramada(cita, por):
                  'La cita sigue confirmada.', cita=cita)
 
 
-# ===== Chat =====
-
 def mensaje_nuevo(mensaje):
-    """Avisa al otro participante, salvo que ya tenga un aviso sin leer de esa conversación.
-
-    Solo dice QUIÉN escribió: nunca el texto del mensaje.
-    """
+    """Avisa al otro participante si no tiene ya un aviso sin leer. Nunca el texto."""
     conversacion = mensaje.conversacion
     para = conversacion.otro(mensaje.remitente)
     ya_avisado = Notificacion.objects.filter(
@@ -163,13 +116,11 @@ def mensaje_nuevo(mensaje):
 
 
 def marcar_leidas_de_conversacion(usuario, conversacion):
-    """Al abrir la conversación, su aviso de mensajes nuevos ya no hace falta."""
+    """Al abrir la conversación, su aviso ya no hace falta."""
     return Notificacion.objects.filter(
         usuario=usuario, tipo=Tipo.MENSAJE, conversacion=conversacion, leida=False,
     ).update(leida=True)
 
-
-# ===== Verificación del especialista =====
 
 AVISO_VERIFICADO = ('Tu perfil ya está verificado: aparece en la búsqueda y puedes '
                     'recibir citas.')
@@ -178,29 +129,21 @@ AVISO_NO_VERIFICADO = ('Tu solicitud de verificación fue rechazada. Revisa el m
 
 
 def verificacion_revisada(solicitud):
-    """El administrador aprobó o rechazó la solicitud. El motivo NO va en el aviso:
-    el especialista lo lee en Mi perfil y verificación."""
+    """Aprobada o rechazada. El motivo no va en el aviso: se lee en Mi perfil."""
     if solicitud.estado == solicitud.Estado.APROBADA:
         return crear(solicitud.especialista, Tipo.VERIFICACION_APROBADA, AVISO_VERIFICADO)
     return crear(solicitud.especialista, Tipo.VERIFICACION_RECHAZADA, AVISO_NO_VERIFICADO)
 
 
 def foto_retirada(especialista, motivo):
-    """El Administrador quitó la foto de perfil desde el panel (moderacion.quitar_foto_de_perfil).
-
-    Excepción a "nunca el motivo": aquí el motivo SÍ va en el aviso, para que sepa qué
-    corregir. Es el texto de la lista cerrada o, con "Otro", lo que escribió el
-    Administrador (se muestra escapado). El enlace lleva a Mi perfil, para subir otra.
-    """
+    """Foto quitada desde el panel. Excepción: aquí sí va el motivo, para que sepa qué corregir."""
     return crear(especialista, Tipo.FOTO_RETIRADA,
                  f'Retiramos tu foto de perfil. Motivo: {motivo}. Puedes subir otra en Mi '
                  'perfil.')
 
 
-# ===== Códigos de descuento =====
-
 PasoTipo = PropuestaCodigo.Tipo
-# (tipo de paso, ¿lo dio el especialista?) -> texto para el OTRO lado
+# (tipo de paso, ¿lo dio el especialista?) -> texto para el otro lado
 TEXTOS_CODIGO = {
     (PasoTipo.CREADO, False): 'Marketing te propuso el código {codigo}.',
     (PasoTipo.NUEVA_PROPUESTA, False): 'Marketing envió otra propuesta del código {codigo}.',
@@ -213,11 +156,7 @@ TEXTOS_CODIGO = {
 
 
 def codigo_cambio(paso):
-    """Un paso de la negociación (PropuestaCodigo): avisa al otro lado.
-
-    Si lo dio el especialista, avisa a la cuenta de Marketing que creó el código
-    (si ya no existe, a nadie); si no, al especialista.
-    """
+    """Un paso de la negociación: avisa al otro lado (Marketing que lo creó o el especialista)."""
     codigo = paso.codigo
     del_especialista = paso.autor_id is not None and paso.autor_id == codigo.especialista_id
     texto = TEXTOS_CODIGO.get((paso.tipo, del_especialista))
@@ -229,7 +168,7 @@ def codigo_cambio(paso):
                  codigo=codigo)
 
 
-# Estado del código -> pestaña de la lista (igual que promociones.filtro_pestana)
+# Igual que promociones.filtro_pestana
 PESTANA_DE_ESTADO = {
     CodigoDescuento.Estado.PROPUESTO: 'propuestos',
     CodigoDescuento.Estado.CONTRAPROPUESTA: 'contrapropuestas',
@@ -244,17 +183,16 @@ def pestana_de_codigo(codigo, hoy):
     return PESTANA_DE_ESTADO[codigo.estado]
 
 
-# ===== Avisos para el Administrador (portada del panel interno, "Novedades") =====
+# Avisos para el administrador (portada del panel, "Novedades")
 
 def administradores():
-    """Cuentas activas que son "el Administrador" (Usuario.es_administrador): staff
-    sin rol de especialista, Soporte ni Marketing. Se calcula en la base de datos."""
+    """Cuentas activas que son "el Administrador", calculado en la base."""
     return Usuario.objects.filter(is_staff=True, is_active=True).exclude(
         rol__in=(Usuario.Rol.DOCTOR, Usuario.Rol.SOPORTE, Usuario.Rol.MARKETING))
 
 
 def avisar_administradores(tipo, mensaje, **objeto):
-    """Un aviso para CADA administrador (cada quien marca como leídos los suyos)."""
+    """Un aviso para cada administrador."""
     return Notificacion.objects.bulk_create([
         Notificacion(usuario=admin, tipo=tipo, mensaje=mensaje[:Notificacion.MAX_MENSAJE],
                      **objeto)
@@ -262,7 +200,7 @@ def avisar_administradores(tipo, mensaje, **objeto):
 
 
 def solicitud_nueva(solicitud):
-    """Un especialista envió documentos. Solo su nombre: ni la cédula ni las fotos."""
+    """Solo el nombre: ni la cédula ni las fotos."""
     return avisar_administradores(
         Tipo.SOLICITUD_VERIFICACION,
         f'{nombre(solicitud.especialista)} envió documentos para verificar su perfil.',
@@ -270,11 +208,7 @@ def solicitud_nueva(solicitud):
 
 
 def incidencia_escalada(incidencia):
-    """Soporte escaló una incidencia o un reporte de usuario.
-
-    Solo el folio (y, en un reporte, el motivo de la lista cerrada): nunca la
-    descripción ni la nota, que pueden tener datos de salud, ni nada del chat.
-    """
+    """Soporte escaló algo. Solo el folio y el motivo de la lista: nunca la descripción ni la nota."""
     if incidencia.tipo == incidencia.Tipo.REPORTE_USUARIO:
         tipo = Tipo.REPORTE_ESCALADO
         texto = f'Soporte escaló el reporte de usuario {incidencia.folio}'
@@ -288,12 +222,10 @@ def incidencia_escalada(incidencia):
     return avisar_administradores(tipo, texto, incidencia=incidencia)
 
 
-# ===== Incidencias y reportes de usuario (Soporte y quien los envió) =====
+# Incidencias y reportes de usuario (Soporte y quien los envió)
 
 def _descripcion_de(incidencia):
-    """'incidencia INC-2026-000007 (fallo de la aplicación)' o, en un reporte de usuario,
-    'reporte de usuario INC-... (motivo: acoso u ofensas)'. Solo datos de listas
-    cerradas: nada escrito por la persona."""
+    """Folio y tipo (o motivo de la lista). Nada escrito por la persona."""
     if incidencia.tipo == incidencia.Tipo.REPORTE_USUARIO:
         texto = f'reporte de usuario {incidencia.folio}'
         if incidencia.motivo_reporte:
@@ -308,10 +240,7 @@ def cuentas_de_soporte():
 
 
 def incidencia_nueva(incidencia):
-    """Llegó una incidencia o un reporte de usuario: un aviso para CADA cuenta de Soporte.
-
-    No dice quién la envió. Se llama una sola vez, al crearla.
-    """
+    """Un aviso para cada cuenta de Soporte. No dice quién la envió."""
     texto = f'Nuevo en Soporte: {_descripcion_de(incidencia)}.'
     return Notificacion.objects.bulk_create([
         Notificacion(usuario=soporte, tipo=Tipo.INCIDENCIA_NUEVA,
@@ -320,13 +249,9 @@ def incidencia_nueva(incidencia):
 
 
 def incidencia_resuelta(incidencia, estado_anterior):
-    """La incidencia pasó a resuelta (la llama Incidencia.cambiar_estado, una vez por cambio).
+    """La incidencia se resolvió: avisa a quien la escaló y a quien la envió.
 
-    - Si estaba escalada, la resolvió el administrador: avisa a Soporte que la escaló
-      (escalada_por), si esa cuenta sigue activa con rol soporte.
-    - Avisa a quien la envió, solo si tenía cuenta (reportante). Un administrador no
-      recibe: no usa la app, así que no vería el aviso.
-    Nunca avisa a la persona reportada ni dice quién reportó.
+    Nunca a la persona reportada ni dice quién reportó.
     """
     avisos = []
     escalo = incidencia.escalada_por
@@ -346,12 +271,9 @@ def incidencia_resuelta(incidencia, estado_anterior):
 
 
 def alerta_de_chat(alerta):
-    """Un mensaje de chat coincidió con la lista de palabras marcadas.
+    """Palabras marcadas: solo el número de la conversación, ni texto ni nombres.
 
-    Solo dice el número de la conversación: ni el texto del mensaje, ni la palabra que
-    coincidió, ni los nombres de quienes chatean (se ven en el panel, con enlace a la
-    conversación). La llama palabras_marcadas.registrar solo al CREAR la alerta, así una
-    conversación sin revisar no repite el aviso.
+    Solo al crear la alerta, para no repetir el aviso.
     """
     return avisar_administradores(
         Tipo.ALERTA_CHAT,
@@ -361,30 +283,24 @@ def alerta_de_chat(alerta):
 
 
 def novedades_del_panel(usuario, cuantas=10):
-    """Los últimos avisos del panel de ESTE administrador (los de nadie más)."""
+    """Los últimos avisos del panel de este administrador."""
     return list(Notificacion.objects
                 .filter(usuario=usuario, tipo__in=Notificacion.TIPOS_DEL_PANEL)
                 .order_by('-fecha_creacion', '-pk')[:cuantas])
 
 
-# ===== A dónde lleva cada aviso =====
-
 def enlace_de(notificacion):
-    """Dirección interna a la que lleva el aviso. La arma el servidor con reverse():
-    nunca se guarda ni se lee una dirección escrita por alguien.
+    """Dirección del aviso armada con reverse(), nunca una guardada por alguien.
 
-    Esas páginas revisan sus propios permisos (la cita de otro da 404).
+    Las páginas destino revisan sus propios permisos.
     """
-    # Incidencias en la app: Soporte ve el detalle; quien la envió, Mis reportes (solo
-    # muestra folio, tipo, fecha y estado). Van ANTES de las del panel (el administrador
-    # no los recibe y no puede abrir estas páginas).
+    # Van antes de las del panel: el administrador no las recibe ni puede abrirlas.
     if notificacion.tipo in (Tipo.INCIDENCIA_NUEVA, Tipo.ESCALADA_RESUELTA):
         if notificacion.incidencia_id:
             return reverse('detalle_incidencia', args=[notificacion.incidencia_id])
         return reverse('panel_soporte')
     if notificacion.tipo == Tipo.INCIDENCIA_RESUELTA:
         return reverse('mis_reportes')
-    # Avisos del panel: el registro dentro del panel interno
     if notificacion.solicitud_id:
         return reverse('admin:usuarios_solicitudverificacion_change',
                        args=[notificacion.solicitud_id])
@@ -413,22 +329,20 @@ def enlace_de(notificacion):
 
 
 def sin_leer(usuario):
-    """Cuántos avisos sin leer tiene (el número de la campana)."""
+    """Número de la campana."""
     if not usuario.is_authenticated:
         return 0
     return Notificacion.objects.filter(usuario=usuario, leida=False).count()
 
 
-# ===== Recordatorio por correo un día antes =====
+# Recordatorio por correo un día antes
 
 def citas_para_recordar(hoy):
-    """Citas confirmadas de MAÑANA (hora de México) a las que todavía le falta el
-    recordatorio a alguna de las dos personas, para su fecha y hora actual."""
+    """Citas confirmadas de mañana a las que les falta algún recordatorio."""
     inicio = agenda.inicio_del_dia(hoy + timedelta(days=1))
     return (Cita.objects
             .filter(estado=Cita.Estado.CONFIRMADA, fecha_hora__gte=inicio,
                     fecha_hora__lt=inicio + timedelta(days=1))
-            # Fuera solo las que ya tienen los DOS recordatorios para esa hora
             .exclude(recordatorio_paciente_para=F('fecha_hora'),
                      recordatorio_especialista_para=F('fecha_hora'))
             .select_related('paciente', 'especialista')
@@ -441,23 +355,19 @@ def _correo(para, otro, cita, es_paciente):
     send_mail(
         subject=render_to_string('usuarios/recordatorio_asunto.txt', contexto).strip(),
         message=render_to_string('usuarios/recordatorio_correo.txt', contexto),
-        from_email=None,  # usa DEFAULT_FROM_EMAIL
+        from_email=None,
         recipient_list=[para.email],
     )
 
 
 def _recordar_a(cita, campo, para, otro, es_paciente):
-    """Manda el recordatorio a UNA persona de la cita. Devuelve True si lo mandó.
+    """Manda el recordatorio a una persona de la cita. True si lo mandó.
 
-    campo: 'recordatorio_paciente_para' o 'recordatorio_especialista_para'.
-    Para no mandarlo dos veces (si el comando se corre dos veces o en dos
-    servidores a la vez), primero "apartamos" el envío con un UPDATE que solo
-    cambia la fila si a esa persona todavía no se le avisó para esa hora: la base
-    de datos deja que solo uno lo logre. Si el correo falla, se regresa el valor
-    anterior SOLO de esa persona, para reintentarle a ella en la siguiente corrida.
+    Un UPDATE condicional aparta el envío: si el comando corre dos veces a la vez, solo uno
+    lo logra. Si el correo falla se regresa el valor para reintentar solo a esa persona.
     """
     if not (para.is_active and para.email):
-        return False  # cuenta desactivada o sin correo: no se le manda
+        return False
     apartado = (Cita.objects
                 .filter(pk=cita.pk, estado=Cita.Estado.CONFIRMADA, fecha_hora=cita.fecha_hora)
                 .exclude(**{campo: F('fecha_hora')})
@@ -474,8 +384,7 @@ def _recordar_a(cita, campo, para, otro, es_paciente):
 
 
 def enviar_recordatorios(hoy=None):
-    """Manda el recordatorio de cada cita confirmada de mañana, a paciente y especialista
-    por separado. Devuelve cuántos correos mandó."""
+    """Recordatorios de las citas de mañana, por separado. Devuelve cuántos correos mandó."""
     hoy = hoy or timezone.localdate()
     enviados = 0
     for cita in citas_para_recordar(hoy):

@@ -1,7 +1,4 @@
-"""Pruebas del cambio de clave de cifrado (rotar_clave_documentos y MultiFernet).
-
-Correr solo estas: python manage.py test usuarios.tests_rotar_clave --noinput
-"""
+"""Cambio de clave de cifrado (rotar_clave_documentos y MultiFernet)."""
 import os
 import shutil
 import tempfile

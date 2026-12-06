@@ -1,9 +1,4 @@
-"""python manage.py probar_correo <correo> (feature/pendientes-demo).
-
-Se revisa que mande el correo, que explique por qué falló y que NUNCA muestre la
-contraseña. En las pruebas el correo va a la memoria (mail.outbox): no sale nada a
-internet; los errores de Gmail se simulan con mock.
-"""
+"""Comando probar_correo: envía, explica los errores y nunca muestra la contraseña."""
 import smtplib
 import socket
 from io import StringIO

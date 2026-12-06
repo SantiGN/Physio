@@ -1,8 +1,5 @@
-/* ===== Ayuda y panel de Soporte =====
-   Archivo propio para no tocar estilos.css (se carga desde templates/ayuda/estilos.html).
-   Usa los colores de :root definidos en estilos.css. */
+/* Ayuda y panel de Soporte (aparte de estilos.css; usa sus colores de :root). */
 
-/* --- Títulos --- */
 .acceso h1.ayuda-titulo { font-weight: 600; font-size: 1.75rem; }
 .acceso h1.ayuda-titulo-chico { font-size: 1.5rem; margin-bottom: 8px; }
 .ayuda-categoria { margin: 0 0 20px; text-align: center; color: var(--crema); }
@@ -33,8 +30,8 @@
 .campo textarea[name="descripcion"] { min-height: 150px; }
 .ayuda-contador { margin: 0; align-self: flex-end; font-size: 0.875rem; color: var(--azul-claro); }
 
-/* El <input type="file"> se oculta a la vista (no a los lectores de pantalla ni
-   al teclado); la caja punteada es su etiqueta y se resalta al enfocarlo. */
+/* El <input type="file"> se oculta a la vista pero no al teclado ni a los lectores
+   de pantalla; la caja punteada es su etiqueta. */
 .ayuda-adjuntar {
   display: flex;
   align-items: center;
@@ -116,15 +113,14 @@
 .soporte-tarjeta-cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .soporte-folio { display: inline-flex; align-items: center; min-height: var(--alto-tocable); color: var(--oscuro); font-weight: 600; }
 .soporte-dato { font-size: 0.875rem; }
-/* Lista de incidencias (solo esa pantalla). Teléfono: una columna, filtros compactos arriba */
+/* Lista de incidencias. Teléfono: una columna, filtros compactos arriba */
 .soporte-grupo-titulo { margin: 0 0 6px; font-size: 0.875rem; font-weight: 600; }
 .soporte-lateral .soporte-filtros { gap: 6px; margin-bottom: 12px; }
 .soporte-lateral .soporte-filtro { padding: 0 12px; font-size: 0.875rem; }
 .soporte-resultados { margin-top: 20px; }
 .soporte-resultados .soporte-lista { overflow-wrap: anywhere; }
 
-/* Computadora: filtros en un panel angosto a la izquierda, fijo al bajar, y tarjetas en 2 columnas
-   (se llenan de izquierda a derecha: la más reciente queda arriba a la izquierda) */
+/* Computadora: filtros a la izquierda, fijos al bajar, y tarjetas en 2 columnas */
 @media (min-width: 900px) {
   body.pagina-ancha.pagina-soporte { --ancho-pagina: 1500px; }
   body.pagina-soporte .contenedor { padding-top: 20px; padding-left: 32px; padding-right: 32px; }
@@ -133,8 +129,8 @@
     position: sticky;
     top: 56px;                      /* debajo de la barra compacta (48 px) */
     max-height: calc(100vh - 64px);
-    overflow-y: auto;               /* solo si la ventana es muy baja */
-    margin: -6px;                   /* con el padding: el contorno de enfoque no se recorta */
+    overflow-y: auto;
+    margin: -6px;                   /* el contorno de enfoque no se recorta */
     padding: 6px;
   }
   .soporte-lateral .soporte-filtros { flex-direction: column; flex-wrap: nowrap; margin-bottom: 20px; }
@@ -173,7 +169,6 @@
 .soporte-regresar { margin: 24px 0 0; }
 .formulario + .subtitulo { margin-top: 24px; }
 
-/* ===== Incidencia enviada ===== */
 .enviada-icono {
   display: flex; align-items: center; justify-content: center;
   width: 88px; height: 88px; margin: 8px auto 20px;

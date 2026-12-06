@@ -1,12 +1,5 @@
-{% comment %}
-  Un código en "Mis promociones" (lado='especialista') o en el panel de Marketing
-  (lado='marketing'). La vista ya filtró: solo códigos del especialista dueño o de
-  la cuenta de Marketing que los creó.
-  Botones según el estado (el servidor vuelve a revisar todo al recibir el POST):
-  - Especialista, propuesto y vigente: Aceptar, Rechazar, Proponer cambios.
-  - Marketing, contrapropuesta y vigente: Aceptar cambios, Rechazar, Enviar otra propuesta.
-  Uso: {% include 'promociones/tarjeta.html' with codigo=codigo lado=lado hoy=hoy %}
-{% endcomment %}
+{# Un código en "Mis promociones" o en el panel de Marketing (lado). Los botones dependen #}
+{# del estado y el servidor vuelve a revisar todo al recibir el POST. #}
 <li class="cita" id="codigo-{{ codigo.pk }}">
   <p class="cita-nombre codigo-nombre">{{ codigo.codigo }}</p>
   {% if lado == 'marketing' %}
@@ -27,7 +20,6 @@
   </p>
   <p class="codigo-dato">Usado en {{ codigo.usos }} cita{{ codigo.usos|pluralize }}</p>
 
-  {# Lo último que se propuso (qué cambió y la nota), mientras se negocia #}
   {% with paso=codigo.cambio_pendiente %}{% if paso %}
     <div class="codigo-negociacion">
       <p><strong>{% if paso.tipo == 'contrapropuesta' %}Cambios que propuso el especialista{% else %}Cambios de la nueva propuesta de Marketing{% endif %}:</strong></p>

@@ -1,18 +1,7 @@
-"""CSS y JS en modo presentación o producción (DEBUG=False).
+"""Almacenamiento con huella que no tumba la página si falta collectstatic.
 
-collectstatic copia los archivos a staticfiles/ con una "huella" en el nombre
-(estilos.3f2a1b.css) y anota cada uno en staticfiles/staticfiles.json. Con el almacenamiento
-de Django, si alguien agrega un CSS o JS nuevo y NO vuelve a correr collectstatic, el
-{% static %} de ese archivo truena y TODA la página da error 500. Así pasó con
-css/chat-conversacion.css: la conversación del chat daba 500 y la lista de chats no.
-
-EstaticosConHuella hace dos cosas:
-1. Si un archivo falta en staticfiles.json, NO tumba la página: usa el nombre sin huella
-   (/static/css/chat-conversacion.css) y avisa en la terminal que hay que correr
-   collectstatic. Lo único que se pierde es ese CSS o JS hasta correrlo.
-2. revisar_estaticos (un "check" de Django) avisa al arrancar runserver o con
-   "python manage.py check" si staticfiles/ está desactualizado.
-collectstatic sigue igual: este cambio no esconde errores al juntar los archivos.
+Con el de Django, un CSS nuevo sin collectstatic daba error 500 en toda la página.
+Aquí se sirve sin huella y se avisa en la terminal; revisar_estaticos avisa al arrancar.
 """
 import logging
 
@@ -35,13 +24,10 @@ class EstaticosConHuella(ManifestStaticFilesStorage):
 
 
 def archivos_sin_juntar():
-    """Archivos de static/ que no están en staticfiles.json (vacío si todo está al día).
-
-    None si la app no usa el almacenamiento con huella (DEBUG=True o pruebas).
-    """
+    """Archivos de static/ que faltan en staticfiles.json. None si no se usa la huella."""
     from django.contrib.staticfiles import finders
     from django.contrib.staticfiles.storage import staticfiles_storage
-    # staticfiles_storage es "perezoso", pero isinstance ve la clase real de adentro
+    # staticfiles_storage es perezoso, pero isinstance ve la clase real
     if not isinstance(staticfiles_storage, ManifestStaticFilesStorage):
         return None
     juntados = staticfiles_storage.hashed_files

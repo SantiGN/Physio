@@ -1,17 +1,6 @@
-"""Calendario: tarjeta del horario elegido y cuadro del mes (fix/barra-calendario).
+"""Calendario: tarjeta del horario elegido, calendario completo y cuadro del mes.
 
-Antes era una barra fija al fondo de la pantalla, encima del pie de página.
-Ahora es una tarjeta dentro de "Calendario disponible", debajo de la leyenda
-(y de "Ver más horarios" en el perfil). Aquí se revisa:
-  - dónde va la tarjeta y que ya no sea fija;
-  - el texto inicial "Elige un día y una hora" y el botón deshabilitado;
-  - el texto del botón: "Agendar cita" o "Reprogramar cita";
-  - que el JS no mueva la página al elegir una hora;
-  - que el servidor siga revisando la hora elegida (no confiamos en el navegador).
-
-fix/calendario-completo: en la página completa (Agendar cita y Reprogramar) ya no
-hay mes con flechas ni fila de días, la leyenda va una sola vez arriba y la tarjeta
-se queda pegada arriba al bajar (position: sticky). El perfil no cambia.
+Se revisa que el JS no mueva la página y que el servidor siga revisando la hora elegida.
 """
 import re
 from datetime import date
@@ -227,9 +216,7 @@ AVISO_SESION = 'Para agendar necesitas'
 
 
 class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
-    """Agendar cita: explicación de cada estado en la leyenda y pasos numerados en la
-    tarjeta "Elige un día y una hora". Reprogramar no cambia (el perfil sí la lleva:
-    GuiaEnPerfilTests)."""
+    """Agendar cita: leyenda explicada y pasos numerados. Reprogramar no cambia."""
 
     def agendar(self):
         return self.client.get(self.url_agendar).content.decode()
@@ -293,8 +280,7 @@ class GuiaAgendarCitaTests(TarjetaBase, ReprogramarBase):
 
 
 class GuiaEnPerfilTests(TarjetaBase):
-    """chore/seguridad-3: el "Calendario disponible" del perfil lleva la misma guía que
-    Agendar cita, con los mismos includes (los textos viven en un solo lugar)."""
+    """El calendario del perfil lleva la misma guía que Agendar cita, con los mismos includes."""
 
     def perfil(self):
         return self.client.get(
@@ -335,8 +321,7 @@ class GuiaEnPerfilTests(TarjetaBase):
         self.assertIn(PASOS_PERFIL[0], tarjeta_de(html))
 
     def test_mismos_textos_que_agendar_cita(self):
-        """Leyenda idéntica en las dos páginas; la tarjeta también, salvo la lista de
-        pasos (en el perfil se elige arriba)."""
+        """Leyenda idéntica en las dos páginas; la tarjeta también, salvo la lista de pasos."""
         perfil = self.perfil()
         agendar = self.client.get(self.url_agendar).content.decode()
         self.assertEqual(leyenda_de(perfil).replace('\n', ''),
@@ -392,8 +377,7 @@ class EstilosYScriptTests(CitasBase):
         self.assertNotIn('scrollIntoView(', JS.read_text('utf-8'))
 
     def test_elegir_no_mueve_nada(self):
-        # Antes, al elegir, se movía la fila de días hasta el día elegido. Ya no hay fila
-        # y la página no se desplaza sola (ni de lado ni hacia la tarjeta).
+        # La página no se desplaza sola al elegir.
         codigo = JS.read_text('utf-8')
         # (scrollLeft = 0 sí se queda: el perfil regresa su franja al inicio al cambiar de día)
         for texto in ('scrollTo(', 'scrollTop =', 'marcarDia', 'mostrarChip',
@@ -421,8 +405,7 @@ class EstilosYScriptTests(CitasBase):
         self.assertNotIn('calendario-completo', CSS.read_text('utf-8'))
 
     def test_ningun_contenedor_rompe_el_sticky(self):
-        # Sticky deja de funcionar si html, body, main o la sección tienen overflow
-        # (hidden, auto, scroll, clip) o transform. Se revisan sus reglas en los dos CSS.
+        # Sticky deja de funcionar si html, body, main o la sección tienen overflow o transform.
         for archivo in (CSS, CSS_CALENDARIO):
             for selector in ('html', 'body', 'main', '.contenedor', '.calendario',
                              '.calendario-completo', '.calendario-agendar'):
@@ -447,11 +430,7 @@ class EstilosYScriptTests(CitasBase):
 
 
 class SinComentariosVisiblesTests(TarjetaBase, ReprogramarBase):
-    """Un comentario {# #} de varias líneas no es comentario para Django: sale como texto.
-
-    Pasó en el calendario completo: se veía "{# Con el mes, ... #}" encima de cada día.
-    Los comentarios largos van con {% comment %}...{% endcomment %}.
-    """
+    """Un {# #} de varias líneas no es comentario para Django: sale como texto."""
 
     def assertSinComentarios(self, html):
         self.assertNotIn('{#', html)
@@ -485,11 +464,7 @@ class SinComentariosVisiblesTests(TarjetaBase, ReprogramarBase):
 
 
 class VersionDeArchivosTests(TarjetaBase, ReprogramarBase):
-    """calendario.css y calendario.js llevan ?v= para que el navegador no use copias viejas.
-
-    En desarrollo la versión la pone VERSION_ESTATICOS (sola). En producción y en las
-    pruebas (DEBUG=False) VERSION_ESTATICOS está vacío y queda el ?v= fijo de respaldo.
-    """
+    """calendario.css y calendario.js llevan un ?v= fijo de respaldo para el navegador."""
 
     def version(self, plantilla, archivo):
         texto = (PLANTILLAS / 'includes' / plantilla).read_text('utf-8')
@@ -570,9 +545,7 @@ class ValidacionEnServidorTests(CitasBase):
         self.assertTrue(respuesta['Location'].startswith(reverse('entrar')))
 
 
-# ===== Cuadro del mes en el calendario corto del perfil =====
-# Hoy (AHORA) es lunes 23 de nov. de 2026, 10:30. Los 28 días van del 23 de
-# noviembre al 20 de diciembre. Luis atiende los lunes de 9:00 a 13:00.
+# Cuadro del mes. Hoy es lunes 23 de nov. de 2026, 10:30; Luis atiende lunes de 9 a 13.
 
 class MesesDelCalendarioTests(CitasBase):
     """views.meses_del_calendario: arma la cuadrícula con los datos del servidor."""

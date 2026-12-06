@@ -1,24 +1,9 @@
-"""Cifra los archivos privados que ya estaban guardados sin cifrar (RNF-04).
+"""Cifra los archivos privados que estaban guardados sin cifrar (RNF-04).
 
-Uso (después de poner DOCUMENTOS_CLAVE en el .env):
-    python manage.py cifrar_documentos --simulacro  PRIMERO: solo muestra qué haría, sin tocar nada
-    python manage.py cifrar_documentos              cifra lo que falte
-
-Qué recorre (dentro de DOCUMENTOS_PRIVADOS_ROOT):
-- verificacion/  fotos del título y la cédula.
-- incidencias/   imágenes de las incidencias de Ayuda y evidencia de los reportes de usuario.
-Las fotos de perfil (fotos/) NO se cifran: son públicas en el perfil del especialista.
-
-Se puede repetir las veces que sea necesario:
-- Un archivo que ya está cifrado se deja igual (no se cifra dos veces). Se reconoce porque
-  todo texto cifrado con Fernet empieza con "gAAAA", algo que una foto JPG o PNG nunca hace.
-- Antes de reemplazar un archivo se comprueba que el cifrado se pueda descifrar y dé
-  exactamente la misma foto. El reemplazo se hace escribiendo una copia temporal y
-  cambiándola de nombre de un solo paso (os.replace): si algo falla a medias, el archivo
-  original sigue intacto.
-- Si un archivo ya cifrado no se abre con la clave actual (otra clave o archivo dañado), NO
-  se toca y el comando termina con error para que lo revises.
-- Un archivo que la base de datos menciona pero que no está en el disco solo se avisa.
+Correr primero con --simulacro. Recorre verificacion/ e incidencias/; las fotos de
+perfil no se cifran. Se puede repetir: lo ya cifrado se deja igual. Cada archivo se
+comprueba antes de reemplazarlo con os.replace, así un fallo a medias no daña el
+original. Lo que no abre con la clave actual no se toca y el comando termina con error.
 """
 import os
 from pathlib import Path
@@ -32,13 +17,12 @@ from usuarios.almacen import (
 )
 from usuarios.models import ImagenIncidencia, SolicitudVerificacion
 
-# Carpeta -> qué guarda (para los mensajes)
 CARPETAS = {
     'verificacion': 'títulos y cédulas',
     'incidencias': 'imágenes de incidencias y reportes',
 }
 SUFIJO_TEMPORAL = '.cifrando'
-# Temporales de este comando y de rotar_clave_documentos: nunca se tratan como documentos
+# Temporales de este comando y de rotar_clave_documentos: nunca son documentos
 SUFIJOS_TEMPORALES = (SUFIJO_TEMPORAL, '.rotando')
 
 
@@ -54,7 +38,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opciones):
         simulacro = opciones['simulacro']
         try:
-            obtener_fernet()  # sin clave válida no se hace nada
+            obtener_fernet()
         except ClaveDocumentosFaltante as error:
             raise CommandError(str(error))
 

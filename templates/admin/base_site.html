@@ -1,21 +1,8 @@
 {% extends "admin/base_site.html" %}
 {% load panel static %}
-{% comment %}
-  Extiende la plantilla ORIGINAL del admin de Django (mismo nombre: Django busca
-  la siguiente, la del admin) y agrega:
-  - El aviso de sesión por inactividad al pie. Así el panel de administración
-    también se cierra sin recargar.
-  - El botón "Regresar" arriba del título, en todas las páginas del panel menos la
-    portada, la pantalla de entrar y las ventanas emergentes (popup).
-    Funciona como el "atrás" del navegador, pero solo dentro del panel
-    (js/panel-regresar.js). Sin JavaScript, o si la página anterior no es del
-    panel, sigue el enlace de respaldo por niveles (url_regresar_panel,
-    usuarios/templatetags/panel.py): detalle -> su lista con filtros; lista -> portada.
-    data-recien-enviado: esta página llegó justo después de guardar o de una acción
-    (usuarios/middleware.py, PanelRecienEnviadoMiddleware); ahí se usa el respaldo
-    para no volver al formulario recién enviado.
-  Usa la clase "button" del propio admin para verse como sus demás botones.
-{% endcomment %}
+{# Extiende la plantilla original del admin y agrega el aviso de sesión por inactividad y #}
+{# el botón "Regresar" (js/panel-regresar.js). data-recien-enviado: tras guardar se usa el #}
+{# enlace por niveles para no volver al formulario recién enviado. #}
 
 {% block content_title %}
   {% if user.is_authenticated and not is_popup and request.resolver_match.view_name != 'admin:index' %}
@@ -25,7 +12,6 @@
   {{ block.super }}
 {% endblock %}
 
-{# Arriba a la derecha: los códigos de respaldo del doble factor (usuarios/doble_factor.py) #}
 {% block userlinks %}<a href="{% url 'doble_factor_codigos' %}">Códigos de respaldo</a> / {{ block.super }}{% endblock %}
 
 {% block extrastyle %}{{ block.super }}<style>.panel-regresar { margin: 0 0 12px; } .panel-regresar .button { display: inline-block; }</style>{% endblock %}

@@ -73,17 +73,16 @@ AVISO_DEMASIADOS_INTENTOS = 'Hiciste demasiados intentos. Espera unos minutos e 
 
 
 def aviso_espera(segundos):
-    """"Espera 8 segundos..." (espera creciente por usuario, usuarios/espera_login.py)."""
+    """"Espera 8 segundos..." (usuarios/espera_login.py)."""
     unidad = 'segundo' if segundos == 1 else 'segundos'
     return (f'Hubo varios intentos fallidos con este usuario. Espera {segundos} {unidad} '
             'e inténtalo de nuevo.')
 
 
 def formulario_con_limite(vista, aviso, **datos_formulario):
-    """El formulario vacío con el aviso del límite y status 429 (no se revisa nada)."""
+    """Formulario vacío con el aviso del límite y status 429 (no se revisa nada)."""
     formulario = vista.get_form_class()(**datos_formulario)
-    # Un formulario sin datos no tiene cleaned_data y add_error lo necesita.
-    # Así no se revisa nada (ni se cifra la contraseña): solo se muestra el aviso.
+    # Sin datos no hay cleaned_data; así no se revisa ni se cifra la contraseña.
     formulario.cleaned_data = {}
     formulario.add_error(None, aviso)
     respuesta = vista.render_to_response(vista.get_context_data(form=formulario))
@@ -92,45 +91,38 @@ def formulario_con_limite(vista, aviso, **datos_formulario):
 
 
 class RegistroPacienteView(CreateView):
-    """Crear cuenta de paciente. Máximo REGISTRO_MAX_POR_HORA envíos por IP (limites.py)."""
+    """Crear cuenta de paciente. Máximo REGISTRO_MAX_POR_HORA envíos por IP."""
 
     form_class = RegistroPacienteForm
     template_name = 'usuarios/registro_paciente.html'
-    destino = 'inicio'  # el paciente llega al buscador de especialistas
+    destino = 'inicio'
 
     def post(self, request, *args, **kwargs):
         if supero_el_limite(request, 'registro', settings.REGISTRO_MAX_POR_HORA, 3600):
-            self.object = None  # CreateView lo pide para dibujar la página
+            self.object = None
             return formulario_con_limite(self, AVISO_DEMASIADOS_REGISTROS)
         return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         usuario = form.save()
         # Con varios backends (axes + Django) hay que decir cuál se usó
-        login(self.request, usuario, backend='django.contrib.auth.backends.ModelBackend')  # inicia sesión de inmediato
+        login(self.request, usuario, backend='django.contrib.auth.backends.ModelBackend')
         return redirect(self.destino)
 
 
 class RegistroEspecialistaView(RegistroPacienteView):
     form_class = RegistroEspecialistaForm
     template_name = 'usuarios/registro_especialista.html'
-    destino = 'mi_perfil'  # su pantalla de inicio: ahí ve "Tu perfil está en revisión"
+    destino = 'mi_perfil'  # ahí ve "Tu perfil está en revisión"
 
-
-# ===== Pantallas por rol (Fase 3, sección 3) =====
 
 def es_especialista(usuario):
-    """True si la persona tiene sesión y su rol es especialista (doctor)."""
+    """True si tiene sesión y su rol es especialista."""
     return usuario.is_authenticated and usuario.rol == Usuario.Rol.DOCTOR
 
 
 class EspecialistaRequeridoMixin(LoginRequiredMixin):
-    """Para las pantallas que son SOLO del especialista.
-
-    - Sin sesión: LoginRequiredMixin manda a Entrar con ?next= (y luego regresa aquí).
-    - Con sesión pero otro rol (paciente, soporte, admin): error 403
-      (la página templates/403.html, "No tienes permiso para ver esta página").
-    """
+    """Pantallas solo del especialista. Sin sesión: a Entrar; otro rol: 403."""
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated and not es_especialista(request.user):
@@ -139,14 +131,7 @@ class EspecialistaRequeridoMixin(LoginRequiredMixin):
 
 
 def inicio_segun_rol(usuario):
-    """Pantalla de inicio de cada persona (la misma a la que llega al entrar).
-
-    Sin sesión: Entrar. Especialista: "Mi perfil y verificación".
-    Soporte: su panel de incidencias. Marketing: su panel de códigos.
-    Administrador (staff sin otro rol, Usuario.es_administrador): la portada del
-    panel interno (todo lo hace ahí; ver usuarios/middleware.py).
-    Los demás: el inicio (el buscador).
-    """
+    """Pantalla de inicio de cada rol (la misma a la que llega al entrar)."""
     if not usuario.is_authenticated:
         return reverse('entrar')
     if es_especialista(usuario):
@@ -161,14 +146,10 @@ def inicio_segun_rol(usuario):
 
 
 def ruta_local_segura(request, direccion):
-    """Devuelve '/ruta/?consulta' si `direccion` es de NUESTRO sitio; si no, ''.
+    """'/ruta/?consulta' si `direccion` es de este sitio; si no, ''.
 
-    Acepta una ruta ('/mi-agenda/') o una dirección completa de este mismo
-    sitio (así llega el encabezado Referer: 'http://nuestro-sitio/mi-agenda/').
-    Siempre devuelve solo la ruta, sin el dominio: aunque alguien la manipule,
-    el botón nunca puede llevar a otro sitio.
-    url_has_allowed_host_and_scheme rechaza otros dominios, '//otro.com',
-    'javascript:' y trucos con barras invertidas.
+    Acepta también el Referer completo, pero siempre devuelve solo la ruta: el botón nunca
+    puede llevar a otro sitio ('//otro.com', 'javascript:', barras invertidas).
     """
     direccion = (direccion or '').strip()
     if not direccion or not url_has_allowed_host_and_scheme(
@@ -182,16 +163,10 @@ def ruta_local_segura(request, direccion):
 
 
 class LegalView(TemplateView):
-    """Términos y Privacidad.
+    """Términos y Privacidad. "Regresar" vuelve a la página de origen.
 
-    "Regresar" vuelve a la página desde donde se abrió (Entrar, Crear cuenta,
-    Mi agenda, el buscador...). El origen sale de:
-    1. ?desde=<ruta interna> (lo ponen las pestañas y los enlaces del registro), o
-    2. el encabezado Referer (la página anterior, lo manda el navegador).
-    Los dos se validan con ruta_local_segura(): solo rutas de nuestro sitio.
-    Si no hay origen válido, o el origen es la otra página legal, Regresar
-    lleva al inicio según el rol (sin sesión, a Entrar).
-    Las pestañas pasan el origen en ?desde= para no perderlo al cambiar de pestaña.
+    El origen sale de ?desde= o del Referer, validados con ruta_local_segura(). Si no hay
+    origen válido, va al inicio según el rol.
     """
 
     template_name = 'paginas/legal.html'
@@ -216,7 +191,6 @@ class LegalView(TemplateView):
             titulo=self.titulo,
             clausulas=self.clausulas,
             ultima_actualizacion=self.ultima_actualizacion,
-            # Lo que se agrega a las pestañas: '?desde=%2Fmi-agenda%2F' o nada
             consulta_desde='?' + urlencode({'desde': desde}) if desde else '',
             regresar_url=desde or inicio_segun_rol(self.request.user),
         )
@@ -226,19 +200,17 @@ class LegalView(TemplateView):
 class EntrarView(LoginView):
     template_name = 'usuarios/entrar.html'
     authentication_form = EntrarForm
-    redirect_authenticated_user = True  # si ya hay sesión, manda al inicio
+    redirect_authenticated_user = True
 
     def post(self, request, *args, **kwargs):
-        """Antes de revisar la contraseña: máximo ENTRAR_MAX_POR_IP envíos por IP en
-        ENTRAR_VENTANA_SEGUNDOS, con cualquier usuario. axes sigue bloqueando aparte
-        cada pareja usuario + IP tras 5 fallos."""
+        """Máximo ENTRAR_MAX_POR_IP envíos por IP con cualquier usuario, antes de revisar la
+        contraseña. axes bloquea aparte cada pareja usuario + IP.
+        """
         if supero_el_limite(request, 'entrar', settings.ENTRAR_MAX_POR_IP,
                             settings.ENTRAR_VENTANA_SEGUNDOS):
             return formulario_con_limite(self, AVISO_DEMASIADOS_INTENTOS, request=request)
-        # Fuerza bruta contra UNA cuenta desde muchas IP: espera creciente entre intentos
-        # con ese usuario (usuarios/espera_login.py). Nunca bloquea al dueño: su navegador
-        # conocido no espera, y en uno nuevo espera como mucho un minuto. Se aplica a
-        # cualquier usuario escrito, exista o no: el aviso no revela si la cuenta existe.
+        # Espera creciente por usuario contra ataques desde muchas IP (espera_login.py). Se
+        # aplica exista o no la cuenta, para que el aviso no lo revele.
         usuario = request.POST.get('username', '')
         segundos = espera_login.segundos_de_espera(request, usuario)
         if segundos:
@@ -249,27 +221,17 @@ class EntrarView(LoginView):
         return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
-        """Entró con su contraseña: este navegador queda como dispositivo conocido."""
+        """Este navegador queda como dispositivo conocido."""
         respuesta = super().form_valid(form)
         return espera_login.recordar_dispositivo(
             self.request, respuesta, form.get_user().get_username())
 
     def get_default_redirect_url(self):
-        """A dónde va al entrar cuando NO hay ?next= válido.
-
-        Si hay ?next= (por ejemplo, venía del chat), Django lo usa primero y no
-        llega aquí (solo si es una ruta de este sitio). Sin next: el especialista
-        va a "Mi perfil y verificación", Soporte a su panel de incidencias, el
-        administrador a la portada del panel interno y los demás al inicio (el buscador).
-        """
+        """A dónde va al entrar cuando no hay ?next= válido."""
         return inicio_segun_rol(self.request.user)
 
     def get_redirect_url(self):
-        """El ?next= ya revisado por Django (solo rutas de este sitio), o ''.
-
-        El administrador solo trabaja en el panel interno: su next se acepta SOLO
-        si apunta dentro del panel (/panel-interno/...). Si no, va a la portada.
-        """
+        """El ?next= ya revisado por Django, o ''. Al administrador solo se le acepta dentro del panel."""
         siguiente = super().get_redirect_url()
         usuario = self.request.user
         if siguiente and usuario.is_authenticated and usuario.es_administrador:
@@ -280,25 +242,17 @@ class EntrarView(LoginView):
         return siguiente
 
 
-# Pantallas desde las que se llega a "Restablecer tu contraseña" (?desde=...).
 # Lista cerrada: otro valor, o ninguno, regresa a Entrar. Nunca es una URL del usuario.
 ORIGENES_RECUPERAR = ('entrar', 'ayuda')
 
 
 class RecuperarContrasenaView(PasswordResetView):
-    """Recuperar contraseña con dos límites:
-    - Por IP: máximo RECUPERAR_MAX_POR_HORA solicitudes por hora (settings). Cuenta cada
-      envío del formulario (exista o no el correo), así no revela nada. Al pasarse: 429.
-    - Por correo: máximo RECUPERAR_POR_CORREO_POR_HORA correos a la MISMA dirección por
-      hora (usuarios/limites.py), aunque cambien de IP. Al pasarse NO se avisa: se
-      muestra el mismo "Revisa tu correo" y simplemente no se manda otro (así nadie usa
-      la app para llenar de correos a otra persona, ni sabe si la cuenta existe).
+    """Recuperar contraseña con dos límites.
 
-    El correo (texto y HTML, en español, con el nombre Physio) lleva un enlace armado con
-    SITIO_URL (usuarios/correo.py), nunca con el encabezado Host. Caduca en 1 hora
-    (PASSWORD_RESET_TIMEOUT) y sirve una sola vez.
-    "Regresar" vuelve a la pantalla de origen (?desde=ayuda o ?desde=entrar).
-    El formulario se envía a la misma dirección, así ?desde= sigue ahí si hay errores.
+    - Por IP: RECUPERAR_MAX_POR_HORA envíos, exista o no el correo. Al pasarse: 429.
+    - Por correo: RECUPERAR_POR_CORREO_POR_HORA a la misma dirección. Al pasarse no se
+    avisa, para no revelar si la cuenta existe ni llenar de correos a otra persona.
+    El enlace se arma con SITIO_URL, nunca con el encabezado Host.
     """
 
     template_name = 'usuarios/recuperar.html'
@@ -315,7 +269,7 @@ class RecuperarContrasenaView(PasswordResetView):
         correo = form.cleaned_data['email'].strip().lower()
         if limites.supero_el_limite_clave(f'recuperar_correo:{huella(correo)}',
                                           limites.RECUPERAR_POR_CORREO_POR_HORA, limites.HORA):
-            # Sin la dirección: solo su huella (para ver si atacan siempre la misma)
+            # Solo la huella de la dirección, para ver si atacan siempre la misma
             registrar('recuperar_limite_correo', request=self.request, huella=huella(correo))
             return redirect(self.get_success_url())
         protocolo, dominio = protocolo_y_dominio()
@@ -346,7 +300,6 @@ class RecuperarContrasenaView(PasswordResetView):
 
     def post(self, request, *args, **kwargs):
         clave = f'recuperar:{obtener_ip(request)}'
-        # add() crea el contador con vencimiento de 1 hora solo la primera vez
         cache.add(clave, 0, timeout=3600)
         if cache.incr(clave) > settings.RECUPERAR_MAX_POR_HORA:
             formulario = self.get_form()
@@ -359,15 +312,13 @@ class RecuperarContrasenaView(PasswordResetView):
 
 
 def origen_recuperar(request):
-    """'ayuda' o 'entrar' según ?desde=. Cualquier otro valor, o ninguno: 'entrar'."""
+    """'ayuda' o 'entrar' según ?desde=. Cualquier otro valor: 'entrar'."""
     desde = request.GET.get('desde')
     return desde if desde in ORIGENES_RECUPERAR else 'entrar'
 
 
 class RecuperarEnviadoView(PasswordResetDoneView):
-    """"Revisa tu correo". Regresar vuelve a "Restablecer tu contraseña" con el
-    mismo origen, para que desde ahí Regresar siga llevando a Ayuda o a Entrar.
-    La dirección la arma el servidor con reverse() y un valor de la lista cerrada."""
+    """"Revisa tu correo". Regresar conserva el origen de la lista cerrada."""
 
     template_name = 'usuarios/recuperar_enviado.html'
 
@@ -379,21 +330,12 @@ class RecuperarEnviadoView(PasswordResetDoneView):
 
 
 def error_csrf(request, reason=''):
-    """Página para cuando falla la comprobación CSRF (formulario viejo o sesión vencida).
-
-    Se configura en settings.CSRF_FAILURE_VIEW. No se muestra "reason" al usuario
-    porque son detalles técnicos internos.
-    """
+    """Página para cuando falla CSRF. No muestra "reason": son detalles internos."""
     return render(request, '403_csrf.html', status=403)
 
 
 def sesion_expirada(request):
-    """Página a la que llega quien perdió la sesión por inactividad (RNF-12).
-
-    El botón "Iniciar sesión" lleva a Entrar con ?next=<página donde estaba>.
-    next solo se acepta si es una ruta de ESTE sitio (empieza con "/" y no
-    apunta a otro dominio); si no, el botón lleva a Entrar sin next.
-    """
+    """Sesión expirada por inactividad (RNF-12). next solo si es una ruta de este sitio."""
     siguiente = request.GET.get('next', '')
     es_ruta_local = siguiente.startswith('/') and url_has_allowed_host_and_scheme(
         siguiente, allowed_hosts={request.get_host()}, require_https=request.is_secure())
@@ -407,8 +349,7 @@ def sesion_expirada(request):
 
 
 def respuesta_estado(request, status=200):
-    """JSON con SOLO dos datos: si la sesión sigue activa y cuántos segundos le quedan.
-    Nunca incluye nombre, correo ni nada del usuario."""
+    """JSON con solo dos datos: si la sesión sigue activa y cuántos segundos le quedan."""
     activa = request.user.is_authenticated
     return JsonResponse({
         'activa': activa,
@@ -419,19 +360,14 @@ def respuesta_estado(request, status=200):
 @never_cache
 @require_GET
 def sesion_estado(request):
-    """Lo consulta js/sesion.js. No renueva la hora (ver usuarios/middleware.py).
-    Si la sesión ya venció, el middleware la cerró antes y aquí sale activa: false."""
+    """Lo consulta js/sesion.js. No renueva la hora (ver usuarios/middleware.py)."""
     return respuesta_estado(request)
 
 
 @never_cache
 @require_POST
 def sesion_renovar(request):
-    """Botón "Seguir conectado". Exige sesión y token CSRF (CsrfViewMiddleware).
-
-    No hace nada más: al ser una petición válida con sesión, el middleware
-    guarda la hora actual. Por eso aquí respondemos con el tiempo completo.
-    """
+    """"Seguir conectado". La renovación la hace el middleware al ser una petición válida."""
     if not request.user.is_authenticated:
         return respuesta_estado(request, status=401)
     return JsonResponse({
@@ -440,9 +376,8 @@ def sesion_renovar(request):
     })
 
 
-# Página mínima, sin plantillas ni archivos estáticos, por si dibujar la página de
-# error también falla (por ejemplo, si falta correr collectstatic con DEBUG=False).
-# Solo lleva textos fijos: nunca datos del error ni del usuario.
+# Sin plantillas ni estáticos, por si dibujar la página de error también falla.
+# Solo textos fijos.
 PAGINA_ERROR_MINIMA = (
     '<!DOCTYPE html><html lang="es-MX"><head><meta charset="utf-8">'
     '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -455,11 +390,10 @@ PAGINA_ERROR_MINIMA = (
 
 
 def pagina_de_error(plantilla, status):
-    """Dibuja una página de error (400, 413, 500) SIN sesión ni usuario.
+    """Página de error (400, 413, 500) sin sesión ni usuario.
 
-    Esas páginas pueden salir justo porque algo falló antes (la base de datos, el
-    dominio de la petición, una petición enorme). Por eso solo reciben el nombre y el
-    logo, que vienen de settings. Si aun así falla, sale PAGINA_ERROR_MINIMA.
+    Pueden salir porque algo falló antes (base, dominio, petición enorme): solo reciben
+    nombre y logo de settings. Si aun así falla, sale PAGINA_ERROR_MINIMA.
     """
     try:
         contenido = loader.get_template(plantilla).render(
@@ -470,8 +404,7 @@ def pagina_de_error(plantilla, status):
 
 
 def error_400(request, exception=None):
-    """Petición inválida: dominio que no está en ALLOWED_HOSTS, demasiados campos,
-    formulario de más de 2.5 MB... No se muestra el motivo (son detalles internos)."""
+    """Petición inválida. No se muestra el motivo (son detalles internos)."""
     return pagina_de_error('400.html', 400)
 
 
@@ -480,21 +413,15 @@ def error_500(request):
     return pagina_de_error('500.html', 500)
 
 
-# ===== Mi cuenta (RF-03) =====
-# Las tres vistas trabajan solo con request.user: no hay id en la dirección,
-# así que nadie puede abrir ni cambiar la cuenta de otra persona.
+# Mi cuenta (RF-03): solo request.user, sin id en la dirección.
 
 class MiCuentaView(LoginRequiredMixin, TemplateView):
-    """Datos personales y seguridad (todos los roles).
-
-    Los datos profesionales del especialista ya no están aquí: viven en
-    "Mi perfil y verificación" (MiPerfilView), con el mismo PerfilEspecialistaForm.
-    """
+    """Datos personales y seguridad (todos los roles)."""
 
     template_name = 'usuarios/mi_cuenta.html'
 
     def _formulario(self, datos=None):
-        # Copia fresca de la base: si hay errores, no se "ensucia" el usuario de la barra
+        # Copia fresca: si hay errores, no se ensucia el usuario de la barra
         usuario = Usuario.objects.get(pk=self.request.user.pk)
         return MiCuentaForm(datos, instance=usuario)
 
@@ -511,7 +438,6 @@ class MiCuentaView(LoginRequiredMixin, TemplateView):
             usuario = form.save()
             if cambio_nombre:
                 # El nombre debe coincidir con la cédula: si cambia, el admin revisa de nuevo.
-                # update() devuelve cuántos perfiles cambió (0 si no era especialista verificado).
                 cambiados = PerfilEspecialista.objects.filter(
                     usuario=usuario,
                     estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
@@ -525,28 +451,23 @@ class MiCuentaView(LoginRequiredMixin, TemplateView):
         return redirect('mi_cuenta')
 
 
-# ===== Mi perfil y verificación (pantalla de inicio del especialista) =====
+# Mi perfil y verificación (inicio del especialista)
 
 class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
-    """Estado de verificación + datos profesionales del especialista.
+    """Estado de verificación y datos profesionales; solo el perfil de request.user.
 
-    Trabaja SOLO con el perfil de request.user (no hay número en la dirección),
-    así nadie puede ver ni cambiar el perfil de otro especialista.
-    El estado de verificación y el motivo del rechazo NO están en el formulario:
-    solo los cambia el administrador.
+    Estado y motivo del rechazo no están en el formulario: solo los cambia el administrador.
     """
 
     template_name = 'usuarios/mi_perfil.html'
 
     def get_perfil(self):
-        # Un especialista creado a mano en el admin podría no tener perfil: 404
+        # Un especialista creado a mano en el admin podría no tener perfil
         return get_object_or_404(PerfilEspecialista, usuario=self.request.user)
 
     def mostrar(self, perfil, form, documentos_form=None, foto_form=None, status=200):
-        # El enlace al perfil público solo sirve si de verdad se ve en público
-        # (verificado y cuenta activa); si no, daría 404.
+        # Solo si de verdad se ve en público; si no, daría 404.
         es_publico = perfiles_publicos().filter(pk=perfil.pk).exists()
-        # Sección "Documentos": solicitud en revisión (si hay) y si puede enviar otra
         en_revision = solicitud_pendiente(self.request.user)
         puede_enviar = puede_enviar_documentos(perfil, en_revision)
         if puede_enviar and documentos_form is None:
@@ -558,7 +479,7 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
             documentos_form=documentos_form if puede_enviar else None,
             foto_form=foto_form or FotoPerfilForm(),
             url_vista_previa=reverse('vista_previa_perfil'),
-            # "Mis reseñas": solo lectura, las mismas que ven los pacientes
+            # Solo lectura, las mismas que ven los pacientes
             **datos_resenas(self.request, perfil, se_puede_comentar=False),
         ))
         respuesta.status_code = status
@@ -585,10 +506,10 @@ class MiPerfilView(EspecialistaRequeridoMixin, TemplateView):
         return redirect('mi_perfil')
 
 
-# ===== Documentos de verificación (RF-04) =====
+# Documentos de verificación (RF-04)
 
 def solicitud_pendiente(usuario):
-    """La solicitud de verificación del usuario que está en revisión, o None."""
+    """La solicitud en revisión del usuario, o None."""
     return SolicitudVerificacion.objects.filter(
         especialista=usuario, estado=SolicitudVerificacion.Estado.PENDIENTE,
     ).first()
@@ -601,28 +522,22 @@ def puede_enviar_documentos(perfil, en_revision):
 
 
 class EnviarDocumentosView(MiPerfilView):
-    """Recibe el formulario de la sección "Documentos" de Mi perfil.
-
-    Igual que MiPerfilView: trabaja SOLO con request.user (no hay número en la
-    dirección) y solo la usa el rol especialista.
-    """
+    """Recibe la sección "Documentos" de Mi perfil; solo request.user y rol especialista."""
 
     def get(self, request, *args, **kwargs):
-        # El formulario vive en Mi perfil; esta ruta solo recibe el envío
         return redirect('mi_perfil')
 
     def post(self, request, *args, **kwargs):
         form = DocumentosVerificacionForm(request.POST, request.FILES)
         with transaction.atomic():
-            # select_for_update "aparta" el perfil: si llegan dos envíos al mismo
-            # tiempo (doble clic), el segundo espera y ya ve la primera solicitud.
+            # Si llegan dos envíos a la vez (doble clic), el segundo ya ve la primera solicitud.
             perfil = get_object_or_404(
                 PerfilEspecialista.objects.select_for_update(), usuario=request.user)
             if not puede_enviar_documentos(perfil, solicitud_pendiente(request.user)):
                 messages.info(request, 'Ya no puedes enviar documentos: tu cuenta ya está '
                                        'verificada o tus documentos están en revisión.')
                 return redirect('mi_perfil')
-            # Límite anti-spam (usuarios/limites.py), antes de abrir las imágenes
+            # Límite anti-spam antes de abrir las imágenes
             enviadas = SolicitudVerificacion.objects.filter(especialista=request.user)
             if (limites.cuantos_recientes(enviadas, 'fecha_envio', limites.DIA)
                     >= limites.SOLICITUDES_VERIFICACION_POR_DIA):
@@ -632,27 +547,21 @@ class EnviarDocumentosView(MiPerfilView):
                 return self.mostrar(perfil, PerfilEspecialistaForm(instance=perfil),
                                     documentos_form=form, status=400)
             solicitud = form.save(commit=False)
-            solicitud.especialista = request.user  # siempre el usuario de la sesión
+            solicitud.especialista = request.user
             solicitud.save()
-            # Aviso en el panel de cada administrador (misma transacción)
+            # Misma transacción
             notificaciones.solicitud_nueva(solicitud)
             if perfil.estado_verificacion == PerfilEspecialista.Verificacion.RECHAZADO:
-                # Mandó documentos nuevos: su perfil vuelve a revisión
                 perfil.estado_verificacion = PerfilEspecialista.Verificacion.PENDIENTE
                 perfil.save(update_fields=['estado_verificacion'])
         messages.success(request, 'Enviamos tus documentos. Te avisaremos cuando se revisen.')
         return redirect('mi_perfil')
 
 
-# ===== Foto de perfil y vista previa =====
+# Foto de perfil y vista previa
 
 class SubirFotoView(MiPerfilView):
-    """Recibe el formulario "Foto de perfil" de Mi perfil.
-
-    Trabaja SOLO con el perfil de request.user (no hay número en la dirección).
-    La foto pasa por limpiar_imagen() (ver FotoPerfilForm) y se guarda en la carpeta
-    privada con nombre aleatorio. Si ya había una foto, la anterior se borra del disco.
-    """
+    """Sube la foto de request.user (limpiar_imagen) y borra la anterior del disco."""
 
     def get(self, request, *args, **kwargs):
         return redirect('mi_perfil')
@@ -675,7 +584,7 @@ class SubirFotoView(MiPerfilView):
 
 @require_POST
 def quitar_foto(request):
-    """Botón "Quitar foto": borra la foto del disco y vuelven las iniciales. Solo POST."""
+    """"Quitar foto": la borra del disco y vuelven las iniciales. Solo POST."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('mi_perfil'))
     if not es_especialista(request.user):
@@ -691,20 +600,16 @@ def quitar_foto(request):
 
 
 def foto_perfil(request, pk):
-    """Sirve la foto de perfil del especialista con el número de su perfil.
+    """Foto de perfil desde la carpeta privada.
 
-    La foto está en la carpeta privada: solo sale por aquí. La ven:
-    - Cualquiera (con o sin sesión) si el perfil es público (verificado y activo),
-      igual que el resto de su perfil.
-    - El propio especialista, aunque todavía no esté verificado (vista previa).
-    - Un administrador con permiso para ver perfiles.
-    Cualquier otra persona recibe 404, igual que si no existiera.
+    La ven todos si el perfil es público, el propio especialista y un administrador con
+    permiso. Cualquier otra persona recibe 404.
     """
     perfil = get_object_or_404(PerfilEspecialista, pk=pk)
     es_dueno = request.user.is_authenticated and perfil.usuario_id == request.user.pk
     es_admin = (request.user.is_staff
                 and request.user.has_perm('usuarios.view_perfilespecialista')
-                and doble_factor.verificado(request))  # ya escribió su código
+                and doble_factor.verificado(request))
     if not (es_dueno or es_admin or perfiles_publicos().filter(pk=pk).exists()):
         raise Http404
     if not perfil.foto:
@@ -716,20 +621,14 @@ def foto_perfil(request, pk):
     respuesta = FileResponse(
         abierto, content_type='image/png' if perfil.foto.name.endswith('.png') else 'image/jpeg')
     respuesta['Content-Disposition'] = 'inline'
-    # Que se revise cada vez (la foto puede cambiar) y que no la "adivinen" como otro tipo
+    # Que no se quede en caché y que el navegador no la interprete como otro tipo
     respuesta['Cache-Control'] = 'private, no-cache'
     respuesta['X-Content-Type-Options'] = 'nosniff'
     return respuesta
 
 
 class VistaPreviaPerfilView(EspecialistaRequeridoMixin, TemplateView):
-    """"Ver cómo me ven los pacientes": su perfil público, aunque no esté verificado.
-
-    No lleva número en la dirección: siempre es el perfil de request.user, así nadie
-    puede ver la vista previa de otra persona. Sin sesión: a Entrar. Otro rol: 403.
-    Es la misma plantilla del perfil público con un aviso arriba; los botones no
-    funcionan (un perfil sin verificar no recibe chats ni citas).
-    """
+    """"Ver cómo me ven los pacientes", siempre de request.user. Los botones no funcionan."""
 
     template_name = 'usuarios/perfil_especialista.html'
 
@@ -747,21 +646,17 @@ class VistaPreviaPerfilView(EspecialistaRequeridoMixin, TemplateView):
         return contexto
 
 
-# Qué foto se pide en la dirección -> campo del modelo. Lista cerrada.
+# Lista cerrada.
 TIPOS_DOCUMENTO = {'titulo': 'ruta_titulo', 'cedula': 'ruta_cedula'}
 
 
 @never_cache
-@login_required  # sin sesión: a Entrar con ?next= y luego regresa aquí
+@login_required
 def ver_documento(request, pk, tipo):
-    """Muestra la foto del título o de la cédula de una solicitud.
+    """Foto del título o de la cédula de una solicitud.
 
-    Solo la ven:
-    - El especialista dueño de la solicitud.
-    - Un administrador (is_staff) con permiso para ver solicitudes en el panel, que ya
-      escribió su código del doble factor en esta sesión (usuarios/doble_factor.py).
-    Cualquier otra persona recibe 404 (igual que si no existiera: no revelamos nada).
-    Las fotos NUNCA se sirven desde una carpeta pública: siempre pasan por aquí.
+    Solo el especialista dueño o un administrador con permiso y doble factor verificado.
+    Cualquier otra persona recibe 404. Nunca se sirven desde una carpeta pública.
     """
     campo = TIPOS_DOCUMENTO.get(tipo)
     if campo is None:
@@ -782,19 +677,19 @@ def ver_documento(request, pk, tipo):
     tipo_contenido = 'image/png' if archivo.name.endswith('.png') else 'image/jpeg'
     respuesta = FileResponse(abierto, content_type=tipo_contenido)
     respuesta['Content-Disposition'] = 'inline'  # sin el nombre del archivo en disco
-    # Que el navegador no la guarde en caché compartida ni la "adivine" como otro tipo
+    # Sin caché compartida y sin que el navegador la interprete como otro tipo
     respuesta['Cache-Control'] = 'private, no-store'
     respuesta['X-Content-Type-Options'] = 'nosniff'
     return respuesta
 
 
-# ===== Mi agenda: horario de atención (RF-14, CU-16) =====
+# Mi agenda: horario de atención (RF-14, CU-16)
 
-DIAS_SEMANA = dict(HorarioAtencion.DiaSemana.choices)  # 0 -> 'Lunes' ... 6 -> 'Domingo'
+DIAS_SEMANA = dict(HorarioAtencion.DiaSemana.choices)
 
 
 def url_dia_agenda(dia):
-    """/mi-agenda/#dia-0: Mi agenda, ya bajada hasta la tarjeta de ese día."""
+    """/mi-agenda/#dia-0: Mi agenda bajada hasta la tarjeta de ese día."""
     return f"{reverse('mi_agenda')}#dia-{dia}"
 
 
@@ -810,20 +705,11 @@ def es_verificado(perfil):
 
 
 class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
-    """Horario de atención del especialista, una tarjeta por día (lunes a domingo).
+    """Horario del especialista, una tarjeta por día; solo los rangos de request.user.
 
-    Trabaja SOLO con los horarios de request.user (no hay número de especialista
-    en la dirección). RF-14 depende de RF-05: solo un especialista VERIFICADO
-    puede definir su horario; a los demás se les muestra un aviso sin formulario.
-
-    El formulario (Desde / Hasta) se abre dentro de UNA tarjeta, sin JavaScript,
-    con un parámetro en la dirección:
-      ?agregar=<día>  -> agregar un rango a ese día (0 = lunes ... 6 = domingo)
-      ?editar=<rango> -> editar ese rango (solo si es del usuario)
-      ?dia=<día>      -> abrir esa tarjeta (resaltada, con sus rangos); las demás
-                         quedan cerradas con su resumen
-    Si el parámetro no es válido (o el rango es de otro), se ignora y la
-    página se ve normal. Guardar va a AgregarHorarioView o EditarHorarioView.
+    Solo un especialista verificado define su horario (RF-14 depende de RF-05). El
+    formulario se abre sin JavaScript con ?agregar=<día>, ?editar=<rango> o ?dia=<día>;
+    un valor inválido o ajeno se ignora.
     """
 
     template_name = 'usuarios/mi_agenda.html'
@@ -833,9 +719,7 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
 
     def mostrar(self, perfil, agregar_dia=None, editar_pk=None, form=None, status=200,
                 abrir_dia=None):
-        """Dibuja la página. Como mucho UNA tarjeta está abierta ("Editando"): la del
-        día agregar_dia, la que tiene el rango editar_pk o la del día abrir_dia.
-        Las demás quedan cerradas, solo con el resumen de sus horas."""
+        """Dibuja la página con como mucho una tarjeta abierta."""
         dias = []
         if es_verificado(perfil):
             horarios = list(HorarioAtencion.objects.filter(especialista=self.request.user))
@@ -859,12 +743,9 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
                     'numero': numero,
                     'nombre': nombre,
                     'rangos': rangos,
-                    # Resumen de la tarjeta cerrada: "9:00 a 13:00 · 16:00 a 19:00"
                     'resumen': ' · '.join(h.rango_texto for h in rangos),
-                    # Qué formulario está abierto en esta tarjeta (como mucho uno en la página)
                     'agregando': agregando,
                     'editando': editando,
-                    # Abierta = resaltada con "Editando"; si no, cerrada con su resumen
                     'abierto': agregando or editando or abrir_dia == numero,
                     'url_abrir': f"{reverse('mi_agenda')}?dia={numero}#dia-{numero}",
                     'url_agregar': reverse('agregar_horario', args=[numero]),
@@ -886,11 +767,9 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
         )
 
     def guardar(self, request, form, dia, editar_pk=None):
-        """Guarda el formulario de una tarjeta, o vuelve a dibujar esa tarjeta con
-        los errores (status 400). Común a Agregar y Editar."""
+        """Guarda el formulario de una tarjeta o la vuelve a dibujar con errores (400)."""
         with transaction.atomic():
-            # "Aparta" el perfil: si llegan dos envíos al mismo tiempo, el segundo
-            # espera y ya ve el primer rango (así tampoco se enciman).
+            # Si llegan dos envíos a la vez, el segundo ya ve el primer rango y no se enciman.
             perfil = get_object_or_404(
                 PerfilEspecialista.objects.select_for_update(), usuario=request.user)
             if not es_verificado(perfil):
@@ -907,14 +786,10 @@ class MiAgendaView(EspecialistaRequeridoMixin, TemplateView):
 
 
 class AgregarHorarioView(MiAgendaView):
-    """POST /mi-agenda/agregar/<día>/: botón Guardar de "Agregar horario".
-
-    El día sale de la DIRECCIÓN (la tarjeta), no del formulario, y el dueño es
-    siempre request.user. Un día fuera de 0 a 6 da 404.
-    """
+    """Agregar un rango. El día sale de la dirección y el dueño es request.user; fuera de 0-6, 404."""
 
     def get(self, request, dia, *args, **kwargs):
-        # Esta ruta solo recibe el formulario: con GET, abre el de esa tarjeta
+        # Con GET abre el formulario de esa tarjeta
         return redirect(f"{reverse('mi_agenda')}?agregar={dia}#dia-{dia}")
 
     def post(self, request, dia, *args, **kwargs):
@@ -926,13 +801,7 @@ class AgregarHorarioView(MiAgendaView):
 
 
 class EditarHorarioView(MiAgendaView):
-    """POST /mi-agenda/<rango>/editar/: botón Guardar de "Editar".
-
-    Busca el rango ENTRE LOS DEL USUARIO: si es de otro especialista o no
-    existe, responde 404. Solo cambian Desde y Hasta: el día y el dueño se
-    quedan como están. Al revisar que no se encime, se ignora el propio rango
-    (ver HorarioAtencion.clean).
-    """
+    """Editar un rango del usuario (el de otro, 404). Solo cambian Desde y Hasta."""
 
     def get(self, request, pk, *args, **kwargs):
         return redirect(f"{reverse('mi_agenda')}?editar={pk}")
@@ -945,11 +814,7 @@ class EditarHorarioView(MiAgendaView):
 
 @require_POST
 def eliminar_horario(request, pk):
-    """Elimina un rango de "Mi agenda". Solo POST (con token CSRF).
-
-    Busca el rango ENTRE LOS DEL USUARIO: si es de otro especialista o no
-    existe, responde 404 (no revelamos cuál existe).
-    """
+    """Elimina un rango del usuario. Solo POST; el de otro, 404."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('mi_agenda'))
     if not es_especialista(request.user):
@@ -965,12 +830,10 @@ def eliminar_horario(request, pk):
     return redirect(url_dia_agenda(horario.dia_semana))
 
 
-# ===== Perfil público del especialista (RF-06) =====
+# Perfil público del especialista (RF-06)
 
 def perfiles_publicos():
-    """Perfiles que se pueden ver en público: verificados, cuenta activa, rol doctor y que
-    el administrador no haya ocultado (PerfilEspecialista.oculto). Un perfil oculto no sale
-    en la búsqueda, su página da 404 y no se le agenda."""
+    """Perfiles públicos: verificados, activos, rol doctor y no ocultos por el administrador."""
     return PerfilEspecialista.objects.select_related('usuario').filter(
         estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
         oculto=False,
@@ -980,19 +843,12 @@ def perfiles_publicos():
 
 
 def perfil_especialista(request, pk):
-    """Perfil que cualquiera puede ver, aunque no tenga sesión.
-
-    Solo se muestran especialistas verificados y con la cuenta activa.
-    Si el perfil está pendiente, rechazado o no existe, respondemos 404
-    (igual en los tres casos, así no se revela cuáles existen).
-    """
+    """Perfil público, sin sesión. Pendiente, rechazado o inexistente dan el mismo 404."""
     perfil = get_object_or_404(perfiles_publicos(), pk=pk)
-    # Los botones llevan el número del perfil, para que "Regresar" vuelva aquí
     return render(request, 'usuarios/perfil_especialista.html', {
         'perfil': perfil,
-        # Abre (o prepara) la conversación con este especialista (views_chat.py)
         'url_chat': reverse('chat_especialista', args=[perfil.pk]),
-        # Menú de tres puntos > Reportar (views_reportes.py). Sin sesión pide entrar.
+        # Sin sesión pide entrar
         'url_reportar': reverse('reportar_especialista', args=[perfil.pk]),
         'url_agendar': reverse('agendar_cita', args=[perfil.pk]),
         'regresar_url': url_regresar_a_busqueda(request.GET),
@@ -1001,28 +857,21 @@ def perfil_especialista(request, pk):
     })
 
 
-# ===== Reseñas (RF-10, RF-11, RF-13) =====
+# Reseñas (RF-10, RF-11, RF-13)
 
-# Parámetro de la página de reseñas en la dirección: ?pagina_resenas=2.
 # No se llama "pagina" porque esa ya la usa el regreso a la búsqueda.
 PARAMETRO_PAGINA_RESENAS = 'pagina_resenas'
 
 
 def datos_resenas(request, perfil, se_puede_comentar=True):
-    """Promedio, reseñas (paginadas, también las ocultas) y quién puede comentar.
+    """Promedio, reseñas paginadas (también las ocultas) y quién puede comentar.
 
-    Lo usan el perfil público, la vista previa y "Mis reseñas" del especialista.
     se_puede_comentar=False: solo lectura (vista previa y Mi perfil).
-    Cada reseña de la página trae:
-      resena.comentarios_lista  comentarios, del más viejo al más nuevo (también
-                                los ocultos: la plantilla muestra solo el motivo)
-      resena.puede_comentarla   mostrar el botón "Comentar" (nunca en una oculta)
-      resena.ya_comente         el paciente ya dejó su comentario
     """
     especialista = perfil.usuario
     pagina = Paginator(resenas_publicas(especialista), RESENAS_POR_PAGINA).get_page(
         request.GET.get(PARAMETRO_PAGINA_RESENAS))
-    # list(): así la plantilla usa estas mismas reseñas (con los datos de abajo)
+    # list(): la plantilla usa estas mismas reseñas con los datos de abajo
     pagina.object_list = list(pagina.object_list)
 
     puede = se_puede_comentar and puede_comentar(request.user, especialista)
@@ -1037,7 +886,6 @@ def datos_resenas(request, perfil, se_puede_comentar=True):
         resena.puede_comentarla = (puede and resena.visible and not es_mia
                                    and not resena.ya_comente)
 
-    # Los enlaces de página conservan lo demás de la dirección (por ejemplo ?desde=)
     consulta = request.GET.copy()
     consulta.pop(PARAMETRO_PAGINA_RESENAS, None)
     return {
@@ -1047,7 +895,7 @@ def datos_resenas(request, perfil, se_puede_comentar=True):
         'consulta_resenas': consulta.urlencode(),
         'resenas_solo_lectura': not se_puede_comentar,
         'comentario_form': ComentarioResenaForm() if puede else None,
-        # Sin sesión: "Inicia sesión para comentar" y después regresa a esta página
+        # Sin sesión: "Inicia sesión para comentar" y después regresa aquí
         'url_entrar_comentar': (f"{reverse('entrar')}?{urlencode({'next': request.get_full_path()})}"
                                 if se_puede_comentar and not request.user.is_authenticated
                                 else None),
@@ -1056,12 +904,10 @@ def datos_resenas(request, perfil, se_puede_comentar=True):
 
 @require_POST
 def comentar_resena(request, pk):
-    """Botón "Comentar" de una reseña del perfil público (RF-11). Solo POST (con CSRF).
+    """Comentar una reseña (RF-11). Solo POST.
 
-    - La reseña debe estar visible y su especialista seguir siendo público; si no, 404.
-    - Sin sesión: a Entrar y después regresa al perfil.
-    - Solo un paciente con una cita completada con ese especialista, que no sea el
-      autor de la reseña. Un comentario por paciente por reseña.
+    Reseña visible y especialista público (si no, 404). Solo un paciente con cita
+    completada con ese especialista, que no sea el autor, una vez por reseña.
     """
     resena = get_object_or_404(Resena.objects.select_related('cita'), pk=pk, visible=True)
     perfil = get_object_or_404(perfiles_publicos(), usuario_id=resena.cita.especialista_id)
@@ -1069,7 +915,7 @@ def comentar_resena(request, pk):
     if not request.user.is_authenticated:
         return redirect_to_login(url_perfil)
 
-    # Regresa a la misma página de reseñas (solo si es un número)
+    # Solo si es un número
     pagina = request.POST.get(PARAMETRO_PAGINA_RESENAS, '')
     if pagina.isascii() and pagina.isdigit() and len(pagina) <= 4:
         url_perfil += '?' + urlencode({PARAMETRO_PAGINA_RESENAS: pagina})
@@ -1093,19 +939,16 @@ def comentar_resena(request, pk):
         messages.info(request, 'Ya comentaste esta reseña.')
         return redirect(url_resena)
     except LimiteDeResenas as limite:
-        messages.info(request, str(limite))  # límite anti-spam (usuarios/limites.py)
+        messages.info(request, str(limite))  # límite anti-spam
         return redirect(url_resena)
     messages.success(request, 'Tu comentario se publicó.')
     return redirect(url_resena)
 
 
 def agendar_cita(request, pk):
-    """Página "Agendar cita": resumen del especialista + su calendario (RF-14).
+    """"Agendar cita": resumen y calendario (RF-14). Pública; pedir la hora sí requiere sesión.
 
-    Pública, sin sesión, igual que el perfil: solo especialistas verificados con
-    la cuenta activa; los demás reciben 404. Regresar siempre lleva al perfil de
-    este especialista (dirección armada aquí, nunca tomada de la URL).
-    Pedir la hora sí requiere sesión: eso lo revisa SolicitarCitaView.
+    Regresar se arma aquí, nunca se toma de la URL.
     """
     perfil = get_object_or_404(perfiles_publicos(), pk=pk)
     calendario = calendario_publico(perfil)
@@ -1119,32 +962,18 @@ def agendar_cita(request, pk):
 
 
 def url_solicitar_cita(perfil_pk, fecha, hora):
-    """/citas/solicitar/?perfil=3&fecha=2026-11-24&hora=09:00
-
-    urlencode codifica los valores; aquí solo van datos que armamos nosotros.
-    """
+    """/citas/solicitar/?perfil=3&fecha=2026-11-24&hora=09:00"""
     datos = {'perfil': perfil_pk, 'fecha': fecha.isoformat(), 'hora': f'{hora:%H:%M}'}
-    # safe=':' deja "09:00" legible en vez de "09%3A00" (los dos funcionan igual)
+    # safe=':' deja "09:00" legible
     return f"{reverse('solicitar_cita')}?{urlencode(datos, safe=':')}"
 
 
 def armar_calendario(especialista, url_hora, sin_contar=None, hora_propia=None):
-    """Calendario de cuatro estados: un diccionario por cada uno de los 28 días.
+    """Calendario de cuatro estados para los próximos 28 días.
 
-        {'fecha': date, 'id': 'dia-2026-11-30', 'atiende': True, 'libres': 3,
-         'horas': [{'hora': time, 'estado': 'libre' | 'reservado',
-                    'url': '/citas/solicitar/?...', 'etiqueta': 'lunes 30 de noviembre · 9:00'}]}
-
-    - especialista: el Usuario (rol doctor) dueño del horario.
-    - url_hora(fecha, hora): a dónde lleva cada hora libre (Confirmar cita, o la
-      pantalla "Antes / Ahora" al reprogramar).
-    - sin_contar: número de una cita que no tapa horas (al reprogramar, la propia
-      cita no se tapa a sí misma).
-    - hora_propia: (fecha, hora) de la cita que se reprograma. Esa hora ya es suya,
-      así que no se puede elegir: se muestra como "Reservado".
-    Solo fechas, horas y el estado libre/reservado (ver usuarios/agenda.py): nunca
-    datos de otras personas. La url y la etiqueta solo van en las horas libres.
-    Lista vacía si el especialista no tiene horario.
+    url_hora: a dónde lleva cada hora libre. sin_contar y hora_propia: al reprogramar, la
+    propia cita no se tapa y su hora actual sale "Reservado". Solo fechas, horas y estado:
+    nunca datos de otras personas.
     """
     dias = []
     for fecha, atiende, horas in agenda.calendario_completo(especialista, sin_contar=sin_contar):
@@ -1170,17 +999,13 @@ def armar_calendario(especialista, url_hora, sin_contar=None, hora_propia=None):
 
 
 def calendario_publico(perfil):
-    """El calendario de "Agendar cita" y del perfil: cada hora libre lleva a Confirmar cita."""
+    """Calendario donde cada hora libre lleva a Confirmar cita."""
     return armar_calendario(
         perfil.usuario, lambda fecha, hora: url_solicitar_cita(perfil.pk, fecha, hora))
 
 
 def datos_calendario_perfil(perfil):
-    """Lo que necesita el calendario corto del perfil (y de su vista previa).
-
-    Solo los días en que atiende. Empieza en el primer día con horas libres (si no
-    hay ninguno, en el primer día que atiende).
-    """
+    """Calendario corto del perfil: solo los días que atiende, desde el primero con horas libres."""
     calendario = calendario_publico(perfil)
     dias = [dia for dia in calendario if dia['atiende']]
     primero = next((dia for dia in dias if dia['libres']), dias[0] if dias else None)
@@ -1190,7 +1015,6 @@ def datos_calendario_perfil(perfil):
             'meses': meses_del_calendario(calendario)}
 
 
-# Estado de cada día en el cuadro del mes (perfil). Solo "libre" se puede elegir.
 DIA_LIBRE, DIA_LLENO, DIA_NO_ATIENDE, DIA_FUERA = 'libre', 'lleno', 'no-atiende', 'fuera'
 TEXTO_ESTADO_DIA = {
     DIA_LIBRE: 'con horas libres',
@@ -1201,16 +1025,9 @@ TEXTO_ESTADO_DIA = {
 
 
 def meses_del_calendario(calendario):
-    """Cuadro del mes (lunes a domingo) para elegir un día en el perfil.
+    """Cuadro del mes para elegir un día en el perfil.
 
-    Usa SOLO lo que ya calculó el servidor en el calendario de 28 días: el navegador
-    no adivina qué días tienen horas libres.
-
-        [{'nombre': 'Noviembre 2026', 'semanas': [[None, ..., celda], ...]}, ...]
-        celda = {'fecha': date, 'numero': 30, 'estado': 'libre', 'etiqueta': 'lunes 30 ...'}
-
-    None es un hueco (día de otro mes). Solo van los meses que tocan los 28 días
-    (uno o dos). Lista vacía si no hay calendario.
+    Usa solo lo que ya calculó el servidor: el navegador no adivina qué días tienen horas.
     """
     if not calendario:
         return []
@@ -1247,10 +1064,7 @@ def meses_del_calendario(calendario):
 
 
 def proximo_horario(especialista):
-    """Texto del próximo horario libre ('Hoy 16:00', 'Mañana 9:00', 'lun 30 nov 9:00'), o ''.
-
-    Lo usan las tarjetas de la búsqueda. Solo fecha y hora: ningún dato de nadie más.
-    """
+    """Próximo horario libre ('Hoy 16:00', 'Mañana 9:00', 'lun 30 nov 9:00'), o ''."""
     libres = horarios_libres(especialista)
     if not libres:
         return ''
@@ -1265,19 +1079,15 @@ def proximo_horario(especialista):
     return f'{dia} {formato_hora(horas[0])}'
 
 
-# ===== Directorio y búsqueda de especialistas (RF-07) =====
+# Directorio y búsqueda de especialistas (RF-07)
 
-LARGO_MAX_BUSQUEDA = 100  # caracteres del campo "Nombre o especialidad"
+LARGO_MAX_BUSQUEDA = 100
 POR_PAGINA = 10
-MAX_NOMBRES_SUGERIDOS = 500  # nombres en las sugerencias del campo de texto
+MAX_NOMBRES_SUGERIDOS = 500
 
 
 def ubicaciones_publicas():
-    """Lista de (estado, ciudad, municipio) de los perfiles públicos, sin repetir.
-
-    Usa perfiles_publicos(): así no aparecen lugares de perfiles pendientes,
-    rechazados o de cuentas desactivadas. Solo pedimos esos 3 textos a la base.
-    """
+    """(estado, ciudad, municipio) de los perfiles públicos, sin repetir."""
     return list(
         perfiles_publicos().order_by('estado', 'ciudad', 'municipio')
         .values_list('estado', 'ciudad', 'municipio').distinct()
@@ -1285,10 +1095,7 @@ def ubicaciones_publicas():
 
 
 def sin_repetir_en_orden(valores):
-    """Quita vacíos y repetidos (sin importar acentos ni mayúsculas) y ordena A-Z.
-
-    Ordena por el texto sin acentos: así "Álamos" va con la A y no al final.
-    """
+    """Sin vacíos ni repetidos, A-Z sin acentos ("Álamos" va con la A)."""
     por_clave = {}
     for valor in valores:
         clave = normalizar_texto(valor)
@@ -1298,12 +1105,7 @@ def sin_repetir_en_orden(valores):
 
 
 def listas_de_ubicacion(ubicaciones, estado='', ciudad=''):
-    """Las 3 listas de los filtros en cascada Estado -> Ciudad -> Municipio.
-
-    - Estados: todos.
-    - Ciudades: solo las del estado elegido (todas si no eligió estado).
-    - Municipios: solo los de la ciudad (y estado) elegidos.
-    """
+    """Las 3 listas de los filtros en cascada Estado -> Ciudad -> Municipio."""
     def coincide(valor, elegido):
         return not elegido or normalizar_texto(valor) == normalizar_texto(elegido)
 
@@ -1315,34 +1117,26 @@ def listas_de_ubicacion(ubicaciones, estado='', ciudad=''):
 
 
 def elegir_de_la_lista(valor, opciones):
-    """Devuelve la opción tal como está en la lista, o '' si el valor no está.
-
-    Compara sin acentos ni mayúsculas: "merida" elige "Mérida".
-    """
+    """La opción tal como está en la lista, o ''. Compara sin acentos ni mayúsculas."""
     por_clave = {normalizar_texto(opcion): opcion for opcion in opciones}
     return por_clave.get(normalizar_texto(valor[:200]), '')
 
 
 def nombres_sugeridos():
-    """Nombres completos para las sugerencias del buscador, en orden alfabético.
+    """Nombres para las sugerencias del buscador.
 
-    Usa perfiles_publicos(): solo verificados con cuenta activa, los mismos del
-    directorio. Pedimos a la base SOLO nombre y apellidos (values_list), así
-    nunca llegan a la plantilla el usuario, el correo ni el teléfono.
-    dict.fromkeys() quita los nombres repetidos sin cambiar el orden.
+    values_list solo trae nombre y apellidos: nunca llegan usuario, correo ni teléfono.
     """
     filas = perfiles_publicos().order_by(
         'usuario__first_name', 'usuario__last_name', 'pk',
     ).values_list('usuario__first_name', 'usuario__last_name')
     completos = (f'{nombre} {apellidos}'.strip() for nombre, apellidos in filas)
-    # Como mucho MAX_NOMBRES_SUGERIDOS: van dentro de CADA página del buscador
+    # Van dentro de cada página del buscador
     return list(dict.fromkeys(nombre for nombre in completos if nombre))[:MAX_NOMBRES_SUGERIDOS]
 
 
 def especialidades_disponibles():
-    """Especialidades de la lista oficial más las que escribieron los especialistas
-    verificados con la opción "Otra". Primero las oficiales, en su orden; después
-    las otras, de la A a la Z."""
+    """Especialidades oficiales y luego las escritas con "Otra", de la A a la Z."""
     propias = perfiles_publicos().order_by().values_list('especialidad', flat=True).distinct()
     oficiales = {normalizar_texto(e) for e in ESPECIALIDADES}
     extras = sin_repetir_en_orden(e for e in propias if normalizar_texto(e) not in oficiales)
@@ -1354,13 +1148,10 @@ CDMX = 'ciudad de mexico'
 
 
 def terminos_de_busqueda(texto):
-    """Parte lo escrito en términos para buscar. Cada término debe aparecer en algún campo.
+    """Parte lo escrito en términos; cada término debe aparecer en algún campo.
 
-    - Sin acentos ni mayúsculas.
-    - "cdmx" y "ciudad de méxico" son un solo término (así el "de" no encuentra
-      cualquier palabra que lo contenga).
-    - Palabras vacías ("de", "la"...) se ignoran, salvo que sean lo único escrito.
-    - "oncologia" se acorta a "oncolog" para que encuentre "oncológica".
+    "cdmx" y "ciudad de méxico" son uno solo, las palabras vacías se ignoran salvo que sean
+    lo único escrito y "oncologia" se acorta para encontrar "oncológica".
     """
     limpio = normalizar_texto(texto)
     limpio = f' {limpio} '.replace(f' {CDMX} ', ' cdmx ').strip()
@@ -1380,8 +1171,7 @@ def terminos_de_busqueda(texto):
 
 
 def filtrar_por_texto(perfiles, texto):
-    """Deja los perfiles donde cada término aparece en nombre, apellido,
-    especialidad, estado, ciudad o municipio (solo ORM, sin SQL crudo)."""
+    """Cada término debe aparecer en nombre, especialidad o ubicación (solo ORM)."""
     campos = ('usuario__first_name', 'usuario__last_name', 'especialidad',
               'estado', 'ciudad', 'municipio')
     for termino in terminos_de_busqueda(texto):
@@ -1395,10 +1185,7 @@ def filtrar_por_texto(perfiles, texto):
 
 
 def lugares_sugeridos(ubicaciones):
-    """Estados y municipios para las sugerencias (grupo "Lugares").
-
-    Cada uno lleva el estado, la ciudad y el municipio que se aplican como filtro.
-    """
+    """Estados y municipios para el grupo "Lugares" de las sugerencias."""
     vistos, lugares = set(), []
     for estado, ciudad, municipio in ubicaciones:
         for nombre, clave, ciudad_f, municipio_f in (
@@ -1414,17 +1201,12 @@ def lugares_sugeridos(ubicaciones):
 
 
 def leer_filtros(datos, ubicaciones):
-    """Limpia los filtros que llegan en la dirección
-    (?q=...&estado=...&ciudad=...&municipio=...&pagina=...).
+    """Limpia los filtros de la dirección; nunca se confía en lo que escribe el usuario.
 
-    Nunca confiamos en lo que escribe el usuario:
-    - q: se recorta a 100 caracteres.
-    - estado, ciudad, municipio: en cascada. Cada uno solo se acepta si está en
-      su lista, ya limitada por el anterior (la ciudad, dentro del estado; el
-      municipio, dentro de la ciudad). Si no coincide se ignora ('' = "Todos").
-    - pagina: solo un número corto; si no, ''.
+    q se recorta a 100 caracteres; estado, ciudad y municipio solo se aceptan si están en
+    su lista en cascada; pagina solo un número corto.
     """
-    q = ' '.join(datos.get('q', '').split())[:LARGO_MAX_BUSQUEDA]  # quita espacios de más
+    q = ' '.join(datos.get('q', '').split())[:LARGO_MAX_BUSQUEDA]
 
     estados, _, _ = listas_de_ubicacion(ubicaciones)
     estado = elegir_de_la_lista(datos.get('estado', ''), estados)
@@ -1443,27 +1225,18 @@ def leer_filtros(datos, ubicaciones):
 
 
 def filtros_en_url(filtros):
-    """Convierte los filtros limpios en texto para la dirección: "q=luis&ciudad=Puebla".
-
-    urlencode codifica espacios, acentos, & y = para que nadie meta otros parámetros.
-    Solo incluye los filtros que tienen valor.
-    """
+    """Filtros con valor como texto para la dirección; urlencode evita inyectar parámetros."""
     return urlencode({clave: valor for clave, valor in filtros.items() if valor})
 
 
-# Páginas con el buscador desde las que se puede abrir un perfil.
-# ?desde=<clave> -> nombre de la ruta. Es una lista cerrada: nadie puede
-# mandar al usuario a otra dirección.
+# Lista cerrada: nadie puede mandar al usuario a otra dirección.
 ORIGENES_BUSQUEDA = {'inicio': 'inicio', 'busqueda': 'buscar_especialistas'}
 
 
 def url_regresar_a_busqueda(datos):
-    """Dirección del botón Regresar del perfil.
+    """Botón Regresar del perfil: vuelve al buscador con sus filtros, o None.
 
-    Si se llegó desde el buscador (?desde=inicio o ?desde=busqueda), vuelve a esa
-    página con sus filtros; si no, devuelve None y la plantilla usa el inicio.
-    La dirección se ARMA aquí con reverse() y filtros ya limpios: nunca usamos
-    una URL escrita por el usuario.
+    Se arma con reverse() y filtros limpios, nunca con una URL del usuario.
     """
     ruta = ORIGENES_BUSQUEDA.get(datos.get('desde'))
     if ruta is None:
@@ -1474,17 +1247,14 @@ def url_regresar_a_busqueda(datos):
 
 
 def ordenar_alfabeticamente(perfiles):
-    """Por nombre y apellido (el pk desempata para que la paginación no cambie)."""
+    """Por nombre y apellido; el pk desempata para que la paginación no cambie."""
     return perfiles.order_by('usuario__first_name', 'usuario__last_name', 'pk')
 
 
 def ordenar_por_calificacion(perfiles):
-    """"El mejor de tu ciudad" (RF-07): primero el de mayor calificación.
+    """"El mejor de tu ciudad" (RF-07): mayor promedio primero, sin reseñas al final.
 
-    Usa el promedio de las reseñas VISIBLES (resenas.con_calificacion). Los que
-    no tienen reseñas van al final (nulls_last). Si el promedio empata, primero
-    el que tiene más reseñas; después por nombre, y el pk desempata para que la
-    paginación no cambie.
+    Empates: más reseñas, luego nombre y pk para que la paginación no cambie.
     """
     return con_calificacion(perfiles).order_by(
         F('promedio').desc(nulls_last=True), F('total_resenas').desc(),
@@ -1492,8 +1262,7 @@ def ordenar_por_calificacion(perfiles):
 
 
 def url_todo_el_estado(ruta, filtros, ubicaciones):
-    """Dirección de "Buscar en todo el estado": igual que ahora pero sin ciudad
-    ni municipio. Solo existe si había un municipio elegido (si no, es None)."""
+    """"Buscar en todo el estado": sin ciudad ni municipio. None si no había municipio."""
     if not filtros['municipio']:
         return None
     estado = filtros['estado'] or next(
@@ -1507,24 +1276,18 @@ def url_todo_el_estado(ruta, filtros, ubicaciones):
 
 
 def buscar_especialistas(request):
-    """Directorio público de especialistas con filtros. No pide sesión.
+    """Directorio público de especialistas con filtros (también /especialistas/).
 
-    Es la página de inicio (/) y también vive en /especialistas/: las dos rutas
-    usan esta misma vista y plantilla.
-
-    Solo usa el ORM (icontains / iexact): Django escapa los valores, sin SQL crudo.
-    La base usa la colación utf8mb4_unicode_ci, que no distingue mayúsculas
-    ni acentos: "perez" encuentra "Pérez".
+    Solo ORM. La colación utf8mb4_unicode_ci no distingue mayúsculas ni acentos.
     """
     es_inicio = request.resolver_match.url_name == 'inicio'
-    # La búsqueda es de la interfaz del paciente: el especialista que abre "/"
-    # va a su propia pantalla de inicio.
+    # El especialista que abre "/" va a su propia pantalla de inicio.
     if es_inicio and es_especialista(request.user):
         return redirect('mi_perfil')
 
     ubicaciones = ubicaciones_publicas()
     filtros = leer_filtros(request.GET, ubicaciones)
-    # Listas de los selectores, ya limitadas por lo elegido (sirven sin JavaScript)
+    # Sirven sin JavaScript
     estados, ciudades, municipios = listas_de_ubicacion(
         ubicaciones, filtros['estado'], filtros['ciudad'])
 
@@ -1541,20 +1304,18 @@ def buscar_especialistas(request):
         perfiles = ordenar_por_calificacion(perfiles)
         titulo = f'Especialistas en {lugar}'
     else:
-        # con_calificacion: la tarjeta muestra el promedio aunque el orden sea por nombre
+        # La tarjeta muestra el promedio aunque el orden sea por nombre
         perfiles = ordenar_alfabeticamente(con_calificacion(perfiles))
         titulo = 'Especialistas'
 
-    # get_page() acepta números inválidos o fuera de rango sin fallar
     pagina = Paginator(perfiles, POR_PAGINA).get_page(filtros['pagina'] or 1)
-    # "Próximo horario" de cada tarjeta (solo los 10 de esta página)
+    # Solo los 10 de esta página
     for perfil in pagina.object_list:
         perfil.proximo_horario = proximo_horario(perfil.usuario)
-    # Filtros sin la página: se reusan en los enlaces de paginación
     sin_pagina = {campo: filtros[campo]
                   for campo in ('q', 'especialidad', 'estado', 'ciudad', 'municipio')}
     filtros_url = filtros_en_url(sin_pagina)
-    # Lo que se agrega a "Ver perfil" para que Regresar vuelva a ESTA página con todo
+    # Para que Regresar vuelva a esta página con todo
     desde = 'inicio' if es_inicio else 'busqueda'
     pagina_actual = str(pagina.number) if pagina.number > 1 else ''
     url_desde_busqueda = filtros_en_url(dict(desde=desde, **sin_pagina, pagina=pagina_actual))
@@ -1575,8 +1336,7 @@ def buscar_especialistas(request):
         'estados': estados,
         'ciudades': ciudades,
         'municipios': municipios,
-        # Para js/ubicacion.js (cascada sin recargar). Solo textos de lugares
-        # públicos; la plantilla lo escribe con json_script, sin rutas JSON.
+        # Solo lugares públicos, con json_script y sin rutas JSON.
         'ubicaciones': [list(fila) for fila in ubicaciones],
         'titulo': titulo,
         'pagina': pagina,
@@ -1585,33 +1345,26 @@ def buscar_especialistas(request):
         'hay_filtros': bool(filtros_url),
         'largo_max': LARGO_MAX_BUSQUEDA,
         'es_inicio': es_inicio,
-        # Sugerencias del campo de texto (js/sugerencias.js)
         'especialidades': ESPECIALIDADES,
         'nombres_sugeridos': nombres_sugeridos(),
-        'url_sin_filtros': request.path,  # esta misma página, sin ?q= ni ?ciudad=
+        'url_sin_filtros': request.path,
     })
 
 
 def perfil_publico_de_parametro(valor):
-    """El perfil público cuyo número viene en ?perfil=, o None.
-
-    isascii() evita dígitos raros como "²"; el largo evita números gigantes.
-    """
+    """El perfil público de ?perfil=, o None. isascii() evita "²"; el largo, números gigantes."""
     if not (valor.isascii() and valor.isdigit() and len(valor) <= 9):
         return None
     return perfiles_publicos().filter(pk=int(valor)).first()
 
 
 def es_paciente(usuario):
-    """True si la persona tiene sesión y su rol es paciente."""
+    """True si tiene sesión y su rol es paciente."""
     return usuario.is_authenticated and usuario.rol == Usuario.Rol.PACIENTE
 
 
 class PacienteRequeridoMixin(LoginRequiredMixin):
-    """Para las pantallas que son SOLO del paciente (por ejemplo, Mis citas).
-
-    Sin sesión: a Entrar con ?next=. Con otro rol: error 403.
-    """
+    """Pantallas solo del paciente. Sin sesión: a Entrar; otro rol: 403."""
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated and not es_paciente(request.user):
@@ -1623,35 +1376,21 @@ AVISO_SOLO_PACIENTES = 'Solo los pacientes pueden agendar citas.'
 
 
 class SolicitarCitaView(LoginRequiredMixin, TemplateView):
-    """Pantalla "Confirmar cita" (RF-08, CU-09).
+    """"Confirmar cita" (RF-08, CU-09). GET muestra el resumen; POST guarda la cita "solicitada".
 
-    GET  /citas/solicitar/?perfil=<número>&fecha=AAAA-MM-DD&hora=HH:MM
-         Llega desde una hora del calendario de "Agendar cita" y muestra el resumen.
-    POST /citas/solicitar/ (botón "Confirmar cita", con token CSRF)
-         Trae perfil, fecha y hora en campos ocultos y guarda la cita "solicitada".
-
-    - Sin sesión: a Entrar con ?next= y, al entrar, regresa con el mismo horario.
-    - Solo pacientes: un especialista, soporte o administrador ve un aviso y no se guarda.
-    - Límites del paciente (usuarios/citas.py, revisar_limites): 1 cita futura con el
-      mismo especialista y 3 solicitudes pendientes. Si se pasa, regresa a Agendar cita.
-    - Perfil inexistente o no verificado: 404.
-    - Nunca confiamos en lo que llega: en el GET y otra vez en el POST se revisa
-      que sea un horario libre REAL de ese especialista (próximos 28 días, que no
-      haya pasado y sin otra cita). Al guardar, la revisión se repite dentro de
-      una transacción (ver usuarios/citas.py).
-    - Código de descuento (opcional, RF-20): si no vale, se vuelve a mostrar esta
-      pantalla con el aviso y no se guarda nada. Cada código no válido cuenta para el
-      límite de intentos (usuarios/promociones.py).
+    - Sin sesión: a Entrar y regresa con el mismo horario.
+    - Solo pacientes; perfil inexistente o no verificado: 404.
+    - El horario se revisa en el GET, en el POST y otra vez dentro de la transacción
+    (usuarios/citas.py), junto con los límites del paciente.
+    - Un código no válido no guarda nada y cuenta para el límite de intentos.
     """
 
     template_name = 'usuarios/confirmar_cita.html'
 
     def pantalla(self, perfil, fecha, hora, form, status=200, codigo_aplicado=None):
-        """La pantalla "Confirmar cita" con el resumen y el formulario.
-        codigo_aplicado: el código que pasó "Aplicar código" (para mostrar su beneficio)."""
+        """Resumen y formulario. codigo_aplicado: el que pasó "Aplicar código"."""
         respuesta = self.render_to_response(self.get_context_data(
             perfil=perfil, fecha=fecha, hora=hora, form=form, codigo_aplicado=codigo_aplicado,
-            # Los campos ocultos del formulario (los mismos formatos que en la dirección)
             fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
             url_agendar=reverse('agendar_cita', args=[perfil.pk]),
         ))
@@ -1659,16 +1398,14 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
         return respuesta
 
     def leer_horario(self, datos):
-        """(perfil, fecha, hora) de la dirección o del formulario. Perfil inválido: 404.
-        fecha y hora quedan en None si no tienen el formato correcto."""
+        """(perfil, fecha, hora) de la dirección o del formulario. Perfil inválido: 404."""
         perfil = perfil_publico_de_parametro(datos.get('perfil', ''))
         if perfil is None:
             raise Http404
         return perfil, leer_fecha(datos.get('fecha')), leer_hora(datos.get('hora'))
 
     def handle_no_permission(self):
-        """Sin sesión. Con GET, Django ya regresa a la misma dirección después de entrar.
-        Con POST, la dirección no trae el horario: lo armamos con los datos del formulario."""
+        """Con POST la dirección no trae el horario: se arma con los datos del formulario."""
         if self.request.method == 'POST':
             perfil = perfil_publico_de_parametro(self.request.POST.get('perfil', ''))
             fecha = leer_fecha(self.request.POST.get('fecha'))
@@ -1709,10 +1446,9 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
             messages.info(request, AVISO_SOLO_PACIENTES)
             return redirect(url_agendar)
         form = CodigoCitaForm(request.POST)
-        form.is_valid()  # siempre es válido: el campo es opcional y solo se limpia
+        form.is_valid()  # el campo es opcional y solo se limpia
         codigo = form.cleaned_data.get('codigo', '')
-        # Botón "Aplicar código": solo revisa el código y muestra su beneficio y a
-        # quién va dirigido. No guarda la cita (eso lo hace "Confirmar cita").
+        # "Aplicar código" solo muestra el beneficio; no guarda la cita.
         solo_aplicar = request.POST.get('accion') == 'aplicar'
         try:
             if fecha is None or hora is None:
@@ -1721,10 +1457,9 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
                 form.add_error('codigo', 'Escribe un código para aplicarlo.')
                 return self.pantalla(perfil, fecha, hora, form)
             if codigo:
-                # Revisa el código y cuenta el intento si no vale (límite por cuenta)
+                # Cuenta el intento si no vale
                 descuento = revisar_codigo(request.user, codigo, perfil.usuario, fecha)
                 if solo_aplicar:
-                    # El campo muestra el código limpio (sin espacios y en mayúsculas)
                     return self.pantalla(perfil, fecha, hora, CodigoCitaForm({'codigo': codigo}),
                                          codigo_aplicado=descuento)
             cita = agendar(request.user, perfil, fecha, hora, codigo=codigo)
@@ -1757,31 +1492,20 @@ class SolicitarCitaView(LoginRequiredMixin, TemplateView):
 AVISO_PACIENTE_OCUPADO = 'Ya tienes otra cita a esa hora. Elige otro horario.'
 
 
-# ===== Mis citas del paciente (RF-08, CU-10) =====
+# Mis citas del paciente (RF-08, CU-10)
 
 class MisCitasView(PacienteRequeridoMixin, TemplateView):
-    """Citas del paciente en tres secciones:
-    - Próximas: solicitadas y confirmadas que no han pasado (de la más cercana a la más lejana).
-    - Canceladas y rechazadas: las futuras con esos estados.
-    - Anteriores: las que ya pasaron, con cualquier estado (de la más reciente a la más vieja).
-
-    Solo las de request.user (no hay número de paciente en la dirección).
-    Del especialista se muestra solo el nombre.
-    """
+    """Citas de request.user en tres secciones. Del especialista solo se muestra el nombre."""
 
     template_name = 'usuarios/mis_citas.html'
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
         ahora = agenda.ahora_local()
-        # select_related('resena'): trae la reseña de cada cita (si tiene) en la misma consulta
         citas = list(Cita.objects.filter(paciente=self.request.user)
                      .select_related('especialista', 'resena', 'codigo').order_by('fecha_hora'))
 
-        # "Elegir otro horario" (rechazadas) y "Reprogramar" (futuras solicitadas o
-        # confirmadas) llevan al calendario del especialista. Las direcciones se ARMAN
-        # aquí con reverse() y solo si su perfil sigue siendo público (verificado y
-        # cuenta activa); si no, no hay calendario que mostrar y no aparecen.
+        # Solo si el perfil sigue siendo público; si no, no hay calendario que mostrar.
         perfil_de = dict(perfiles_publicos()
                          .filter(usuario_id__in={c.especialista_id for c in citas})
                          .values_list('usuario_id', 'pk'))
@@ -1795,8 +1519,7 @@ class MisCitasView(PacienteRequeridoMixin, TemplateView):
             cita.url_reprogramar = None
             if cita.puede_reprogramarse(ahora) and es_publico:
                 cita.url_reprogramar = reverse('reprogramar_cita', args=[cita.pk])
-            # Reseña (RF-10): "Calificar" en las completadas sin reseña; si ya la
-            # calificó, cita.mi_resena trae sus estrellas. getattr da None si no tiene.
+            # getattr da None si no tiene reseña.
             cita.mi_resena = getattr(cita, 'resena', None)
             cita.url_calificar = None
             if cita.estado == Cita.Estado.COMPLETADA and cita.mi_resena is None:
@@ -1814,18 +1537,14 @@ class MisCitasView(PacienteRequeridoMixin, TemplateView):
 
 @require_POST
 def cancelar_cita(request, pk):
-    """Botón "Cancelar cita" de Mis citas. Solo POST (con token CSRF).
-
-    Busca la cita ENTRE LAS DEL PACIENTE: la de otra persona da 404.
-    Solo se cancelan las solicitadas o confirmadas que no han pasado.
-    """
+    """"Cancelar cita". Solo POST; la cita de otra persona da 404."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('mis_citas'))
     if not es_paciente(request.user):
         raise PermissionDenied
     cita = get_object_or_404(Cita.objects.select_related('paciente', 'especialista'),
                              pk=pk, paciente=request.user)
-    # Cancelar y avisar al especialista van juntos: o pasan los dos o ninguno
+    # Cancelar y avisar van juntos: o pasan los dos o ninguno
     with transaction.atomic():
         cancelada = cita.cancelar(agenda.ahora_local())
         if cancelada:
@@ -1839,12 +1558,9 @@ def cancelar_cita(request, pk):
 
 
 class CalificarCitaView(PacienteRequeridoMixin, TemplateView):
-    """"Calificar" una cita de Mis citas (RF-10). GET muestra el formulario; POST guarda.
+    """"Calificar" una cita (RF-10). La de otra persona da 404.
 
-    - Sin sesión: a Entrar y después regresa aquí. Otro rol: 403.
-    - Busca la cita ENTRE LAS DEL PACIENTE: la de otra persona da 404.
-    - Solo citas completadas y sin reseña; si no, regresa a Mis citas con un aviso.
-      Al guardar se revisa otra vez dentro de una transacción (resenas.calificar).
+    Solo completadas y sin reseña; al guardar se revisa otra vez en una transacción.
     """
 
     template_name = 'usuarios/calificar_cita.html'
@@ -1854,7 +1570,7 @@ class CalificarCitaView(PacienteRequeridoMixin, TemplateView):
                                  pk=self.kwargs['pk'], paciente=self.request.user)
 
     def aviso_si_no_se_puede(self, cita):
-        """Texto del aviso si la cita no se puede calificar; None si sí se puede."""
+        """Aviso si la cita no se puede calificar; None si sí."""
         if Resena.objects.filter(cita=cita).exists():
             return 'Ya calificaste esta cita.'
         if cita.estado != Cita.Estado.COMPLETADA:
@@ -1888,7 +1604,7 @@ class CalificarCitaView(PacienteRequeridoMixin, TemplateView):
             messages.info(request, 'Esta cita ya no se puede calificar.')
             return redirect('mis_citas')
         except LimiteDeResenas as limite:
-            # Límite anti-spam (usuarios/limites.py): lo que escribió se queda en el formulario
+            # Lo que escribió se queda en el formulario
             form.add_error(None, str(limite))
             respuesta = self.mostrar(cita, form)
             respuesta.status_code = 429
@@ -1897,15 +1613,10 @@ class CalificarCitaView(PacienteRequeridoMixin, TemplateView):
         return redirect(f"{reverse('mis_citas')}#cita-{cita.pk}")
 
 
-# ===== Pestaña "Citas" del especialista (RF-15, CU-17) =====
+# Pestaña "Citas" del especialista (RF-15, CU-17)
 
 class CitasEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
-    """Tres secciones, solo con citas de request.user (no hay número de especialista
-    en la dirección). Del paciente solo se muestra el nombre: nunca correo ni teléfono.
-    - Solicitudes pendientes (futuras): Confirmar, Rechazar, Reprogramar.
-    - Próximas confirmadas (futuras): Reprogramar, Cancelar.
-    - Por marcar como completadas: confirmadas cuya hora ya terminó.
-    """
+    """Citas de request.user en tres secciones. Del paciente solo el nombre, nunca correo ni teléfono."""
 
     template_name = 'usuarios/citas_especialista.html'
 
@@ -1918,7 +1629,7 @@ class CitasEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
         contexto.update(
             solicitudes=[c for c in citas if c.estado == Cita.Estado.SOLICITADA],
             confirmadas=[c for c in citas if c.estado == Cita.Estado.CONFIRMADA],
-            # "Ya terminó" = empezó hace una hora o más (igual que Cita.puede_completarse)
+            # Igual que Cita.puede_completarse
             por_completar=mias.filter(
                 estado=Cita.Estado.CONFIRMADA,
                 fecha_hora__lte=ahora - agenda.DURACION_CITA).order_by('fecha_hora'),
@@ -1926,7 +1637,7 @@ class CitasEspecialistaView(EspecialistaRequeridoMixin, TemplateView):
         return contexto
 
 
-# accion de la dirección -> (método de Cita, mensaje si sale bien, mensaje si no)
+# acción -> (método de Cita, mensaje si sale bien, mensaje si no)
 ACCIONES_ESPECIALISTA = {
     'confirmar': ('confirmar', 'Confirmaste la cita con {paciente} del {cuando}.',
                   'Esta cita ya no se puede confirmar: ya pasó o ya no está solicitada.'),
@@ -1943,12 +1654,10 @@ ACCIONES_ESPECIALISTA = {
 
 @require_POST
 def responder_cita(request, pk, accion):
-    """Botones Confirmar, Rechazar, Cancelar y Marcar como completada de la pestaña
-    Citas. Solo POST (con token CSRF).
+    """Botones de la pestaña Citas. Solo POST.
 
-    Busca la cita ENTRE LAS DEL ESPECIALISTA: la de otro da 404. La acción viene
-    de una lista cerrada (otra palabra también da 404). El modelo revisa el estado
-    y la fecha dentro de una transacción (Cita._cambiar_estado).
+    Cita ajena o acción fuera de la lista: 404. El modelo revisa estado y fecha en una
+    transacción.
     """
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('citas_especialista'))
@@ -1959,7 +1668,7 @@ def responder_cita(request, pk, accion):
     cita = get_object_or_404(Cita.objects.select_related('paciente', 'especialista'),
                              pk=pk, especialista=request.user)
     metodo, texto_bien, texto_no = ACCIONES_ESPECIALISTA[accion]
-    # Cambiar el estado y avisar al paciente van juntos (notificaciones.py)
+    # Cambiar el estado y avisar al paciente van juntos
     with transaction.atomic():
         hecho = getattr(cita, metodo)(agenda.ahora_local())
         if hecho:
@@ -1972,14 +1681,8 @@ def responder_cita(request, pk, accion):
     return redirect('citas_especialista')
 
 
-# ===== Reprogramar una cita (RF-08, CU-10) =====
-#
-# Cuatro pantallas, dos por cada lado:
-#   Paciente:     /mis-citas/<n>/reprogramar/            calendario ("Agendar cita" en modo reprogramar)
-#                 /mis-citas/<n>/reprogramar/confirmar/  "Antes" y "Ahora" + Confirmar cambio (POST)
-#   Especialista: /citas/<n>/reprogramar/                calendario de su propio horario
-#                 /citas/<n>/reprogramar/confirmar/      "Antes" y "Ahora" + Confirmar cambio (POST)
-# Las reglas están en usuarios/citas.py (revisar_reprogramar y reprogramar).
+# Reprogramar (RF-08, CU-10): calendario y confirmación para paciente y especialista.
+# Las reglas están en usuarios/citas.py.
 
 AVISO_NO_REPROGRAMABLE = 'Esta cita ya no se puede reprogramar: ya pasó o ya no está activa.'
 AVISO_MISMO_HORARIO = 'Esa ya es la hora de la cita. Elige otra.'
@@ -1990,18 +1693,14 @@ AVISO_CODIGO_QUITADO = ('Se quitó el código de descuento {codigo} de la cita: 
 
 
 class ReprogramarMixin(LoginRequiredMixin):
-    """Lo que comparten las pantallas de reprogramar del paciente y del especialista.
+    """Común a reprogramar del paciente y del especialista.
 
-    - Sin sesión: a Entrar con ?next= y, al entrar, regresa al calendario de la cita.
-    - Con otro rol: error 403.
-    - La cita se busca ENTRE LAS DEL USUARIO CON SESIÓN (campo_dueno). Aunque el
-      número venga en la dirección, la cita de otra persona da 404.
-    - Solo citas futuras solicitadas o confirmadas; si no, regresa a la lista con aviso.
+    La cita se busca entre las del usuario (campo_dueno): la de otra persona da 404.
     """
 
-    por = ''              # Cita.ReprogramadaPor.PACIENTE o .ESPECIALISTA
-    campo_dueno = ''      # 'paciente' o 'especialista'
-    ruta_lista = ''       # a dónde regresa: Mis citas o Citas
+    por = ''
+    campo_dueno = ''
+    ruta_lista = ''
     ruta_calendario = ''
     ruta_confirmar = ''
 
@@ -2014,7 +1713,7 @@ class ReprogramarMixin(LoginRequiredMixin):
         return super().dispatch(request, *args, **kwargs)
 
     def handle_no_permission(self):
-        """Sin sesión. Con POST, la dirección no sirve para regresar: usamos el calendario."""
+        """Con POST la dirección no sirve para regresar: se usa el calendario."""
         if self.request.method == 'POST':
             return redirect_to_login(reverse(self.ruta_calendario, args=[self.kwargs['pk']]))
         return super().handle_no_permission()
@@ -2025,7 +1724,7 @@ class ReprogramarMixin(LoginRequiredMixin):
             pk=self.kwargs['pk'], **{self.campo_dueno: self.request.user})
 
     def datos_extra(self, cita):
-        """Datos de más para la plantilla. None si ya no se puede reprogramar."""
+        """Datos extra para la plantilla. None si ya no se puede reprogramar."""
         return {}
 
     def revisar_cita(self, cita):
@@ -2040,23 +1739,21 @@ class ReprogramarMixin(LoginRequiredMixin):
         return extra, None
 
     def url_hora(self, cita, fecha, hora):
-        """/…/reprogramar/confirmar/?fecha=2026-11-30&hora=09:00 (datos armados aquí)."""
+        """/…/reprogramar/confirmar/?fecha=2026-11-30&hora=09:00"""
         datos = {'fecha': fecha.isoformat(), 'hora': f'{hora:%H:%M}'}
         return (f"{reverse(self.ruta_confirmar, args=[cita.pk])}?"
                 f"{urlencode(datos, safe=':')}")
 
 
 class ReprogramarCalendarioMixin(ReprogramarMixin, TemplateView):
-    """Calendario para elegir la hora nueva. La propia cita no tapa horas para sí
-    misma, y la hora que ya tiene no se puede elegir (ver armar_calendario)."""
+    """Calendario para elegir la hora nueva."""
 
     def get(self, request, *args, **kwargs):
         cita = self.cita_del_usuario()
         extra, respuesta = self.revisar_cita(cita)
         if respuesta:
             return respuesta
-        # Cuatro estados, igual que Agendar cita. La propia cita no tapa horas para sí
-        # misma, y la hora que ya tiene se ve "Reservada" (no se puede volver a elegir).
+        # La propia cita no tapa horas y su hora actual se ve "Reservada".
         actual = cita.fecha_hora_local
         calendario = armar_calendario(
             cita.especialista, lambda fecha, hora: self.url_hora(cita, fecha, hora),
@@ -2068,12 +1765,11 @@ class ReprogramarCalendarioMixin(ReprogramarMixin, TemplateView):
 
 
 class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
-    """GET:  muestra "Antes" y "Ahora" (si la hora nueva pasa todas las reglas).
-    POST: botón "Confirmar cambio" (con token CSRF): reprograma dentro de una transacción.
-    La fecha y la hora nuevas se leen con formato estricto y se revisan en el servidor
-    las dos veces; nunca confiamos en lo que llega.
-    Código de descuento: si la fecha nueva queda fuera de su vigencia, el GET avisa
-    que se quitará (así la persona decide antes de confirmar) y el POST lo quita."""
+    """GET muestra "Antes" y "Ahora"; POST reprograma en una transacción.
+
+    La fecha y la hora se revisan las dos veces. Si el código queda fuera de vigencia, el
+    GET lo avisa y el POST lo quita.
+    """
 
     template_name = 'usuarios/confirmar_reprogramar.html'
     aviso_paciente_ocupado = ''
@@ -2082,8 +1778,7 @@ class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
         raise NotImplementedError
 
     def avisar(self, error, cita):
-        """Mensaje según lo que falló. Si la cita ya no se puede, a la lista; si no,
-        de regreso al calendario para elegir otra hora."""
+        """Si la cita ya no se puede, a la lista; si no, al calendario para elegir otra hora."""
         if isinstance(error, CitaNoReprogramable):
             messages.info(self.request, AVISO_NO_REPROGRAMABLE)
             return redirect(self.ruta_lista)
@@ -2118,7 +1813,6 @@ class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
             cita=cita, antes=cita.fecha_hora, nueva=nueva,
             por_paciente=self.por == Cita.ReprogramadaPor.PACIENTE,
             codigo_fuera=codigo_fuera_de_vigencia(cita, fecha),
-            # Los campos ocultos del formulario (los mismos formatos que en la dirección)
             fecha_iso=fecha.isoformat(), hora_iso=f'{hora:%H:%M}',
             url_confirmar=reverse(self.ruta_confirmar, args=[cita.pk]),
             url_lista=reverse(self.ruta_lista), **extra))
@@ -2143,7 +1837,7 @@ class ReprogramarConfirmarMixin(ReprogramarMixin, TemplateView):
 
 
 class ReprogramarPacienteMixin(ReprogramarMixin):
-    """Lado del paciente: solo sus citas. Queda "solicitada" y aplican sus límites."""
+    """Lado del paciente: queda "solicitada" y aplican sus límites."""
 
     por = Cita.ReprogramadaPor.PACIENTE
     campo_dueno = 'paciente'
@@ -2155,7 +1849,7 @@ class ReprogramarPacienteMixin(ReprogramarMixin):
         return es_paciente(usuario)
 
     def datos_extra(self, cita):
-        """El perfil público del especialista (para el resumen). None si ya no es público."""
+        """Perfil público del especialista. None si ya no es público."""
         perfil = perfiles_publicos().filter(usuario=cita.especialista).first()
         return None if perfil is None else {'perfil': perfil}
 
@@ -2175,8 +1869,7 @@ class ReprogramarCitaConfirmarView(ReprogramarPacienteMixin, ReprogramarConfirma
 
 
 class ReprogramarEspecialistaMixin(ReprogramarMixin):
-    """Lado del especialista: solo sus citas. Queda "confirmada"; los límites del
-    paciente no aplican, pero el paciente no puede quedar con dos citas a la misma hora."""
+    """Lado del especialista: queda "confirmada"; el paciente no puede quedar con dos citas a la misma hora."""
 
     por = Cita.ReprogramadaPor.ESPECIALISTA
     campo_dueno = 'especialista'
@@ -2201,7 +1894,7 @@ class ReprogramarCitaEspecialistaConfirmarView(ReprogramarEspecialistaMixin,
 
 
 class CambiarContrasenaView(PasswordChangeView):
-    """Ya exige sesión iniciada y mantiene la sesión abierta tras el cambio."""
+    """Mantiene la sesión abierta tras el cambio."""
 
     template_name = 'usuarios/cambiar_contrasena.html'
     form_class = CambiarContrasenaForm
@@ -2224,7 +1917,7 @@ class EliminarCuentaView(LoginRequiredMixin, FormView):
 
     def form_valid(self, form):
         usuario = self.request.user
-        logout(self.request)  # primero se cierra la sesión
-        usuario.delete()      # se borran la cuenta y su perfil al instante (RNF-15)
+        logout(self.request)
+        usuario.delete()      # RNF-15
         messages.success(self.request, 'Tu cuenta se eliminó.')
         return redirect('inicio')

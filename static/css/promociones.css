@@ -1,15 +1,10 @@
-/*
- * Promociones (RF-19, RF-20): panel de Marketing y "Mis promociones".
- * Archivo propio para no tocar estilos.css. Usa los colores de :root.
- * Las tarjetas reusan .citas y .cita de estilos.css.
- */
+/* Promociones (RF-19, RF-20). Las tarjetas reusan .citas y .cita de estilos.css. */
 
-/* El código, más visible que el resto del texto */
 .codigo-nombre { font-weight: 600; letter-spacing: 1px; }
 .codigo-dato { font-size: 0.875rem; }
 
-/* Estado con texto Y estilo de borde distinto (no solo color):
-   propuesto = guiones, aceptado = línea continua gruesa, rechazado = puntos */
+/* Texto y borde distinto, no solo color: propuesto = guiones, aceptado = línea gruesa,
+   rechazado = puntos */
 .estado-codigo {
   display: inline-flex;
   align-items: center;
@@ -29,8 +24,7 @@
 
 /* ===== Pestañas con conteo: Propuestos (2) ... (bajan de renglón si no caben) ===== */
 .pestanas-codigos { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-/* Al llegar por #codigos: un poco de aire arriba (en escritorio, html ya deja
-   espacio para la barra fija con scroll-padding-top) */
+/* En escritorio html ya deja espacio para la barra fija (scroll-padding-top) */
 #codigos { scroll-margin-top: 12px; }
 .pestana-codigo {
   display: inline-flex;
@@ -45,7 +39,7 @@
   font-weight: 500;
   text-decoration: none;
 }
-/* Pestaña actual: borde grueso, negritas y subrayado (no solo color) */
+/* Borde grueso, negritas y subrayado: no solo color */
 .pestana-codigo[aria-current="page"] {
   background: var(--blanco);
   border: 3px solid var(--oscuro);
@@ -77,13 +71,10 @@
 .codigo-pasos { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 8px; }
 .codigo-paso p { margin: 0 0 2px; }
 
-/* Resumen del código aplicado en "Confirmar cita" */
 .codigo-aplicado { border-left: 4px solid #14532D; }
 
-/* Vigencia de un código aceptado: "Vigente", "Empieza el...", "Vencido" (texto) */
 .vigencia-codigo { font-size: 0.875rem; font-weight: 600; }
 
-/* Formulario "Nuevo código" dentro de una tarjeta azul claro: controles en blanco */
 .marketing-form .campo label { color: var(--oscuro); }
 .marketing-form .campo input:not([type="checkbox"]),
 .marketing-form .campo select { background: var(--blanco); border: 1px solid var(--azul-medio); }
@@ -92,7 +83,6 @@
 .marketing-form .campo input:focus-visible,
 .marketing-form .campo select:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
 
-/* Vigencia: "desde" y "hasta" en la misma fila; en pantallas muy angostas, una abajo de otra */
 .marketing-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 340px) {
   .marketing-fechas { grid-template-columns: 1fr; }

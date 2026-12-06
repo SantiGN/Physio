@@ -1,18 +1,7 @@
-"""Página "Notificaciones" (RF-12). Las reglas están en usuarios/notificaciones.py.
+"""Página "Notificaciones" (RF-12); las reglas están en usuarios/notificaciones.py.
 
-Rutas (usuarios/urls.py):
-  /notificaciones/                 la lista, la más nueva primero       'notificaciones'
-  /notificaciones/<n>/             abre un aviso: lo marca como leído
-                                   y lleva a lo que corresponde        'abrir_notificacion'
-  /notificaciones/marcar-leidas/   "Marcar todas como leídas" (POST)   'marcar_notificaciones'
-
-Seguridad:
-- Todas piden sesión. Sin sesión, Django manda a Entrar y luego regresa aquí.
-- Cada quien ve y abre SOLO sus avisos: el de otra persona da 404 (se busca
-  con usuario=request.user, igual que si no existiera).
-- "Marcar todas como leídas" es solo POST con token CSRF.
-- El enlace de cada aviso lo arma el servidor (notificaciones.enlace_de), nunca
-  viene de la dirección ni de la base como texto.
+Cada quien ve y abre solo sus avisos (el de otra persona da 404). El enlace lo arma el
+servidor, nunca viene de la dirección.
 """
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -38,8 +27,7 @@ def mis_notificaciones(usuario):
 
 @method_decorator(never_cache, name='dispatch')
 class NotificacionesView(LoginRequiredMixin, TemplateView):
-    """La lista de avisos del usuario, 20 por página. Las no leídas llevan la
-    etiqueta "Nueva" y un borde grueso (no solo color)."""
+    """Avisos del usuario, 20 por página. Las no leídas llevan "Nueva" y borde grueso, no solo color."""
 
     template_name = 'notificaciones/lista.html'
 
@@ -61,12 +49,7 @@ class NotificacionesView(LoginRequiredMixin, TemplateView):
 @login_required
 @require_GET
 def abrir_notificacion(request, pk):
-    """Marca el aviso como leído y lleva a lo que corresponde (cita, chat, perfil...).
-
-    Solo los avisos de request.user: el de otra persona da 404.
-    Marcar como leído al abrir es como abrir una conversación del chat: solo
-    cambia un aviso propio y no borra nada.
-    """
+    """Marca el aviso como leído y lleva a lo que corresponde. El de otra persona da 404."""
     aviso = get_object_or_404(Notificacion.objects.select_related('usuario', 'codigo'),
                               pk=pk, usuario=request.user)
     if not aviso.leida:
@@ -76,7 +59,7 @@ def abrir_notificacion(request, pk):
 
 @require_POST
 def marcar_todas_leidas(request):
-    """Botón "Marcar todas como leídas". Solo POST (con token CSRF) y solo las suyas."""
+    """"Marcar todas como leídas". Solo POST y solo las suyas."""
     if not request.user.is_authenticated:
         return redirect_to_login(reverse('notificaciones'))
     cambiadas = mis_notificaciones(request.user).filter(leida=False).update(leida=True)

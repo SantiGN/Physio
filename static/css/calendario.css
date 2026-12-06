@@ -1,16 +1,8 @@
-/* Calendario completo (Reprogramar): la tarjeta "Elige un día y una hora"
-   se queda pegada arriba mientras se baja por los días, así no hace falta mover la página
-   al elegir una hora.
-   Va en un archivo aparte de estilos.css para poder cargarlo con versión (?v=...) desde
-   includes/calendario.html sin tocar base.html: si el navegador guardó un estilos.css
-   viejo, este archivo igual llega nuevo. Usa las variables de color de estilos.css.
-   - En el teléfono la barra de arriba no es fija: la tarjeta se pega a 8 px del borde.
-   - z-index 20: menor que la barra (30) y las pestañas (29), así nunca tapa el menú.
-   - La sombra separa la tarjeta de las horas que pasan por debajo.
-   Sticky solo funciona dentro de su contenedor: la tarjeta y los 28 días están dentro
-   del mismo <section class="calendario-completo">, y ningún contenedor (main, body,
-   html) tiene overflow ni transform. */
-.calendario-completo { --alto-tarjeta-cita: 184px; } /* lo que mide la tarjeta, más un margen */
+/* Calendario completo (Reprogramar). Archivo aparte para cargarlo con su propia versión
+   aunque el navegador guarde un estilos.css viejo.
+   z-index 20: menor que la barra (30) y las pestañas (29), así nunca tapa el menú.
+   sticky solo funciona si ningún contenedor (main, body, html) tiene overflow ni transform. */
+.calendario-completo { --alto-tarjeta-cita: 184px; }
 .tarjeta-cita-fija {
   position: -webkit-sticky; /* Safari viejo */
   position: sticky;
@@ -19,31 +11,24 @@
   box-shadow: 0 4px 12px rgba(10, 29, 54, 0.45);
 }
 
-/* Espacio al final: cuando la lista termina, la tarjeta sube con ella y quedaría encima
-   de la última fila de horas; este hueco del alto de la tarjeta lo evita. Solo cuando la
-   tarjeta se ve (sin JavaScript o sin horario no hay tarjeta y no hace falta el hueco). */
+/* Hueco del alto de la tarjeta para que no quede encima de la última fila de horas. */
 .calendario-completo:has(.tarjeta-cita-fija:not([hidden]))::after {
   content: '';
   display: block;
   height: var(--alto-tarjeta-cita);
 }
 
-/* Con el teclado (Tab), la hora enfocada no queda escondida debajo de la tarjeta */
+/* Con Tab, la hora enfocada no queda escondida debajo de la tarjeta */
 .calendario-completo .boton-hora { scroll-margin-top: calc(var(--alto-tarjeta-cita) + 16px); }
 
-/* ===== Guía de Agendar cita y del perfil del especialista =====
-   Lo pidió el profesor: la leyenda explica cada estado y la tarjeta trae los pasos.
-   Agendar cita (includes/calendario_agendar.html) y el "Calendario disponible" del
-   perfil (que también carga este archivo). Reprogramar se ve igual que antes.
-   Las reglas de .calendario-completo y .tarjeta-cita-fija no tocan el perfil: ahí no
-   existen esas clases. */
+/* Guía de Agendar cita y del perfil: la leyenda explica cada estado y la tarjeta trae
+   los pasos. No afecta a Reprogramar. */
 
-/* Leyenda: el nombre del estado y, debajo, su explicación en letra más chica */
 .leyenda-explicada li { align-items: flex-start; }
 .leyenda-texto { display: flex; flex-direction: column; gap: 2px; font-weight: 500; }
 .leyenda-explicacion { color: var(--azul-claro); font-size: 0.8125rem; font-weight: 400; line-height: 1.35; }
 
-/* Tarjeta: pasos numerados, compactos para que la tarjeta pegada no tape demasiado */
+/* Compactos para que la tarjeta pegada no tape demasiado */
 .tarjeta-cita-pasos {
   margin: 0 0 8px;
   padding-left: 1.25em;
@@ -51,11 +36,9 @@
   line-height: 1.45;
 }
 .tarjeta-cita-guia .tarjeta-cita-nota { margin-bottom: 4px; }
-/* Enlaces "entrar" y "registrarte": crema y en negritas sobre el fondo oscuro */
 .tarjeta-cita-nota a { color: var(--crema); font-weight: 600; }
-/* Escritorio: la barra de arriba sí es fija (48 px al bajar) y, con sesión, las pestañas
-   van debajo (hasta 101 px). La tarjeta se pega justo debajo; cuando las pestañas se
-   esconden al bajar (barra-menu-oculto), sube a 56 px. */
+/* En escritorio la barra es fija: la tarjeta se pega debajo de barra y pestañas, y sube
+   cuando las pestañas se esconden (barra-menu-oculto). */
 @media (min-width: 900px) {
   .tarjeta-cita-fija { top: 56px; transition: top 0.25s ease; }
   body:has(.barra-rol):not(.barra-menu-oculto) .tarjeta-cita-fija { top: 109px; }
@@ -65,10 +48,8 @@
   .tarjeta-cita-fija { transition: none; }
 }
 
-/* ===== Agendar cita (includes/calendario_agendar.html) =====
-   Teléfono primero: una columna con los días, la leyenda y, pegada abajo, la barra corta
-   de la cita. La barra es sticky: al llegar al final se queda en su lugar y no tapa el pie.
-   .agendar-panel usa display: contents para que la barra pueda acompañar toda la página. */
+/* Agendar cita, teléfono primero. La barra corta es sticky para no tapar el pie;
+   .agendar-panel usa display: contents para que acompañe toda la página. */
 .calendario-agendar { display: flex; flex-direction: column; }
 .agendar-panel { display: contents; }
 .agendar-leyenda { order: 1; margin: 8px 0 12px; }
@@ -78,7 +59,6 @@
 .agendar-leyenda .leyenda-explicacion { font-size: 0.75rem; }
 .agendar-duracion { margin: 0; color: var(--azul-claro); font-size: 0.8125rem; }
 
-/* Días: los mismos de siempre, con menos aire; los que no tienen horarios, en un renglón */
 .calendario-agendar .calendario-seccion { padding: 14px 0; }
 .calendario-agendar .calendario-fecha { margin-bottom: 8px; font-size: 1.125rem; }
 .calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) {
@@ -87,10 +67,9 @@
 .calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) .calendario-fecha { margin: 0; font-size: 1rem; }
 .calendario-agendar .dia-no-atiende,
 .calendario-agendar .dia-sin-horas { display: flex; align-items: center; flex-shrink: 0; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 0.8125rem; }
-/* "Sin horarios": la misma etiqueta, sin rayas ni borde punteado (en la leyenda significan otra cosa) */
+/* Sin rayas ni borde punteado: en la leyenda significan otra cosa */
 .calendario-agendar .dia-sin-horas { background: rgba(10, 29, 54, 0.45); font-style: normal; font-weight: 600; }
 
-/* Barra corta: cita elegida y botón; debajo, el aviso en una línea. Sin los pasos */
 .calendario-agendar .tarjeta-cita {
   position: -webkit-sticky;
   position: sticky;
@@ -119,19 +98,16 @@
 
 /* Computadora: días en columnas y panel angosto a la derecha, fijo al bajar */
 @media (min-width: 900px) {
-  /* Contenedor muy ancho, con margen a los lados cuando la pantalla es menor */
   body.pagina-ancha.pagina-agendar { --ancho-pagina: 1500px; }
   body.pagina-agendar .contenedor { padding-left: 32px; padding-right: 32px; }
-  /* La separación entre columnas llega a 48 px; en ventanas angostas se reduce */
   .calendario-agendar { --separacion: clamp(24px, 3.5vw, 48px); display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--separacion); align-items: start; }
   .calendario-agendar > .perfil-vacio { grid-column: 1 / -1; }
-  /* Cabecera más baja: el panel completo cabe antes en la pantalla de una portátil */
+  /* Cabecera más baja: el panel cabe antes en la pantalla de una portátil */
   body.pagina-agendar .contenedor { padding-top: 20px; }
   body.pagina-agendar .pantalla-titulo { margin-bottom: 10px; }
   body.pagina-agendar .agendar-resumen { margin-bottom: 12px; padding: 10px 16px; line-height: 1.35; }
   body.pagina-agendar .agendar-resumen .agendar-resumen-precio { margin-top: 0; }
   .agendar-dias { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--separacion); align-items: start; }
-  /* 16 px arriba y abajo: 32 px entre una fila de días y la siguiente */
   .calendario-agendar .calendario-seccion,
   .calendario-agendar .calendario-seccion:has(> .dia-no-atiende, > .dia-sin-horas) { padding: 16px 0; }
   .calendario-agendar .calendario-fecha { margin-bottom: 14px; }
@@ -143,7 +119,7 @@
     position: sticky;
     top: 56px;
     max-height: calc(100vh - 64px);
-    overflow-y: auto; /* solo si la ventana es muy baja */
+    overflow-y: auto;
     transition: top 0.25s ease;
   }
   body:has(.barra-rol):not(.barra-menu-oculto) .agendar-panel { top: 109px; max-height: calc(100vh - 117px); }
@@ -165,7 +141,7 @@
 @media (min-width: 900px) and (prefers-reduced-motion: reduce) {
   .agendar-panel { transition: none; }
 }
-/* Pantallas grandes: 3 columnas de días (en 1366 px se quedan 2, con más aire) */
+/* 3 columnas (en 1366 px se quedan 2, con más aire) */
 @media (min-width: 1500px) {
   .agendar-dias { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

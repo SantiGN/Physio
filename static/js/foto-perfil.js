@@ -1,7 +1,4 @@
-/* Foto de perfil (Mi perfil): vista previa antes de guardar.
-   "Cambiar foto" es la etiqueta del campo de archivo (funciona con Tab, Enter y Espacio).
-   Al elegir un archivo, la foto se ve en el cuadro y aparece "Guardar foto".
-   Esto solo ayuda a ver la foto: el servidor revisa de verdad el archivo (JPG o PNG, 5 MB). */
+/* Vista previa de la foto antes de guardar. El servidor revisa el archivo de verdad. */
 (function () {
   var raiz = document.querySelector('[data-foto-edicion]');
   if (!raiz) return;
@@ -9,8 +6,7 @@
   var cuadro = raiz.querySelector('[data-foto-cuadro]');
   var guardar = raiz.querySelector('[data-foto-guardar]');
   var descartar = null;
-  // Sin foto guardada no hay nada que quitar: mientras se ve la vista previa, "Quitar foto"
-  // solo descarta la foto elegida (con foto guardada, el botón de siempre la borra del servidor).
+  // Sin foto guardada, "Quitar foto" solo descarta la elegida.
   if (raiz.querySelector('[data-foto-form]').getAttribute('data-tiene-foto') === 'no') {
     descartar = document.createElement('button');
     descartar.type = 'button';
@@ -20,10 +16,9 @@
     guardar.insertAdjacentElement('afterend', descartar);
   }
   var estado = raiz.querySelector('[data-foto-estado]');
-  var original = cuadro.innerHTML; // el cuadro tal como llegó (foto guardada o iniciales)
+  var original = cuadro.innerHTML;
   var direccion = null;
 
-  // Sin JavaScript "Guardar foto" se queda visible; con JavaScript aparece al elegir un archivo
   guardar.hidden = true;
 
   function soltar() {

@@ -37,10 +37,8 @@ from .views import error_500
 
 CONTRASENA = 'Fisio-2026-segura'
 
-# Límites por IP que se ajustan desde el .env (config/settings.py), con sus valores por
-# defecto. Las pruebas de límites los fijan con @limites_fijos: así pasan aunque el .env
-# tenga los valores de la demo (PRESENTACION.md). Una prueba puede cambiar uno suelto con
-# @override_settings en el método (se aplica encima de estos).
+# Valores por defecto de los límites por IP: así las pruebas pasan aunque el .env tenga
+# los de la demo. Un método puede cambiar uno con @override_settings.
 LIMITES_POR_DEFECTO = {
     'LIMITE_PETICIONES_POR_MINUTO': 240,
     'REGISTRO_MAX_POR_HORA': 10,
@@ -71,8 +69,7 @@ def datos_registro(**cambios):
 
 
 class CacheLimpiaMixin:
-    """Los límites por IP (Entrar, Crear cuenta) cuentan en la caché, que se comparte
-    entre pruebas. Con esto cada prueba empieza con los contadores en cero."""
+    """Los contadores por IP viven en la caché compartida: cada prueba empieza en cero."""
 
     def setUp(self):
         from django.core.cache import cache
@@ -195,7 +192,6 @@ class RegistroEspecialistaTests(CacheLimpiaMixin, TestCase):
         self.assertEqual(int(self.client.session['_auth_user_id']), usuario.pk)
 
     def test_recien_registrado_llega_a_mi_perfil_con_el_aviso(self):
-        # follow=True sigue la redirección y devuelve la página final
         respuesta = self.client.post(self.url, datos_especialista(), follow=True)
         self.assertEqual(respuesta.redirect_chain, [(reverse('mi_perfil'), 302)])
         self.assertTemplateUsed(respuesta, 'usuarios/mi_perfil.html')
@@ -590,7 +586,6 @@ class PlantillasDeErrorTests(TestCase):
     """Con DEBUG=False, las páginas de error deben ser las de templates/."""
 
     def setUp(self):
-        # El 500 hace que el cliente de pruebas lance la excepción, salvo que se le diga que no
         self.client.raise_request_exception = False
 
     def comprobar(self, respuesta, codigo, plantilla, mensaje):
@@ -1003,8 +998,7 @@ class PerfilPublicoTests(TestCase):
                 # Ver más horarios lleva al calendario completo, que se ve sin sesión
                 self.assertContains(
                     respuesta, f'href="/especialistas/{pk}/agendar/">Ver más horarios</a>')
-                # No hay un enlace "Agendar cita" a otra página (el botón de la
-                # tarjeta del calendario sí se llama así, pero empieza sin href)
+                # El botón de la tarjeta se llama "Agendar cita", pero empieza sin href
                 self.assertNotContains(
                     respuesta, f'href="/especialistas/{pk}/agendar/">Agendar cita</a>')
 
@@ -1052,10 +1046,6 @@ class PerfilPublicoTests(TestCase):
         respuesta = self.client.get(self.url)
         self.assertNotContains(respuesta, '<script>alert(1)</script>')
         self.assertContains(respuesta, '&lt;script&gt;')
-
-
-# Las pruebas del "Regresar" de la antigua página Próximamente del chat ya no
-# aplican: el chat existe y sus pruebas están en usuarios/tests_chat.py.
 
 
 class PerfilEspecialistaModeloTests(TestCase):
@@ -1864,8 +1854,7 @@ def inactivo_desde(client, minutos):
     sesion.save()
 
 
-# Las pruebas fijan 30 minutos, así no dependen del valor de settings.py
-# (por ejemplo, si alguien lo baja a 1 para probar a mano).
+# 30 minutos fijos para no depender de settings.py
 @override_settings(SESION_INACTIVIDAD_MINUTOS=30)
 class SesionInactivaTests(TestCase):
     """La sesión se cierra tras SESION_INACTIVIDAD_MINUTOS (30) sin actividad."""
@@ -2101,8 +2090,7 @@ class SesionRenovarTests(TestCase):
         self.client = Client(enforce_csrf_checks=True)
 
     def token(self):
-        """Visita una página con formulario para obtener la cookie y el token CSRF
-        (Entrar sin sesión; el inicio con sesión, por el botón Salir)."""
+        """Visita una página con formulario para obtener la cookie y el token CSRF."""
         self.client.get(reverse('entrar'))
         self.client.get(reverse('inicio'))
         return self.client.cookies['csrftoken'].value
@@ -2166,12 +2154,10 @@ class ScriptSesionEnBaseTests(TestCase):
                 self.assertNotContains(respuesta, '{#')
 
     def test_con_sesion_todas_las_paginas_lo_cargan_una_vez(self):
-        """Páginas con otra plantilla base (acceso, error, Próximamente, admin)
-        también cargan el aviso, una sola vez y con los mismos atributos."""
+        """Las páginas con otra plantilla base también cargan el aviso, una vez y con los mismos atributos."""
         admin = Usuario.objects.create_user('jefa', 'jefa@example.com', CONTRASENA,
                                             is_staff=True, is_superuser=True)
-        # El administrador solo usa el panel (las páginas de la app lo mandan ahí):
-        # las páginas de la app se revisan con una paciente y las del panel con él.
+        # Al administrador la app lo manda al panel: la app se revisa con una paciente.
         paciente = Usuario.objects.create_user('ana', 'ana@example.com', CONTRASENA)
         paginas = {
             'cambiar contraseña': reverse('cambiar_contrasena'),
@@ -2568,9 +2554,7 @@ class SoloEspecialistaTests(TestCase):
                     self.assertEqual(self.client.post(reverse(ruta), {}).status_code, 403)
 
     def test_superusuario_paciente_va_al_panel(self):
-        """is_staff o is_superuser no cuentan: la pantalla es del ROL especialista.
-        El superusuario es "el administrador": cualquier página de la app lo manda
-        al panel interno (usuarios/middleware.py)."""
+        """is_staff o is_superuser no cuentan: la pantalla es del rol especialista."""
         admin = Usuario.objects.create_superuser('jefe', 'jefe@example.com', CONTRASENA)
         self.client.force_login(admin)
         self.assertRedirects(self.client.get(reverse('mi_perfil')), reverse('admin:index'),
@@ -2781,8 +2765,7 @@ class MenuPorRolTests(TestCase):
 
 
 class MenuDelPacienteTests(TestCase):
-    """Menú superior del paciente (Fase 3): Buscar especialistas, Mis citas, Chat,
-    Mi cuenta y Salir. Soporte, administrador y visitantes no cambian."""
+    """Menú superior del paciente; Soporte, administrador y visitantes no cambian."""
 
     OPCIONES = [
         ('buscar_especialistas', 'Buscar especialistas'),
@@ -2859,8 +2842,7 @@ class MenuDelPacienteTests(TestCase):
 # ===== Documentos de verificación (RF-04 y RF-05) =====
 
 class CarpetaTemporalMixin:
-    """Cada clase de pruebas guarda los documentos en una carpeta temporal del
-    sistema (no en el proyecto) y la borra al terminar."""
+    """Guarda los documentos en una carpeta temporal del sistema y la borra al terminar."""
 
     @classmethod
     def setUpClass(cls):
@@ -2876,8 +2858,7 @@ class CarpetaTemporalMixin:
         shutil.rmtree(cls.carpeta, ignore_errors=True)
 
     def tearDown(self):
-        # La base de datos se limpia sola después de cada prueba, la carpeta no:
-        # la vaciamos para que los archivos de una prueba no cuenten en la siguiente.
+        # La base se limpia sola después de cada prueba, la carpeta no.
         super().tearDown()
         shutil.rmtree(os.path.join(self.carpeta, 'verificacion'), ignore_errors=True)
         shutil.rmtree(os.path.join(self.carpeta, 'fotos'), ignore_errors=True)
@@ -2898,11 +2879,7 @@ class CarpetaTemporalMixin:
 
 
 def imagen_en_memoria(formato='JPEG', nombre='foto.jpg', con_gps=False):
-    """Una imagen pequeña de 20x20 creada en memoria (no toca el disco).
-
-    con_gps=True le pone metadatos EXIF (marca del celular y ubicación GPS),
-    para comprobar que al guardarla se quitan.
-    """
+    """Imagen de 20x20 en memoria; con_gps=True le pone EXIF para comprobar que se quita."""
     imagen = Image.new('RGB', (20, 20), (52, 81, 117))
     salida = io.BytesIO()
     opciones = {}
@@ -3102,8 +3079,7 @@ class VerDocumentoTests(CarpetaTemporalMixin, TestCase):
     def pedir(self, url):
         respuesta = self.client.get(url)
         if hasattr(respuesta, 'streaming_content'):
-            # Leer todo el contenido hace que el cliente de pruebas cierre el archivo
-            # (en Windows, un archivo abierto no se puede borrar)
+            # En Windows un archivo abierto no se puede borrar: leerlo completo hace que se cierre.
             respuesta.contenido = b''.join(respuesta.streaming_content)
         return respuesta
 
@@ -4609,8 +4585,7 @@ class ConfirmarCitaTests(CitasBase):
         self.assertEqual(Cita.objects.get().paciente, self.ana)
 
     def test_si_dos_confirman_al_mismo_tiempo_la_base_rechaza_la_segunda(self):
-        """Simula la carrera: la revisión de Beto "no vio" la cita de Ana porque las dos
-        revisaron al mismo tiempo. La restricción de la base de datos lo detiene."""
+        """Simula la carrera: la restricción de la base detiene la segunda cita."""
         crear_cita(self.ana, self.luis, '2026-11-30 09:00')
         self.client.force_login(self.beto)
         with mock.patch('usuarios.citas.agenda.es_horario_libre', return_value=True):
@@ -4741,8 +4716,7 @@ class LimiteDeCitasTests(CitasBase):
                              fetch_redirect_response=False)
 
     def test_se_revisa_dentro_de_la_transaccion(self):
-        """agendar() revisa los límites con la cuenta del paciente apartada: aunque el
-        resumen (GET) se haya saltado, al guardar se detiene."""
+        """Aunque se salte el resumen (GET), agendar() revisa los límites al guardar."""
         from django.db import connection
         from .citas import LimiteDeCitas, agendar, revisar_limites
         crear_cita(self.ana, self.luis, '2026-12-07 10:00')
@@ -5235,8 +5209,7 @@ class CitaAdminTests(CitasBase):
 
 
 class DatosEjemploCitasTests(TestCase):
-    """datos_ejemplo: citas de ejemplo_ana con estados variados: 4 futuras y 2 de
-    ayer o antier (una confirmada y una completada)."""
+    """datos_ejemplo: 4 citas futuras y 2 pasadas de ejemplo_ana."""
 
     @override_settings(DEBUG=True)
     def test_citas_de_ana(self):
@@ -5371,8 +5344,7 @@ class ReprogramarPacienteTests(ReprogramarBase):
         self.assertIn(f'class="boton-regresar" href="{reverse("mis_citas")}"', html)
 
     def test_la_propia_cita_no_tapa_horas_para_si_misma(self):
-        """Una cita encimada a las 9:30 tapa las 9:00 y las 10:00 para los demás,
-        pero no para ella misma."""
+        """Una cita a las 9:30 tapa las 9:00 y las 10:00 para los demás, pero no para ella misma."""
         self.cita.fecha_hora = en_mexico('2026-11-30 09:30')
         self.cita.save()
         self.assertEqual(self.horas_libres(), [h('11:00'), h('12:00')])
@@ -5484,8 +5456,7 @@ class ReprogramarPacienteTests(ReprogramarBase):
         self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
 
     def test_limites_sin_contar_la_propia_cita(self):
-        """Ya tiene UNA cita con Luis (esta misma) y, con ella, 3 pendientes: al
-        reprogramarla siguen siendo 3, así que sí puede."""
+        """Al reprogramar su propia cita los pendientes siguen siendo 3, así que sí puede."""
         otros = [crear_especialista(u, n, 'Mora') for u, n in (('sofia', 'Sofía'),
                                                                ('diego', 'Diego'))]
         self.cita.estado = Cita.Estado.SOLICITADA
@@ -5498,8 +5469,7 @@ class ReprogramarPacienteTests(ReprogramarBase):
         self.assertEqual(self.cita.fecha_hora, en_mexico('2026-12-07 10:00'))
 
     def test_limite_de_pendientes_al_pasar_de_confirmada_a_solicitada(self):
-        """Si ya tiene 3 pendientes con otros, su cita confirmada no puede volver a
-        "solicitada" (serían 4)."""
+        """Con 3 pendientes con otros, la confirmada no puede volver a "solicitada" (serían 4)."""
         for usuario, nombre, cuando in (('sofia', 'Sofía', '2026-12-14 09:00'),
                                         ('diego', 'Diego', '2026-12-14 10:00'),
                                         ('pepe', 'Pepe', '2026-12-14 11:00')):
@@ -5566,8 +5536,7 @@ class ReprogramarPacienteTests(ReprogramarBase):
         self.sin_cambios(self.cita, '2026-11-30 09:00', Cita.Estado.CONFIRMADA)
 
     def test_se_revisa_dentro_de_la_transaccion(self):
-        """Aunque el resumen (GET) diga que sí, al guardar se revisa otra vez, ya con
-        las cuentas apartadas: si la hora se ocupó, no cambia nada."""
+        """Al guardar se revisa otra vez con las cuentas apartadas: si la hora se ocupó, no cambia."""
         from django.db import connection
         from .citas import HorarioNoDisponible, reprogramar, revisar_reprogramar
         afuera = len(connection.atomic_blocks)
@@ -5766,14 +5735,12 @@ class ReprogramarEspecialistaTests(ReprogramarBase):
         self.sin_cambios(self.solicitada, '2026-11-30 09:00', Cita.Estado.SOLICITADA)
 
     def test_la_ruta_no_choca_con_los_botones(self):
-        """/citas/<n>/reprogramar/ es la pantalla del calendario, no una "acción" de
-        responder_cita: con GET se ve la página (y no un error 405)."""
+        """/citas/<n>/reprogramar/ es una pantalla, no una acción: con GET no da 405."""
         self.assertEqual(self.client.get(self.url_cal(self.solicitada)).status_code, 200)
 
 
 class CompletarCitaTests(CitasBase):
-    """"Por marcar como completadas": confirmadas cuya hora ya terminó.
-    "Ahora" es el lunes 23 de nov. a las 10:30."""
+    """Confirmadas cuya hora ya terminó. "Ahora" es el lunes 23 de nov. a las 10:30."""
 
     def setUp(self):
         super().setUp()
@@ -6339,10 +6306,7 @@ class MiHorarioDiasAbiertosTests(TestCase):
 
 
 class CalendarioCuatroEstadosTests(CitasBase):
-    """Agendar cita muestra todos los horarios con sus cuatro estados (diseño "Calendario completo").
-
-    Luis atiende los lunes de 9:00 a 13:00. Hoy es lunes 23 de noviembre, 10:30.
-    """
+    """Agendar cita muestra los cuatro estados. Luis atiende lunes de 9 a 13; hoy es lunes 23, 10:30."""
 
     def setUp(self):
         super().setUp()

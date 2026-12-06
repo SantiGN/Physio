@@ -26,17 +26,12 @@ from .models import (
     Notificacion, PerfilEspecialista, RegistroAuditoria, Resena, SolicitudVerificacion, Usuario,
 )
 
-# Sin el enlace "Ver el sitio" de arriba: el administrador trabaja solo en el panel
-# (las páginas de la app lo regresan aquí, usuarios/middleware.py). "Cambiar
-# contraseña" y "Cerrar sesión" son los enlaces que ya trae el panel de Django.
+# Sin "Ver el sitio": el administrador trabaja solo en el panel.
 admin.site.site_url = None
 
 
-# Inicio de sesión del panel interno con la misma espera creciente por usuario que Entrar
-# (usuarios/espera_login.py). Antes este formulario solo tenía el bloqueo de axes.
-# Mientras corre la espera, no se revisa la contraseña: se regresa a la misma página con
-# el aviso. Al entrar bien, el navegador queda como dispositivo conocido (no espera).
-# El doble factor se sigue pidiendo después, igual que siempre (DobleFactorMiddleware).
+# Login del panel con la misma espera creciente por usuario que Entrar (espera_login.py).
+# El doble factor se pide después (DobleFactorMiddleware).
 _login_del_panel = admin.site.login
 
 
@@ -62,9 +57,7 @@ admin.site.login = login_con_espera
 
 
 class AuditaBorradoMixin:
-    """Todo lo que el administrador borra desde el panel queda en el registro de auditoría
-    (acción "borrar", tipo y número del objeto), en la misma transacción que el borrado.
-    Va ANTES de la clase del panel: class XAdmin(AuditaBorradoMixin, admin.ModelAdmin)."""
+    """Anota en auditoría cada borrado del panel, en la misma transacción. Va antes de admin.ModelAdmin."""
 
     def delete_model(self, request, obj):
         with transaction.atomic():
@@ -80,13 +73,11 @@ class AuditaBorradoMixin:
 
 @admin.register(Usuario)
 class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
-    # Formulario para editar un usuario existente
     fieldsets = UserAdmin.fieldsets + (
         ('Rol en el sistema', {'fields': ('rol',)}),
         ('Contacto', {'fields': ('telefono', 'mostrar_telefono')}),
         ('Legal', {'fields': ('terminos_aceptados_en', 'datos_sensibles_aceptados_en')}),
     )
-    # Formulario para crear un usuario nuevo
     add_fieldsets = UserAdmin.add_fieldsets + (
         ('Datos de contacto', {'fields': ('email',)}),
         ('Rol en el sistema', {'fields': ('rol',)}),
@@ -97,8 +88,7 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
 
     @admin.action(description='Quitar la espera de inicio de sesión', permissions=['change'])
     def quitar_espera_login(self, request, queryset):
-        """Borra los intentos fallidos (axes, todas las IP) de las cuentas elegidas: pueden
-        intentar entrar de inmediato. Lo mismo que python manage.py axes_reset_username."""
+        """Borra los intentos fallidos de axes de las cuentas elegidas (como axes_reset_username)."""
         from . import espera_login
         for usuario in queryset:
             espera_login.quitar_espera(usuario.get_username())
@@ -107,14 +97,14 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
         total = queryset.count()
         self.message_user(request, f'Se quitó la espera de inicio de sesión de {total} '
                                    f'cuenta{"" if total == 1 else "s"}.', messages.SUCCESS)
-    # Son la prueba de cuándo aceptó la persona: nadie las cambia a mano, ni el administrador
+    # Prueba de cuándo aceptó la persona: nadie las cambia, ni el administrador
     readonly_fields = ('terminos_aceptados_en', 'datos_sensibles_aceptados_en')
 
     def save_model(self, request, obj, form, change):
-        """Al desactivar una cuenta (suspenderla), sus citas futuras se cancelan y la otra
-        persona de cada una recibe un aviso (citas.cancelar_por_suspension). Todo en una
-        transacción: si algo falla, la cuenta tampoco se desactiva. Al reactivarla las
-        citas canceladas NO se restauran."""
+        """Al desactivar una cuenta, cancela sus citas futuras y avisa a la otra persona.
+
+        Todo en una transacción. Al reactivarla las citas no se restauran.
+        """
         cambio_activa = change and 'is_active' in form.changed_data
         suspendida = cambio_activa and not obj.is_active
         with transaction.atomic():
@@ -126,7 +116,6 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
                     auditoria.Accion.REVERTIR_SUSPENSION if obj.is_active
                     else auditoria.Accion.SUSPENDER, obj)
             if cambio_activa and obj.is_active:
-                # Si la suspendió una acción sobre un reporte, queda anotado como revertida
                 moderacion.cerrar_suspensiones(obj, request.user)
         if canceladas == 1:
             self.message_user(request, 'Se canceló 1 cita futura de esta cuenta y se avisó '
@@ -137,37 +126,30 @@ class UsuarioAdmin(AuditaBorradoMixin, UserAdmin):
                               messages.INFO)
 
     def get_deleted_objects(self, objs, request):
-        """Permite eliminar la cuenta de un especialista aunque tenga solicitudes o citas.
+        """Permite borrar la cuenta de un especialista con solicitudes o citas.
 
-        Las solicitudes de verificación no se pueden borrar solas desde el panel
-        (SolicitudVerificacionAdmin.has_delete_permission), así que Django diría
-        "no tienes permiso para borrar los objetos relacionados". Al eliminar la
-        CUENTA sí deben borrarse con ella (y sus fotos), así que quitamos ese aviso.
+        Las solicitudes no se borran solas desde el panel, pero con la cuenta sí deben irse,
+        así que se quita el aviso de "no tienes permiso".
         """
         eliminados, conteo, permisos_faltantes, protegidos = super().get_deleted_objects(
             objs, request)
         permisos_faltantes.discard(SolicitudVerificacion._meta.verbose_name)
-        permisos_faltantes.discard(Cita._meta.verbose_name)  # igual con sus citas
-        # ...y con sus reseñas y comentarios (solo se ocultan desde el panel)
+        permisos_faltantes.discard(Cita._meta.verbose_name)
+        # ...y con sus reseñas, conversaciones, códigos y notificaciones, que en el panel solo se moderan o consultan
         permisos_faltantes.discard(Resena._meta.verbose_name)
         permisos_faltantes.discard(ComentarioResena._meta.verbose_name)
-        # ...y con sus conversaciones del chat (en el panel solo se consultan)
         permisos_faltantes.discard(Conversacion._meta.verbose_name)
-        # ...y con los códigos de descuento del especialista (en el panel solo se consultan)
         permisos_faltantes.discard(CodigoDescuento._meta.verbose_name)
-        permisos_faltantes.discard(PropuestaCodigo._meta.verbose_name)  # su historial
-        # ...y con sus notificaciones (en el panel solo se consultan)
+        permisos_faltantes.discard(PropuestaCodigo._meta.verbose_name)
         permisos_faltantes.discard(Notificacion._meta.verbose_name)
         return eliminados, conteo, permisos_faltantes, protegidos
 
 
 def campos_privados(modelo):
-    """Nombres de los campos de archivo del modelo guardados en la carpeta privada
-    (usuarios/almacen.py: AlmacenDocumentos y AlmacenCifrado, que hereda de él).
+    """Campos de archivo en la carpeta privada.
 
-    Esos archivos no tienen URL pública (almacen.url() da error a propósito), así que el
-    panel NUNCA debe mostrarlos con el widget normal de Django (que llama a url() y daba
-    NotImplementedError) ni dejar subirlos sin pasar por limpiar_imagen().
+    No tienen URL pública, así que el panel nunca debe usar el widget normal (fallaba con
+    NotImplementedError) ni dejar subirlos sin limpiar_imagen().
     """
     return tuple(
         campo.name for campo in modelo._meta.concrete_fields
@@ -175,11 +157,8 @@ def campos_privados(modelo):
 
 
 class ArchivosPrivadosMixin:
-    """Quita del formulario del panel los archivos de la carpeta privada.
-
-    En su lugar, cada ModelAdmin muestra un campo de solo lectura con un enlace a la
-    vista protegida que los sirve (ver_documento, foto_perfil o imagen_incidencia), que
-    revisa permisos y el doble factor. Va ANTES de la clase del panel.
+    """Quita del formulario los archivos privados; se muestran con un enlace a la vista
+    protegida que revisa permisos y el doble factor. Va antes de admin.ModelAdmin.
     """
 
     def get_exclude(self, request, obj=None):
@@ -193,10 +172,8 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
     list_filter = ('estado_verificacion', 'oculto', 'estado')
     actions = ['quitar_foto']
 
-    # oculto: solo cambia con una acción sobre un reporte escalado y se revierte en
-    # "Acciones de moderación". Foto: se ve con la vista protegida foto_perfil y solo la
-    # sube el especialista (así pasa por limpiar_imagen). El Administrador puede QUITARLA
-    # si es inapropiada (botón "Quitar foto de perfil" y acción de la lista).
+    # oculto solo cambia con una acción sobre un reporte. La foto solo la sube el especialista
+    # (pasa por limpiar_imagen); el administrador solo puede quitarla.
     def get_readonly_fields(self, request, obj=None):
         foto = 'foto_con_boton' if self.puede_quitar_foto(request) else 'foto_protegida'
         return ('oculto', foto)
@@ -211,7 +188,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
 
     @admin.display(description='Foto de perfil')
     def foto_con_boton(self, obj):
-        """El enlace a la foto y, si tiene foto, el botón que lleva a la confirmación."""
+        """Enlace a la foto y, si tiene, el botón para quitarla."""
         enlace = self.foto_protegida(obj)
         if obj is None or obj.pk is None or not obj.foto:
             return enlace
@@ -219,12 +196,13 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
         return format_html('{} <a class="button" href="{}" style="margin-left:12px">'
                            'Quitar foto de perfil</a>', enlace, url)
 
-    # --- Quitar foto de perfil (solo el Administrador con el doble factor verificado) ---
+    # Quitar foto de perfil (solo el administrador con doble factor verificado)
 
     def puede_quitar_foto(self, request):
-        """Solo el Administrador (no Soporte, Marketing ni otra cuenta de staff), con el
-        doble factor ya verificado en esta sesión y permiso para cambiar perfiles.
-        getattr: la pantalla de entrar del panel pregunta esto con un visitante sin sesión."""
+        """Solo el administrador, con doble factor verificado y permiso para cambiar perfiles.
+
+        getattr: la pantalla de entrar del panel pregunta esto sin sesión.
+        """
         return (getattr(request.user, 'es_administrador', False)
                 and doble_factor.verificado(request)
                 and self.has_change_permission(request))
@@ -234,7 +212,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
         return self.puede_quitar_foto(request)
 
     def get_urls(self):
-        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        # admin_view exige sesión de staff y revisa CSRF en los POST
         vista = self.admin_site.admin_view(require_http_methods(['GET', 'POST'])(
             self.vista_quitar_foto))
         return [
@@ -242,9 +220,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
         ] + super().get_urls()
 
     def vista_quitar_foto(self, request, pk):
-        """Botón del detalle. GET: pantalla de confirmación con el motivo. POST con CSRF y
-        un motivo válido: la quita. Sin motivo (o "Otro" sin explicar): la misma pantalla
-        con el error (400) y la foto sigue."""
+        """Botón del detalle: GET confirma con motivo; POST con motivo válido la quita (sin motivo, 400)."""
         if not self.puede_quitar_foto(request):
             raise PermissionDenied
         perfil = PerfilEspecialista.objects.select_related('usuario').filter(pk=pk).first()
@@ -265,8 +241,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
 
     @admin.action(description='Quitar foto de perfil', permissions=['quitar_foto'])
     def quitar_foto(self, request, queryset):
-        """Acción de la lista: primero la confirmación (con el motivo), luego se quitan.
-        El mismo motivo vale para todos los perfiles elegidos."""
+        """Acción de la lista: confirmación con un motivo para todos los perfiles elegidos."""
         if not self.puede_quitar_foto(request):
             raise PermissionDenied
         con_foto = [perfil for perfil in queryset.select_related('usuario') if perfil.foto]
@@ -285,10 +260,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
                                          status=400 if form is not None else 200)
 
     def quitar_fotos(self, request, perfiles, datos):
-        """Quita la foto de cada perfil (moderacion.quitar_foto_de_perfil, que también avisa
-        al especialista) y lo anota en el historial del panel y en el registro de seguridad
-        (números y la clave del motivo de la lista; nunca la imagen ni el texto libre).
-        datos: cleaned_data de MotivoQuitarFotoForm."""
+        """Quita cada foto y lo anota sin la imagen ni el texto libre."""
         motivo, detalle = datos['motivo'], datos['detalle']
         texto_lista = dict(moderacion.MOTIVOS_FOTO)[motivo]
         quitadas = 0
@@ -314,7 +286,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
             'title': 'Quitar foto de perfil',
             'opts': self.model._meta,
             'perfiles': perfiles,
-            'en_lista': en_lista,  # True: viene de la lista y hay que reenviar las casillas
+            'en_lista': en_lista,  # viene de la lista y hay que reenviar las casillas
             'action_checkbox_name': ACTION_CHECKBOX_NAME,
             'cancelar': cancelar,
             'form': form or moderacion.MotivoQuitarFotoForm(),
@@ -325,8 +297,7 @@ class PerfilEspecialistaAdmin(ArchivosPrivadosMixin, AuditaBorradoMixin, admin.M
 
 @admin.register(HorarioAtencion)
 class HorarioAtencionAdmin(AuditaBorradoMixin, admin.ModelAdmin):
-    """Horarios de atención (RF-14). Al guardar, Django revisa HorarioAtencion.clean():
-    fin después del inicio, al menos una hora y sin encimarse con otro rango."""
+    """Horarios de atención (RF-14). Al guardar se aplica HorarioAtencion.clean()."""
 
     list_display = ('especialista', 'dia_semana', 'hora_inicio', 'hora_fin')
     list_filter = ('dia_semana',)
@@ -338,13 +309,7 @@ class HorarioAtencionAdmin(AuditaBorradoMixin, admin.ModelAdmin):
 
 @admin.register(Cita)
 class CitaAdmin(admin.ModelAdmin):
-    """Citas (RF-08, RF-15): el administrador solo las CONSULTA.
-
-    Nadie las crea ni las edita desde aquí: las crea el paciente desde "Agendar cita"
-    y el estado lo cambian el paciente (cancelar, reprogramar) y el especialista
-    (confirmar, rechazar, cancelar, reprogramar, marcar como completada) desde sus
-    pantallas, que revisan todas las reglas.
-    """
+    """Citas: solo consulta. Las cambian paciente y especialista desde sus pantallas, que revisan las reglas."""
 
     list_display = ('fecha_hora', 'especialista', 'paciente', 'estado', 'fecha_creacion')
     list_filter = ('estado',)
@@ -361,7 +326,7 @@ class CitaAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return False  # la página de la cita se ve en modo lectura
+        return False
 
     def has_delete_permission(self, request, obj=None):
         # Solo se borran al eliminar la cuenta del paciente o del especialista
@@ -370,12 +335,7 @@ class CitaAdmin(admin.ModelAdmin):
 
 @admin.register(Notificacion)
 class NotificacionAdmin(admin.ModelAdmin):
-    """Notificaciones (RF-12): el administrador solo las CONSULTA.
-
-    Las crea usuarios/notificaciones.py. Nadie las crea, edita ni borra desde
-    aquí, y consultarlas no las marca como leídas. Se borran con la cuenta de su
-    dueño o con la cita, conversación o código del que hablan.
-    """
+    """Notificaciones: solo consulta; consultarlas no las marca como leídas."""
 
     list_display = ('fecha_creacion', 'usuario', 'tipo', 'leida')
     list_filter = ('tipo', 'leida')
@@ -389,16 +349,15 @@ class NotificacionAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return False  # se ve en modo lectura
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False
 
-    # --- "Novedades" de la portada del panel (templates/admin/index.html) ---
+    # "Novedades" de la portada del panel
 
     def get_urls(self):
-        # admin_view: exige sesión de staff y revisa el token CSRF en los POST.
-        # Van ANTES de las de Django para que "novedades/..." no se tome como un número.
+        # Van antes de las de Django para que "novedades/..." no se tome como un número.
         vista = self.admin_site.admin_view
         return [
             path('novedades/<int:pk>/', vista(require_GET(self.abrir_novedad)),
@@ -408,13 +367,12 @@ class NotificacionAdmin(admin.ModelAdmin):
         ] + super().get_urls()
 
     def mis_novedades(self, request):
-        """Solo los avisos del panel de la persona con sesión: nunca los de otro."""
+        """Solo los avisos de la persona con sesión."""
         return Notificacion.objects.filter(
             usuario=request.user, tipo__in=Notificacion.TIPOS_DEL_PANEL)
 
     def abrir_novedad(self, request, pk):
-        """Marca el aviso como leído y lleva a la solicitud o la incidencia en el panel.
-        El aviso de otro administrador (o de la app) da 404."""
+        """Marca el aviso como leído y lleva a lo que menciona. El de otro da 404."""
         aviso = self.mis_novedades(request).filter(pk=pk).first()
         if aviso is None:
             raise Http404
@@ -423,7 +381,7 @@ class NotificacionAdmin(admin.ModelAdmin):
         return redirect(notificaciones.enlace_de(aviso))
 
     def marcar_novedades(self, request):
-        """Botón "Marcar todas como leídas" de la portada. Solo POST con token CSRF."""
+        """"Marcar todas como leídas". Solo POST."""
         cambiadas = self.mis_novedades(request).filter(leida=False).update(leida=True)
         if cambiadas:
             self.message_user(request, 'Marcaste todas las novedades como leídas.',
@@ -432,8 +390,7 @@ class NotificacionAdmin(admin.ModelAdmin):
 
 
 class PropuestaCodigoInline(admin.TabularInline):
-    """Historial de la negociación de un código, dentro de su página. Solo lectura:
-    nadie agrega, cambia ni borra pasos desde aquí (solo se agregan en la app)."""
+    """Historial de la negociación, solo lectura."""
 
     model = PropuestaCodigo
     fields = ('fecha', 'tipo', 'autor', 'beneficio', 'dirigido_a', 'vigencia_inicio',
@@ -456,13 +413,7 @@ class PropuestaCodigoInline(admin.TabularInline):
 
 @admin.register(CodigoDescuento)
 class CodigoDescuentoAdmin(admin.ModelAdmin):
-    """Códigos de descuento (RF-19, RF-20), solo para consultar.
-
-    Los crea Marketing desde /marketing/ y los acepta o rechaza el especialista
-    desde "Mis promociones". Se borran solo al eliminar la cuenta del especialista.
-    El historial de la negociación sale abajo, también en solo lectura
-    (PropuestaCodigoInline): el administrador lo consulta para moderar.
-    """
+    """Códigos de descuento: solo consulta, con su historial para moderar."""
 
     inlines = [PropuestaCodigoInline]
 
@@ -478,7 +429,7 @@ class CodigoDescuentoAdmin(admin.ModelAdmin):
     readonly_fields = fields
 
     def get_queryset(self, request):
-        # Solo citas solicitadas, confirmadas o completadas (igual que en la app)
+        # Igual que en la app
         return super().get_queryset(request).annotate(numero_usos=contar_usos())
 
     @admin.display(description='usos', ordering='numero_usos')
@@ -495,15 +446,10 @@ class CodigoDescuentoAdmin(admin.ModelAdmin):
         return False
 
 
-# --- Reseñas y comentarios (RF-13): el administrador solo los oculta o los muestra ---
-# Moderación transparente: nunca se oculta algo por ser negativo, solo por un motivo
-# de la lista (MotivoOcultar). Sin motivo no se puede ocultar.
+# Reseñas y comentarios (RF-13): solo se ocultan o muestran, siempre con un motivo de la lista.
 
 class ModeracionAdminForm(forms.ModelForm):
-    """Lo único que el administrador cambia: visible y el motivo.
-
-    Ocultar sin motivo da error. Al mostrar otra vez, el motivo se borra.
-    """
+    """Solo visible y motivo. Ocultar sin motivo da error; al mostrar, el motivo se borra."""
 
     class Meta:
         fields = ['visible', 'motivo_oculta']
@@ -519,7 +465,7 @@ class ModeracionAdminForm(forms.ModelForm):
 
 
 def accion_ocultar(motivo):
-    """Una acción de la lista por cada motivo: "Ocultar: lenguaje ofensivo", etc."""
+    """Una acción por motivo: "Ocultar: lenguaje ofensivo", etc."""
 
     @admin.action(description=f'Ocultar: {motivo.label.lower()}', permissions=['change'])
     def accion(modeladmin, request, queryset):
@@ -530,20 +476,15 @@ def accion_ocultar(motivo):
 
 
 class OcultarMostrarAdmin(admin.ModelAdmin):
-    """Base para reseñas y comentarios.
+    """Base para reseñas y comentarios: solo se cambian visible y el motivo.
 
-    - Nadie los crea ni los borra desde aquí (los escriben los pacientes y se
-      borran solo al eliminar la cuenta).
-    - En el detalle solo se cambian "visible" y el motivo: el texto, las
-      estrellas y el autor se ven pero no se pueden cambiar.
-    - Al ocultar se guardan el motivo, quién y cuándo (oculta_por, oculta_en),
-      y queda en el historial del admin con el motivo.
+    Nadie los crea ni los borra aquí. Al ocultar se guardan motivo, quién y cuándo.
     """
 
     form = ModeracionAdminForm
     actions = [accion_ocultar(motivo) for motivo in MotivoOcultar] + ['mostrar']
     list_filter = ('visible', 'motivo_oculta')
-    nombre = ''  # 'Reseña' o 'Comentario', para el historial
+    nombre = ''  # para el historial
     editables = ('visible', 'motivo_oculta')
 
     def has_add_permission(self, request):
@@ -561,7 +502,7 @@ class OcultarMostrarAdmin(admin.ModelAdmin):
         return f'{self.nombre}: oculto por moderación. Motivo: {obj.get_motivo_oculta_display()}.'
 
     def save_model(self, request, obj, form, change):
-        """Desde el detalle: llena (o borra) quién lo ocultó y cuándo."""
+        """Llena (o borra) quién lo ocultó y cuándo."""
         if not obj.visible and {'visible', 'motivo_oculta'} & set(form.changed_data):
             obj.oculta_por = request.user
             obj.oculta_en = timezone.now()
@@ -613,7 +554,7 @@ class ResenaAdmin(OcultarMostrarAdmin):
     search_fields = ('cita__especialista__username', 'cita__especialista__first_name',
                      'cita__especialista__last_name', 'cita__paciente__username')
     list_select_related = ('cita__especialista', 'cita__paciente')
-    # El administrador SÍ ve quién escribió la reseña, aunque se haya publicado sin nombre
+    # El administrador sí ve al autor aunque se publicara sin nombre
     fields = ('especialista', 'paciente', 'anonima', 'cita', 'calificacion', 'comentario',
               'fecha', 'visible', 'motivo_oculta', 'oculta_por', 'oculta_en')
 
@@ -635,11 +576,7 @@ class ComentarioResenaAdmin(OcultarMostrarAdmin):
     fields = ('resena', 'paciente', 'comentario', 'fecha', 'visible', 'motivo_oculta',
               'oculta_por', 'oculta_en')
 
-# --- Chat (RF-09): el administrador solo CONSULTA, para moderar en silencio ---
-# Nadie crea, edita ni borra conversaciones o mensajes desde aquí (tampoco
-# mensajes sueltos). Consultar NO marca nada como leído ni avisa a nadie: este
-# panel nunca cambia "leído" (eso solo lo hace la pantalla del participante).
-# Los mensajes no tienen pantalla propia: se ven dentro de su conversación.
+# Chat (RF-09): solo consulta para moderar en silencio. Nunca cambia "leído" ni avisa.
 
 class MensajeInline(admin.TabularInline):
     model = Mensaje
@@ -675,9 +612,7 @@ class ConversacionAdmin(admin.ModelAdmin):
         return super().get_queryset(request).annotate(total=Count('mensajes'))
 
     def change_view(self, request, object_id, form_url='', extra_context=None):
-        """Abrir una conversación para leerla queda en el registro de auditoría (RNF-11).
-        Solo se anota el número de la conversación, nunca los mensajes. La lista de
-        conversaciones solo muestra cuántos mensajes hay, así que no se anota."""
+        """Abrir una conversación queda en auditoría (RNF-11), solo con su número."""
         conversacion = self.get_object(request, unquote(object_id))
         if conversacion is not None and self.has_view_permission(request, conversacion):
             auditoria.registrar(request.user, auditoria.Accion.CONSULTAR_CHAT, conversacion)
@@ -691,20 +626,18 @@ class ConversacionAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return False  # la página se ve en modo lectura
+        return False
 
     def has_delete_permission(self, request, obj=None):
         # Solo se borran al eliminar la cuenta del paciente o del especialista
         return False
 
 
-# --- Alertas por palabras marcadas en el chat (usuarios/palabras_marcadas.py) ---
-# Solo el Administrador las ve (Soporte y los demás no, aunque tengan acceso al panel).
-# Nadie las crea, edita ni borra desde aquí; solo se marcan como revisadas. No guardan
-# el texto del mensaje: para leerlo, el enlace lleva a la conversación (consulta silenciosa).
+# Alertas por palabras marcadas: solo el administrador; solo se marcan como revisadas.
+# El texto se lee en la conversación (consulta silenciosa).
 
 class EstadoAlertaFilter(admin.SimpleListFilter):
-    """Filtro por estado que, si no se elige nada, muestra solo las PENDIENTES."""
+    """Si no se elige nada, muestra solo las pendientes."""
 
     title = 'estado'
     parameter_name = 'estado'
@@ -747,8 +680,8 @@ class AlertaChatAdmin(admin.ModelAdmin):
               'ultima_en', 'estado_texto', 'revisada_por', 'revisada_en')
     readonly_fields = fields
 
-    # Solo el Administrador: Soporte u otra cuenta de staff no ve ni el módulo en el menú
-    # (getattr: la pantalla de entrar del panel pregunta esto con un visitante sin sesión)
+    # Solo el administrador; Soporte u otra cuenta de staff no ve ni el módulo.
+    # getattr: la pantalla de entrar pregunta esto sin sesión.
     def es_el_administrador(self, request):
         return getattr(request.user, 'es_administrador', False)
 
@@ -762,7 +695,7 @@ class AlertaChatAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return False  # se ve en modo lectura; "revisada" se marca con el botón
+        return False  # "revisada" se marca con el botón
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -783,7 +716,7 @@ class AlertaChatAdmin(admin.ModelAdmin):
     def estado_texto(self, obj):
         return 'Revisada' if obj.revisada else 'Pendiente de revisar'
 
-    # --- Marcar como revisada: acción de la lista y botón del detalle (solo POST) ---
+    # Marcar como revisada (acción y botón, solo POST)
 
     def puede_marcar(self, request):
         return self.es_el_administrador(request) and self.has_view_permission(request)
@@ -806,7 +739,7 @@ class AlertaChatAdmin(admin.ModelAdmin):
         return super().change_view(request, object_id, form_url, contexto)
 
     def get_urls(self):
-        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        # admin_view exige sesión de staff y revisa CSRF en los POST
         vista = self.admin_site.admin_view(require_POST(self.vista_marcar))
         return [
             path('<int:pk>/marcar-revisada/', vista, name='usuarios_alertachat_marcar'),
@@ -826,7 +759,7 @@ class AlertaChatAdmin(admin.ModelAdmin):
         return redirect(reverse('admin:usuarios_alertachat_change', args=[alerta.pk]))
 
 
-# --- Solicitudes de verificación (RF-05) ---
+# Solicitudes de verificación (RF-05)
 
 Estado = SolicitudVerificacion.Estado
 
@@ -840,7 +773,6 @@ class MotivoForm(forms.Form):
     )
 
 
-# Pantallas que piden un motivo. clave -> textos de la pantalla.
 PANTALLAS_MOTIVO = {
     'rechazar': {
         'titulo': 'Rechazar solicitudes de verificación',
@@ -860,8 +792,7 @@ PANTALLAS_MOTIVO = {
     },
 }
 
-# Cómo se ve cada estado en la lista: ícono + texto (no solo color).
-# Colores oscuros sobre fondo claro: contraste mayor a 7:1 (WCAG AAA).
+# Ícono + texto, no solo color. Contraste mayor a 7:1 (WCAG AAA).
 ESTILOS_ESTADO = {
     Estado.PENDIENTE: ('●', '#0A1D36', '#D3E2F5'),
     Estado.APROBADA: ('✓', '#14532D', '#DCFCE7'),
@@ -869,17 +800,12 @@ ESTILOS_ESTADO = {
 }
 
 
-# Vistas de la lista, en este orden: (estado, texto del enlace)
 VISTAS_ESTADO = [(Estado.PENDIENTE, 'Pendientes'), (Estado.APROBADA, 'Aprobadas'),
                  (Estado.RECHAZADA, 'Rechazadas')]
 
 
 class EstadoSolicitudFilter(admin.SimpleListFilter):
-    """Filtro por estado que, si no se elige nada, muestra solo las PENDIENTES.
-
-    Usa ?estado=pendiente|aprobada|rechazada (los enlaces de arriba de la lista).
-    No tiene opción "Todas": la lista siempre muestra un solo estado.
-    """
+    """Si no se elige nada, muestra solo las pendientes. Sin opción "Todas"."""
 
     title = 'estado'
     parameter_name = 'estado'
@@ -888,7 +814,7 @@ class EstadoSolicitudFilter(admin.SimpleListFilter):
         return VISTAS_ESTADO
 
     def elegido(self):
-        """El estado de la dirección, o "pendiente" si no viene o no es válido."""
+        """El estado de la dirección, o "pendiente" si no es válido."""
         valor = self.value()
         return valor if valor in Estado.values else Estado.PENDIENTE
 
@@ -896,7 +822,6 @@ class EstadoSolicitudFilter(admin.SimpleListFilter):
         return queryset.filter(estado=self.elegido())
 
     def choices(self, changelist):
-        # Igual que el filtro normal, pero sin "Todos" y con Pendientes elegida por defecto
         for valor, texto in self.lookup_choices:
             yield {
                 'selected': self.elegido() == valor,
@@ -906,10 +831,7 @@ class EstadoSolicitudFilter(admin.SimpleListFilter):
 
 
 def foto(solicitud, tipo, texto, ancho):
-    """<img> de una foto servida por la vista protegida ver_documento.
-
-    format_html escapa los valores (nunca usamos mark_safe con datos del usuario).
-    """
+    """<img> servido por ver_documento. format_html escapa los valores."""
     url = reverse('ver_documento', args=[solicitud.pk, tipo])
     return format_html(
         '<a href="{}" target="_blank" rel="noopener">'
@@ -919,11 +841,7 @@ def foto(solicitud, tipo, texto, ancho):
 
 @admin.register(SolicitudVerificacion)
 class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
-    """Revisión de solicitudes: lista por estado, Aprobar, Rechazar y Volver a pendiente.
-
-    La solicitud NO se puede editar: el detalle es de solo lectura y el estado solo
-    cambia con los botones / acciones (que exigen el permiso "change").
-    """
+    """Revisión de solicitudes: solo lectura; el estado cambia con los botones y acciones."""
 
     change_list_template = 'admin/usuarios/solicitudverificacion/change_list.html'
     change_form_template = 'admin/usuarios/solicitudverificacion/change_form.html'
@@ -938,8 +856,6 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
     fields = ('especialista', 'numero_cedula', 'foto_titulo', 'foto_cedula',
               'estado', 'fecha_envio', 'admin', 'fecha_revision')
     readonly_fields = fields
-
-    # --- Columnas y campos que se muestran ---
 
     @admin.display(description='Título')
     def miniatura_titulo(self, obj):
@@ -960,33 +876,27 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
     @admin.display(description='Estado', ordering='estado')
     def estado_con_icono(self, obj):
         icono, color, fondo = ESTILOS_ESTADO[obj.estado]
-        # El ícono es decorativo (aria-hidden): el lector de pantalla lee solo el texto
+        # Ícono decorativo: el lector de pantalla lee solo el texto
         return format_html(
             '<span style="color:{};background:{};padding:2px 8px;border-radius:12px;'
             'font-weight:600;white-space:nowrap"><span aria-hidden="true">{}</span> {}</span>',
             color, fondo, icono, obj.get_estado_display())
 
-    # --- Permisos ---
-
     def has_add_permission(self, request):
-        return False  # las solicitudes solo las crea el especialista desde Mi perfil
+        return False  # solo las crea el especialista desde Mi perfil
 
     def has_delete_permission(self, request, obj=None):
-        # Nadie las borra desde aquí (ni el botón Eliminar ni la acción de la lista).
         # Solo se borran, con sus fotos, al eliminar la cuenta del especialista.
         return False
 
     def has_change_permission(self, request, obj=None):
-        # Con obj (la página de detalle): nadie puede editar, se ve en modo lectura.
-        # Sin obj: es el permiso que piden las acciones y los botones de revisión.
+        # Con obj (detalle): solo lectura. Sin obj: permiso que piden acciones y botones.
         if obj is not None:
             return False
         return super().has_change_permission(request)
 
     def puede_revisar(self, request):
         return self.has_change_permission(request)
-
-    # --- Lista: enlaces "Pendientes (n) · Aprobadas (n) · Rechazadas (n)" ---
 
     def changelist_view(self, request, extra_context=None):
         conteos = dict(SolicitudVerificacion.objects.values_list('estado')
@@ -1001,15 +911,12 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
         ]
         return super().changelist_view(request, {**(extra_context or {}), 'vistas_estado': vistas})
 
-    # --- Detalle: botones Aprobar / Rechazar / Volver a pendiente ---
-
     def change_view(self, request, object_id, form_url='', extra_context=None):
         contexto = dict(extra_context or {})
         solicitud = self.get_object(request, unquote(object_id))
         if solicitud is not None and self.puede_revisar(request):
             contexto['solicitud'] = solicitud
-            # Los botones llevan los filtros de la lista (_changelist_filters): así,
-            # después de aprobar o rechazar, "Regresar" y la lista siguen filtrados.
+            # Conservan los filtros de la lista para que "Regresar" siga filtrado.
             contexto['urls_revision'] = {
                 nombre: self._con_filtros(request, reverse(
                     f'admin:usuarios_solicitudverificacion_{nombre}', args=[solicitud.pk]))
@@ -1018,7 +925,7 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
         return super().change_view(request, object_id, form_url, contexto)
 
     def get_urls(self):
-        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        # admin_view exige sesión de staff y revisa CSRF en los POST
         vista = self.admin_site.admin_view
         return [
             path('<int:pk>/aprobar/', vista(require_POST(self.vista_aprobar)),
@@ -1030,7 +937,7 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
         ] + super().get_urls()
 
     def _solicitud_para_revisar(self, request, pk):
-        """La solicitud del botón, revisando el mismo permiso que las acciones."""
+        """La solicitud del botón, con el mismo permiso que las acciones."""
         if not self.puede_revisar(request):
             raise PermissionDenied
         solicitud = SolicitudVerificacion.objects.filter(pk=pk).first()
@@ -1039,8 +946,7 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
         return solicitud
 
     def _con_filtros(self, request, url):
-        """La misma dirección con los filtros de la lista que traía la página
-        (?_changelist_filters=..., lo arma Django con get_preserved_filters)."""
+        """La misma dirección con los filtros de la lista que traía la página."""
         filtros = self.get_preserved_filters(request)
         return f'{url}?{filtros}' if filtros else url
 
@@ -1074,14 +980,8 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
         return self.pantalla_motivo(request, form, [solicitud], accion,
                                     cancelar=self._url_detalle(solicitud, request))
 
-    # --- Lógica común de acciones y botones ---
-
     def aplicar(self, request, solicitudes, accion, motivo=''):
-        """Aplica una acción a cada solicitud, la anota en el historial y avisa el resultado.
-
-        El historial del admin (LogEntry) guarda quién lo hizo y cuándo;
-        aquí le agregamos qué se hizo y el motivo.
-        """
+        """Aplica la acción a cada solicitud, la anota con su motivo y avisa el resultado."""
         hacer, hecho = {
             'aprobar': (lambda s: s.aprobar(request.user), 'aprobada'),
             'rechazar': (lambda s: s.rechazar(request.user, motivo), 'rechazada'),
@@ -1118,21 +1018,19 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
             'form': form,
             'solicitudes': solicitudes,
             'accion': accion,
-            'en_lista': en_lista,  # True: viene de la lista y hay que reenviar las casillas
+            'en_lista': en_lista,  # viene de la lista y hay que reenviar las casillas
             'action_checkbox_name': ACTION_CHECKBOX_NAME,
             'cancelar': cancelar,
         })
 
     def _accion_con_motivo(self, request, queryset, accion):
-        """Acciones de la lista que piden motivo: primero la pantalla, luego se aplica."""
+        """Acciones que piden motivo: primero la pantalla, luego se aplica."""
         form = MotivoForm(request.POST if 'confirmar' in request.POST else None)
         if form.is_bound and form.is_valid():
             self.aplicar(request, queryset, accion, form.cleaned_data['motivo'])
             return None  # None = vuelve a la lista
         return self.pantalla_motivo(request, form, queryset, accion,
                                     cancelar=request.get_full_path(), en_lista=True)
-
-    # --- Acciones de la lista ---
 
     @admin.action(description='Aprobar (perfil verificado)', permissions=['change'])
     def aprobar(self, request, queryset):
@@ -1147,25 +1045,15 @@ class SolicitudVerificacionAdmin(ArchivosPrivadosMixin, admin.ModelAdmin):
         return self._accion_con_motivo(request, queryset, 'volver_a_pendiente')
 
 
-# --- Intentos y registros de acceso (django-axes) ---
-# django-axes registra sus pantallas con date_hierarchy (la barra de años/meses/días
-# arriba de la lista). Esa barra le pide a MariaDB convertir fechas de zona horaria
-# (CONVERT_TZ) y, en Windows sin las tablas de zonas horarias instaladas, MariaDB
-# devuelve NULL y Django falla con "Database returned an invalid datetime value".
-# En vez de depender de cargar esas tablas, las registramos otra vez SIN
-# date_hierarchy. Se quedan los filtros (incluido el de fecha, que no usa CONVERT_TZ)
-# y la búsqueda. Todo es solo lectura.
-# Para desbloquear una cuenta: Intentos de acceso -> marcar la fila -> acción
-# "Eliminar" (es lo único que se puede borrar; los registros no).
+# Admin de django-axes sin date_hierarchy: esa barra usa CONVERT_TZ y, en Windows sin
+# las tablas de zonas horarias de MariaDB, falla con "invalid datetime value".
+# Para desbloquear: Intentos de acceso -> acción "Eliminar".
 from axes import admin as axes_admin  # noqa: E402
 from axes import models as axes_modelos  # noqa: E402
 
 
 def registrar_sin_date_hierarchy(nombre_modelo, nombre_admin, puede_borrar=False):
-    """Vuelve a registrar un admin de axes sin date_hierarchy y en solo lectura.
-
-    Si esa versión de axes no tiene el modelo (o no registró su admin), no hace nada.
-    """
+    """Registra un admin de axes sin date_hierarchy y en solo lectura (si el modelo existe)."""
     modelo = getattr(axes_modelos, nombre_modelo, None)
     admin_original = getattr(axes_admin, nombre_admin, None)
     if modelo is None or admin_original is None or not admin.site.is_registered(modelo):
@@ -1178,7 +1066,7 @@ def registrar_sin_date_hierarchy(nombre_modelo, nombre_admin, puede_borrar=False
             return False
 
         def has_change_permission(self, request, obj=None):
-            return False  # el detalle se ve en modo lectura
+            return False
 
         def has_delete_permission(self, request, obj=None):
             return puede_borrar and super().has_delete_permission(request, obj)
@@ -1189,18 +1077,17 @@ def registrar_sin_date_hierarchy(nombre_modelo, nombre_admin, puede_borrar=False
     return SoloLecturaAdmin
 
 
-# Intentos de acceso: sí se pueden borrar (así se desbloquea una cuenta)
+# Se pueden borrar: así se desbloquea una cuenta
 AccessAttemptAdmin = registrar_sin_date_hierarchy(
     'AccessAttempt', 'AccessAttemptAdmin', puede_borrar=True)
 AccessLogAdmin = registrar_sin_date_hierarchy('AccessLog', 'AccessLogAdmin')
 AccessFailureLogAdmin = registrar_sin_date_hierarchy('AccessFailureLog', 'AccessFailureLogAdmin')
 
 
-# --- Incidencias de Ayuda: el administrador atiende las que Soporte escaló ---
+# Incidencias: el administrador atiende las que Soporte escaló
 
 class EstadoIncidenciaFilter(admin.SimpleListFilter):
-    """Filtro por estado que, si no se elige nada, muestra solo las ESCALADAS
-    (las que Soporte mandó al administrador). "Todas" muestra todas."""
+    """Si no se elige nada, muestra solo las escaladas."""
 
     title = 'estado'
     parameter_name = 'estado'
@@ -1233,10 +1120,7 @@ class EstadoIncidenciaFilter(admin.SimpleListFilter):
 
 
 class IncidenciaAdminForm(forms.ModelForm):
-    """El administrador solo cambia el estado y puede agregar una nota.
-
-    La nota se AGREGA al historial (no se puede borrar lo que escribió Soporte).
-    """
+    """Solo estado y una nota que se agrega al historial (no se borra lo de Soporte)."""
 
     agregar_nota = forms.CharField(
         label='Agregar nota', required=False, max_length=500,
@@ -1250,11 +1134,7 @@ class IncidenciaAdminForm(forms.ModelForm):
 
 @admin.register(Incidencia)
 class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
-    """Incidencias de Ayuda. Por defecto muestra las escaladas.
-
-    No se crean desde aquí (llegan del formulario público de Ayuda). Al cambiar el
-    estado se anota quién la atiende y, si queda resuelta, la fecha de cierre.
-    """
+    """Incidencias de Ayuda; por defecto las escaladas. No se crean desde aquí."""
 
     form = IncidenciaAdminForm
     list_display = ('folio', 'tipo', 'estado', 'usuario_reportado', 'motivo_reporte',
@@ -1274,10 +1154,10 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
-    # --- Acciones sobre la persona reportada (usuarios/moderacion.py) ---
+    # Acciones sobre la persona reportada (usuarios/moderacion.py)
 
     def puede_moderar(self, request):
-        """Solo el Administrador (no Soporte ni otra cuenta de staff) y con permiso de cambiar."""
+        """Solo el administrador (no Soporte ni otra cuenta de staff) y con permiso de cambiar."""
         return request.user.es_administrador and self.has_change_permission(request)
 
     def change_view(self, request, object_id, form_url='', extra_context=None):
@@ -1289,7 +1169,7 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
         return super().change_view(request, object_id, form_url, contexto)
 
     def panel_moderacion(self, incidencia):
-        """Datos de la persona reportada y sus acciones para la plantilla (se escapan solos)."""
+        """Datos de la persona reportada y sus acciones (se escapan solos)."""
         afectado = incidencia.usuario_reportado
         panel = {'afectado': afectado, 'historial': incidencia.acciones.select_related(
             'realizada_por', 'revertida_por')}
@@ -1307,7 +1187,7 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
         return panel
 
     def get_urls(self):
-        # admin_view: exige sesión de staff y revisa el token CSRF en los POST
+        # admin_view exige sesión de staff y revisa CSRF en los POST
         vista = self.admin_site.admin_view(require_http_methods(['GET', 'POST'])(
             self.vista_accion))
         return [
@@ -1315,11 +1195,9 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
         ] + super().get_urls()
 
     def vista_accion(self, request, pk, clave):
-        """GET: pantalla de confirmación con el motivo. POST con CSRF y motivo: aplica.
+        """GET confirma; POST con motivo aplica. Solo el administrador (otro: 403).
 
-        Solo el Administrador (otro: 403). Una acción que no está en la lista, o un
-        reporte que no existe: 404. A quién y qué acción lo decide el servidor, nunca el
-        formulario (que solo trae el motivo).
+        Acción fuera de la lista o reporte inexistente: 404. A quién y qué lo decide el servidor.
         """
         accion = moderacion.ACCIONES.get(clave)
         if accion is None:
@@ -1378,9 +1256,7 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
         }, status=400 if form.is_bound else 200)
 
     def get_deleted_objects(self, objs, request):
-        """Al borrar una incidencia se borran también sus avisos de "Novedades".
-        Las notificaciones no se borran solas desde el panel, así que quitamos ese aviso
-        de "no tienes permiso" (igual que en UsuarioAdmin)."""
+        """Al borrar una incidencia se borran sus avisos; se quita el aviso de "no tienes permiso"."""
         eliminados, conteo, permisos_faltantes, protegidos = super().get_deleted_objects(
             objs, request)
         permisos_faltantes.discard(Notificacion._meta.verbose_name)
@@ -1388,10 +1264,9 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
 
     @admin.display(description='Conversación reportada')
     def conversacion_reportada(self, obj):
-        """Reporte desde un chat (RF-18): enlace a la conversación en modo lectura.
+        """Enlace a la conversación del reporte (solo aquí: Soporte nunca ve el chat).
 
-        Solo aquí, en el panel interno: Soporte nunca ve el chat. Abrirla es la
-        consulta silenciosa del Administrador (no marca nada como leído).
+        Consulta silenciosa: no marca nada como leído.
         """
         if obj.conversacion_id is None:
             if obj.origen_reporte == Incidencia.OrigenReporte.CHAT:
@@ -1430,8 +1305,7 @@ class IncidenciaAdmin(AuditaBorradoMixin, admin.ModelAdmin):
 
 @admin.register(AccionModeracion)
 class AccionModeracionAdmin(admin.ModelAdmin):
-    """Lo que el administrador decidió sobre un reporte: solo consulta, con el botón
-    "Revertir" para ocultar perfil y suspender cuenta. Nadie crea, edita ni borra aquí."""
+    """Decisiones sobre reportes: solo consulta, con "Revertir" para ocultar y suspender."""
 
     list_display = ('fecha', 'accion', 'afectado', 'realizada_por', 'situacion')
     list_filter = ('accion',)
@@ -1445,7 +1319,7 @@ class AccionModeracionAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return False  # se ve en modo lectura
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -1475,7 +1349,7 @@ class AccionModeracionAdmin(admin.ModelAdmin):
         ] + super().get_urls()
 
     def vista_revertir(self, request, pk):
-        """GET: pantalla de confirmación. POST con CSRF: revierte. Solo el Administrador."""
+        """GET confirma; POST revierte. Solo el administrador."""
         if not self.puede_revertir(request):
             raise PermissionDenied
         registro = AccionModeracion.objects.select_related('afectado').filter(pk=pk).first()
@@ -1505,11 +1379,11 @@ class AccionModeracionAdmin(admin.ModelAdmin):
         })
 
 
-# --- Registro de auditoría (RNF-11): solo lo ve el Administrador, solo lectura ---
+# Registro de auditoría (RNF-11): solo el administrador, solo lectura
 
 @admin.register(RegistroAuditoria)
 class RegistroAuditoriaAdmin(admin.ModelAdmin):
-    """Bitácora de lo que hace el administrador. Nadie la crea, edita ni borra desde aquí."""
+    """Bitácora del administrador. Nadie la crea, edita ni borra desde aquí."""
 
     list_display = ('fecha_hora', 'accion', 'tipo_objeto', 'objeto_id', 'usuario_admin')
     list_filter = ('accion', 'tipo_objeto')
@@ -1517,7 +1391,7 @@ class RegistroAuditoriaAdmin(admin.ModelAdmin):
     fields = ('fecha_hora', 'usuario_admin', 'accion', 'tipo_objeto', 'objeto_id')
     readonly_fields = fields
 
-    # getattr: la pantalla de entrar del panel pregunta esto con un visitante sin sesión
+    # getattr: la pantalla de entrar del panel pregunta esto sin sesión
     def es_el_administrador(self, request):
         return getattr(request.user, 'es_administrador', False)
 
@@ -1531,12 +1405,12 @@ class RegistroAuditoriaAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return False  # se ve en modo lectura
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False
 
     @admin.display(description='Administrador', ordering='admin_usuario')
     def usuario_admin(self, obj):
-        # Si la cuenta se borró, queda el nombre de usuario que se guardó al anotar
+        # Si la cuenta se borró, queda el nombre guardado al anotar
         return obj.admin_usuario or '(cuenta eliminada)'

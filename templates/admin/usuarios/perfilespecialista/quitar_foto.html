@@ -1,14 +1,6 @@
 {% extends "admin/base_site.html" %}
-{% comment %}
-  Confirmación de "Quitar foto de perfil" (PerfilEspecialistaAdmin en usuarios/admin.py).
-  La usan el botón del detalle del perfil y la acción de la lista (en_lista: reenvía las
-  casillas marcadas y la acción elegida). El POST lleva token CSRF.
-  Pide el motivo (obligatorio, de una lista; con "Otro", texto libre): se le avisa al
-  especialista con una notificación (moderacion.MotivoQuitarFotoForm). Si falta, vuelve
-  aquí con el error y la foto sigue.
-  No muestra la foto: para verla está el enlace "Ver la foto de perfil" del detalle.
-  Extiende admin/base_site.html: así también tiene el aviso de sesión por inactividad.
-{% endcomment %}
+{# Confirmación de "Quitar foto de perfil", desde el detalle o la lista (en_lista reenvía #}
+{# las casillas). El motivo es obligatorio y le llega al especialista. #}
 
 {% block breadcrumbs %}
 <div class="breadcrumbs">

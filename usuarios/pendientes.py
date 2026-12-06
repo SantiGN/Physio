@@ -1,11 +1,4 @@
-"""Recuadro "Pendientes" de la portada del panel interno (templates/admin/index.html).
-
-Cuenta lo que espera al administrador y arma el enlace a la lista del panel ya
-filtrada. Es SOLO LECTURA: las acciones (aprobar, ocultar, resolver...) se hacen
-en cada lista del panel, que revisa permisos y deja el historial.
-Solo da NÚMEROS: ningún nombre, correo ni dato personal.
-La usa la etiqueta {% pendientes_del_panel %} (usuarios/templatetags/panel.py).
-"""
+"""Recuadro "Pendientes" de la portada del panel: solo números y enlaces, sin datos personales."""
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
 
@@ -14,16 +7,11 @@ from django.utils import timezone
 
 from .models import CodigoDescuento, Incidencia, Resena, SolicitudVerificacion
 
-# "Recientes" en las reseñas ocultas: las ocultadas en estos últimos días
 DIAS_RESENAS_RECIENTES = 7
 
 
 def url_panel(nombre_modelo, **filtros):
-    """Dirección de la lista de un modelo en el panel interno, con sus filtros.
-
-    nombre_modelo: 'incidencia', 'resena'... (admin:usuarios_<modelo>_changelist).
-    reverse() arma la ruta (sale del ADMIN_URL del .env) y urlencode escapa los filtros.
-    """
+    """Lista del panel para un modelo, con sus filtros escapados por urlencode."""
     url = reverse(f'admin:usuarios_{nombre_modelo}_changelist')
     return f'{url}?{urlencode(filtros)}' if filtros else url
 

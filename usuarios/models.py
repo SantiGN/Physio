@@ -15,60 +15,61 @@ from .almacen import (
     ruta_incidencia,
 )
 
-# Cada cita dura una hora. agenda.py también la usa (agenda.DURACION_CITA).
+# agenda.py también la usa.
 DURACION_CITA = timedelta(hours=1)
 
 def normalizar_texto(texto):
-    """Texto para comparar sin acentos, mayúsculas ni espacios de más.
-
-    'Ciudad de  MÉXICO ' -> 'ciudad de mexico'
-    """
+    """'Ciudad de MÉXICO ' -> 'ciudad de mexico'"""
     sin_acentos = unicodedata.normalize('NFD', texto or '')
     sin_acentos = ''.join(c for c in sin_acentos if not unicodedata.combining(c))
     return ' '.join(sin_acentos.casefold().split())
 
 
 def formatear_ubicacion(*partes):
-    """Une las partes de una ubicación con comas, sin repetir y sin comas sueltas.
-
-    formatear_ubicacion('Zapopan', 'Guadalajara', 'Jalisco') -> 'Zapopan, Guadalajara, Jalisco'
-    formatear_ubicacion('León', 'León', 'Guanajuato')        -> 'León, Guanajuato'
-    formatear_ubicacion('', 'Puebla', 'Puebla')              -> 'Puebla'
-    Es el ÚNICO lugar donde se arma la ubicación: perfil, tarjetas y títulos lo usan.
-    """
+    """Une municipio, ciudad y estado con comas, sin repetir: único lugar donde se arma."""
     vistas = set()
     resultado = []
     for parte in partes:
-        parte = ' '.join((parte or '').split())  # quita espacios de más
+        parte = ' '.join((parte or '').split())
         clave = normalizar_texto(parte)
-        if clave and clave not in vistas:  # vacía o repetida: se salta
+        if clave and clave not in vistas:
             vistas.add(clave)
             resultado.append(parte)
     return ', '.join(resultado)
 
 
 class Usuario(AbstractUser):
+    """Cuenta de cualquier rol (RF-01, RF-02, RF-03).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idUsuario      -> id (lo crea Django)   nombreUsuario  -> username
+      nombres        -> first_name            apellidos      -> last_name
+      correo         -> email                 contrasenaHash -> password
+      rol            -> rol                   telefono       -> telefono
+      mostrarTelefono -> mostrar_telefono     estado         -> is_active
+      terminosAceptadosen -> terminos_aceptados_en
+      datosSensiblesaceptadosEn -> datos_sensibles_aceptados_en
+      fechaRegistro  -> date_joined
+    """
+
     class Rol(models.TextChoices):
-        # valor guardado en la base de datos, etiqueta que ve la persona
         PACIENTE = 'paciente', 'Paciente'
         DOCTOR = 'doctor', 'Especialista'
         SOPORTE = 'soporte', 'Soporte'
         ADMIN = 'admin', 'Administrador'
-        # Crea códigos de descuento (RF-19). Solo ve sus códigos y cuántas veces se
-        # usaron: nunca chats, citas, pacientes ni documentos. Lo asigna el administrador.
+        # Solo ve sus códigos y cuántas veces se usaron: nunca chats, citas, pacientes ni documentos.
         MARKETING = 'marketing', 'Marketing'
 
     rol = models.CharField(max_length=10, choices=Rol.choices, default=Rol.PACIENTE)
 
-    # Reemplaza el email de AbstractUser: ahora es obligatorio y no se puede repetir.
+    # Obligatorio y único, a diferencia del de AbstractUser.
     email = models.EmailField('correo electrónico', unique=True)
     telefono = models.CharField('teléfono', max_length=20, blank=True)
     mostrar_telefono = models.BooleanField('mostrar teléfono', default=False)
     terminos_aceptados_en = models.DateTimeField(
         'términos aceptados en', null=True, blank=True
     )
-    # Consentimiento expreso para datos sensibles (de salud), casilla separada del registro.
-    # Lo pide el artículo 8 de la Ley Federal de Protección de Datos Personales.
+    # Consentimiento expreso para datos de salud (art. 8 LFPDPPP), casilla separada.
     datos_sensibles_aceptados_en = models.DateTimeField(
         'datos sensibles aceptados en', null=True, blank=True
     )
@@ -79,21 +80,27 @@ class Usuario(AbstractUser):
 
     @property
     def es_administrador(self):
-        """True si esta cuenta es "el Administrador": trabaja SOLO en el panel interno
-        (al entrar va ahí y las páginas de la app lo regresan ahí, ver middleware.py).
+        """True si es "el Administrador": staff sin otro rol de trabajo; trabaja solo en el panel.
 
-        Es una cuenta de staff (is_staff) que no tiene otro rol de trabajo:
-        un especialista, Soporte o Marketing con is_staff siguen con su propia
-        pantalla. Así una cuenta creada con createsuperuser (rol paciente por
-        defecto) ya no llega a la pantalla del paciente.
-        Es una propiedad (no un campo): no cambia la base ni necesita migración.
+        Un especialista, Soporte o Marketing con is_staff conservan su pantalla.
         """
         return self.is_staff and self.rol not in (
             self.Rol.DOCTOR, self.Rol.SOPORTE, self.Rol.MARKETING)
 
 
 class PerfilEspecialista(models.Model):
-    """Datos profesionales de un usuario con rol doctor (uno a uno con Usuario)."""
+    """Datos profesionales de un especialista (uno a uno con Usuario).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      usuarioId      -> usuario               fotografia     -> foto
+      fechaNacimiento -> fecha_nacimiento     especialidad   -> especialidad
+      credenciales   -> credenciales          trayectoria    -> trayectoria
+      precioMin      -> precio_min            precioMax      -> precio_max
+      estado         -> estado                ciudad         -> ciudad
+      municipio      -> municipio             direccion      -> direccion
+      estadoVerificacion -> estado_verificacion
+      motivoRechazo  -> motivo_rechazo
+    """
 
     class Verificacion(models.TextChoices):
         PENDIENTE = 'pendiente', 'Pendiente'
@@ -105,8 +112,7 @@ class PerfilEspecialista(models.Model):
     )
     especialidad = models.CharField('especialidad', max_length=100)
     ciudad = models.CharField('ciudad', max_length=100)
-    # Obligatorio igual que ciudad. Los perfiles que existían antes quedaron con ''
-    # (ver migración 0006) y la ubicación se muestra bien sin él.
+    # Los perfiles anteriores quedaron con '' (migración 0006).
     municipio = models.CharField('municipio', max_length=100)
     estado = models.CharField('estado', max_length=100)
     direccion = models.CharField('dirección', max_length=255)
@@ -114,45 +120,39 @@ class PerfilEspecialista(models.Model):
         'estado de verificación', max_length=10,
         choices=Verificacion.choices, default=Verificacion.PENDIENTE,
     )
-    # Lo escribe SOLO el administrador al rechazar: qué debe corregir el especialista.
-    # Se muestra en "Mi perfil y verificación". No está en ningún formulario del especialista.
+    # Solo lo escribe el administrador al rechazar; no está en ningún formulario del especialista.
     motivo_rechazo = models.TextField(
         'motivo del rechazo', blank=True,
         help_text='Qué debe corregir el especialista. Se le muestra si el perfil está rechazado.',
     )
 
-    # Datos del perfil público (RF-06). Todos opcionales.
+    # Perfil público (RF-06). Todos opcionales.
     precio_min = models.PositiveIntegerField(
         'precio mínimo (MXN)', null=True, blank=True, validators=[MinValueValidator(1)])
     precio_max = models.PositiveIntegerField(
         'precio máximo (MXN)', null=True, blank=True, validators=[MinValueValidator(1)])
     fecha_nacimiento = models.DateField('fecha de nacimiento', null=True, blank=True)
-    # Con largo máximo: sin él, alguien podría guardar 2 MB de texto y cada visita a
-    # su perfil público descargaría esos 2 MB. max_length en un TextField lo revisa
-    # el formulario (la columna de la base no cambia).
+    # Sin largo máximo, 2 MB de texto se descargarían en cada visita al perfil.
+    # Lo revisa el formulario; la columna no cambia.
     MAX_CREDENCIALES = 500
     MAX_TRAYECTORIA = 1500
     credenciales = models.TextField('credenciales', max_length=MAX_CREDENCIALES, blank=True)
     trayectoria = models.TextField('trayectoria', max_length=MAX_TRAYECTORIA, blank=True)
-    # Foto de perfil. Se guarda en la carpeta PRIVADA (como los documentos) y se ve
-    # solo con la vista foto_perfil. Vacía = se muestran las iniciales.
+    # En la carpeta privada; se sirve con la vista foto_perfil. Vacía = iniciales.
     foto = models.FileField(
         'foto de perfil', storage=almacen_documentos, upload_to=ruta_foto,
         max_length=255, blank=True)
-    # El administrador lo oculta desde un reporte (usuarios/moderacion.py): sale de la
-    # búsqueda, su perfil público da 404 y no se le agenda, pero SÍ puede iniciar sesión.
-    # Solo cambia con una AccionModeracion (y se revierte desde el panel).
+    # Oculto por moderación: fuera de la búsqueda, perfil 404 y sin citas, pero puede
+    # iniciar sesión. Solo cambia con una AccionModeracion.
     oculto = models.BooleanField('oculto en público', default=False, editable=False)
 
     class Meta:
         verbose_name = 'perfil de especialista'
         verbose_name_plural = 'perfiles de especialistas'
-        # Índices (RNF-02): la base encuentra rápido los perfiles por ciudad o
-        # especialidad sin revisar la tabla completa. Es como el índice de un libro.
+        # Índices (RNF-02) para buscar por ciudad o especialidad.
         indexes = [
             models.Index(fields=['especialidad'], name='perfil_especialidad_idx'),
             models.Index(fields=['ciudad'], name='perfil_ciudad_idx'),
-            # El buscador también filtra por estado y municipio (filtros en cascada)
             models.Index(fields=['estado'], name='perfil_estado_idx'),
             models.Index(fields=['municipio'], name='perfil_municipio_idx'),
         ]
@@ -161,7 +161,6 @@ class PerfilEspecialista(models.Model):
         return f'{self.usuario.get_full_name() or self.usuario.username} ({self.especialidad})'
 
     def clean(self):
-        """Reglas que revisa Django antes de guardar desde un formulario o el admin."""
         super().clean()
         errores = {}
         if (self.precio_min is not None and self.precio_max is not None
@@ -174,46 +173,37 @@ class PerfilEspecialista(models.Model):
 
     @property
     def edad(self):
-        """Años cumplidos según la fecha de nacimiento (None si no hay fecha)."""
+        """Años cumplidos (None si no hay fecha)."""
         if not self.fecha_nacimiento:
             return None
         hoy = timezone.localdate()
         nacimiento = self.fecha_nacimiento
-        # Resta 1 si este año todavía no llega su cumpleaños
         ya_cumplio = (hoy.month, hoy.day) >= (nacimiento.month, nacimiento.day)
         return hoy.year - nacimiento.year - (0 if ya_cumplio else 1)
 
     @property
     def ubicacion(self):
-        """'Municipio, Ciudad, Estado' sin repetir ni comas sueltas.
-
-        Úsalo en las plantillas: {{ perfil.ubicacion }}
-        """
+        """'Municipio, Ciudad, Estado' sin repetir ni comas sueltas."""
         return formatear_ubicacion(self.municipio, self.ciudad, self.estado)
 
     @property
     def enlace_maps(self):
-        """Búsqueda de Google Maps con la dirección del consultorio.
-
-        quote() codifica espacios, comas, # y acentos para que la URL sea válida
-        y nadie pueda "inyectar" otros parámetros con su dirección.
-        """
+        """Búsqueda de Google Maps; quote() evita inyectar otros parámetros con la dirección."""
         lugar = formatear_ubicacion(self.direccion, self.ubicacion)
         return 'https://www.google.com/maps/search/?api=1&query=' + quote(lugar, safe='')
 
 
 class SolicitudVerificacion(models.Model):
-    """Documentos que envía el especialista para que el administrador lo verifique (RF-04, RF-05).
+    """Título y cédula que el especialista envía para verificarse (RF-04, RF-05).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idSolicitud -> id (lo crea Django)       especialistaID -> especialista
-      adminID     -> admin                     numeroCedula   -> numero_cedula
+      idSolicitud -> id (lo crea Django)       especialistaId -> especialista
+      adminId     -> admin                     numeroCedula   -> numero_cedula
       rutaTitulo  -> ruta_titulo               rutaCedula     -> ruta_cedula
       estado      -> estado                    fechaEnvio     -> fecha_envio
       fechaRevision -> fecha_revision
-    Un especialista puede tener varias (por ejemplo, si una fue rechazada),
-    pero solo UNA pendiente a la vez (lo revisa la vista al enviar).
-    Las fotos se guardan en la carpeta privada (ver usuarios/almacen.py).
+
+    Puede tener varias, pero solo una pendiente a la vez. Fotos en la carpeta privada.
     """
 
     class Estado(models.TextChoices):
@@ -222,11 +212,11 @@ class SolicitudVerificacion(models.Model):
         RECHAZADA = 'rechazada', 'Rechazada'
 
     especialista = models.ForeignKey(
-        Usuario, on_delete=models.CASCADE,  # si se borra la cuenta, se borran sus solicitudes
+        Usuario, on_delete=models.CASCADE,
         related_name='solicitudes_verificacion',
         limit_choices_to={'rol': Usuario.Rol.DOCTOR},
     )
-    # Quién la revisó. Si se borra la cuenta del administrador, la solicitud se queda.
+    # Si se borra la cuenta del administrador, la solicitud se queda.
     admin = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='solicitudes_revisadas', verbose_name='revisada por',
@@ -257,22 +247,18 @@ class SolicitudVerificacion(models.Model):
 
     @property
     def esta_revisada(self):
-        """True si ya está aprobada o rechazada (se puede "volver a pendiente")."""
+        """True si ya está aprobada o rechazada."""
         return self.estado in (self.Estado.APROBADA, self.Estado.RECHAZADA)
 
     def _cambiar_estado(self, desde, estado_solicitud, estado_perfil, admin, fecha, motivo='',
                         actor=None, accion=''):
-        """Cambia la solicitud y el perfil JUNTOS (si algo falla, no cambia ninguno).
+        """Cambia solicitud y perfil juntos y lo anota en auditoría, en una transacción.
 
-        desde: estados en los que debe estar la solicitud para poder cambiarla.
-        Devuelve False (y no cambia nada) si ya estaba en otro estado.
-        actor y accion: quién del panel lo hizo y qué hizo; se anota en el registro de
-        auditoría dentro de la misma transacción (usuarios/auditoria.py).
+        desde: estados en los que debe estar. Devuelve False sin cambiar nada si ya estaba en otro.
         """
         from . import auditoria  # aquí adentro: auditoria.py importa este archivo
         with transaction.atomic():
-            # select_for_update "aparta" la fila: si dos administradores revisan
-            # al mismo tiempo, el segundo espera y ve que el estado ya cambió.
+            # Si dos administradores revisan a la vez, el segundo ve el estado ya cambiado.
             actual = SolicitudVerificacion.objects.select_for_update().get(pk=self.pk)
             if actual.estado not in desde:
                 return False
@@ -287,10 +273,9 @@ class SolicitudVerificacion(models.Model):
         return True
 
     def _revisar_y_avisar(self, *datos, **extra):
-        """Cambia el estado y, si cambió, avisa al especialista (campana), todo junto.
+        """Cambia el estado y, si cambió, avisa al especialista.
 
-        El import va aquí adentro porque notificaciones.py importa este archivo
-        (si fuera arriba se harían un círculo).
+        Import adentro: notificaciones.py importa este archivo.
         """
         from . import notificaciones
         with transaction.atomic():
@@ -300,30 +285,23 @@ class SolicitudVerificacion(models.Model):
         return cambio
 
     def aprobar(self, admin):
-        """Solicitud aprobada y perfil verificado (se borra el motivo de un rechazo anterior)."""
+        """Aprobada y perfil verificado (se borra el motivo de un rechazo anterior)."""
         return self._revisar_y_avisar(
             [self.Estado.PENDIENTE], self.Estado.APROBADA,
             PerfilEspecialista.Verificacion.VERIFICADO, admin, timezone.now(),
             actor=admin, accion=RegistroAuditoria.Accion.APROBAR)
 
     def rechazar(self, admin, motivo):
-        """Solicitud rechazada y perfil rechazado con el motivo que verá el especialista.
-        El aviso de la campana no lleva el motivo: lo ve en Mi perfil y verificación."""
+        """Rechazada con motivo. El aviso de la campana no lleva el motivo."""
         return self._revisar_y_avisar(
             [self.Estado.PENDIENTE], self.Estado.RECHAZADA,
             PerfilEspecialista.Verificacion.RECHAZADO, admin, timezone.now(), motivo,
             actor=admin, accion=RegistroAuditoria.Accion.RECHAZAR)
 
     def volver_a_pendiente(self, admin):
-        """Deshace una revisión: solicitud y perfil vuelven a pendiente.
+        """Regresa solicitud y perfil a pendiente; el perfil sale del buscador.
 
-        El perfil sale del buscador (solo se ven los verificados) y se borra el
-        motivo del rechazo. También se borran "revisada por" y la fecha de revisión,
-        porque la solicitud vuelve a estar sin revisar: quién lo hizo, cuándo y
-        por qué queda en el historial del admin (lo anota SolicitudVerificacionAdmin).
-        No se permite si el especialista ya tiene OTRA solicitud pendiente
-        (solo puede haber una a la vez).
-        admin: quien lo hace; solo se usa para el registro de auditoría.
+        No se permite si el especialista ya tiene otra solicitud pendiente.
         """
         otra_pendiente = SolicitudVerificacion.objects.filter(
             especialista_id=self.especialista_id, estado=self.Estado.PENDIENTE,
@@ -337,25 +315,23 @@ class SolicitudVerificacion(models.Model):
 
 
 def formato_hora(hora):
-    """time(9, 0) -> '9:00' (sin cero al inicio, igual que |time:"G:i" en las plantillas)."""
+    """time(9, 0) -> '9:00', igual que |time:"G:i"."""
     return f'{hora.hour}:{hora.minute:02d}'
 
 
 class HorarioAtencion(models.Model):
-    """Un rango de horas en que el especialista atiende un día de la semana (RF-14, CU-16).
+    """Rango de horas en que el especialista atiende un día (RF-14, CU-16).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idHorario -> id (lo crea Django)     especialistaID -> especialista
+      idHorario -> id (lo crea Django)     especialistaId -> especialista
       diaSemana -> dia_semana              horaInicio     -> hora_inicio
       horaFin   -> hora_fin
-    Un especialista puede tener varios rangos, incluso el mismo día
-    (por ejemplo, lunes de 9 a 13 y lunes de 16 a 19), pero no pueden encimarse.
-    Las citas duran una hora: el calendario parte cada rango en bloques de una hora
-    (ver usuarios/agenda.py).
+
+    Puede haber varios el mismo día, pero no encimados.
     """
 
     class DiaSemana(models.IntegerChoices):
-        # Mismos números que date.weekday() de Python: lunes = 0 ... domingo = 6
+        # Lunes = 0, igual que date.weekday()
         LUNES = 0, 'Lunes'
         MARTES = 1, 'Martes'
         MIERCOLES = 2, 'Miércoles'
@@ -365,7 +341,7 @@ class HorarioAtencion(models.Model):
         DOMINGO = 6, 'Domingo'
 
     especialista = models.ForeignKey(
-        Usuario, on_delete=models.CASCADE,  # si se borra la cuenta, se borra su horario
+        Usuario, on_delete=models.CASCADE,
         related_name='horarios',
         limit_choices_to={'rol': Usuario.Rol.DOCTOR},
     )
@@ -378,11 +354,10 @@ class HorarioAtencion(models.Model):
         verbose_name_plural = 'horarios de atención'
         ordering = ['dia_semana', 'hora_inicio']
         indexes = [
-            # El calendario busca "los horarios de este especialista": así es rápido
             models.Index(fields=['especialista', 'dia_semana'], name='horario_especialista_idx'),
         ]
         constraints = [
-            # Segunda protección, en la propia base de datos: el fin va después del inicio
+            # Segunda protección en la base: el fin va después del inicio
             models.CheckConstraint(
                 condition=models.Q(hora_fin__gt=models.F('hora_inicio')),
                 name='horario_fin_mayor_que_inicio',
@@ -394,19 +369,18 @@ class HorarioAtencion(models.Model):
 
     @property
     def rango_texto(self):
-        """'9:00 a 13:00'. Se usa en mensajes y en el admin."""
+        """'9:00 a 13:00'."""
         return f'{formato_hora(self.hora_inicio)} a {formato_hora(self.hora_fin)}'
 
     def clean(self):
-        """Reglas que revisa Django antes de guardar desde un formulario o el admin."""
         super().clean()
         if self.hora_inicio is None or self.hora_fin is None:
-            return  # falta un dato: Django ya marca el campo como obligatorio
+            return  # Django ya marca el campo como obligatorio
 
         if self.hora_fin <= self.hora_inicio:
             raise ValidationError({'hora_fin': 'La hora de fin debe ser después de la de inicio.'})
 
-        # Cada cita dura una hora: un rango más corto no tendría ninguna cita
+        # Un rango menor a una hora no tendría ninguna cita
         inicio = self.hora_inicio.hour * 60 + self.hora_inicio.minute
         fin = self.hora_fin.hour * 60 + self.hora_fin.minute
         if fin - inicio < 60:
@@ -417,9 +391,7 @@ class HorarioAtencion(models.Model):
         if self.especialista.rol != Usuario.Rol.DOCTOR:
             raise ValidationError('Solo un especialista puede tener horario de atención.')
 
-        # Dos rangos se enciman si uno empieza antes de que el otro termine.
-        # 9-13 y 13-17 NO se enciman (uno termina justo cuando empieza el otro).
-        # exclude(pk=self.pk): al EDITAR un rango, no se compara consigo mismo.
+        # 9-13 y 13-17 no se enciman. Al editar, no se compara consigo mismo.
         encimados = HorarioAtencion.objects.filter(
             especialista_id=self.especialista_id,
             dia_semana=self.dia_semana,
@@ -438,27 +410,16 @@ class CodigoDescuento(models.Model):
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
       idCodigo       -> id (lo crea Django)   codigo         -> codigo
-      beneficio      -> beneficio             vigenciaInicio -> vigencia_inicio
-      vigenciaFin    -> vigencia_fin          estado         -> estado
-      especialistaID -> especialista          creadoPorID    -> creado_por
-      fechaCreacion  -> fecha_creacion
-    Agregados en esta rama (anotarlos en la Fase 3): fecha_respuesta (cuándo se
-    aceptó o rechazó), dirigido_a (a quién va la promoción, opcional), el estado
-    "contrapropuesta" y la tabla PropuestaCodigo (historial de la negociación).
-    Reglas (ver usuarios/promociones.py):
-    - Lo crea Marketing para un especialista verificado. Nace "propuesto".
-    - Propuesto: el especialista lo acepta, lo rechaza o propone cambios
-      (pasa a "contrapropuesta").
-    - Contrapropuesta: Marketing la acepta (queda aceptado con esos cambios), la
-      rechaza o envía otra propuesta (vuelve a "propuesto").
-    - Aceptado y rechazado son finales: ya no se negocian.
-    - beneficio, dirigido_a y la vigencia son SIEMPRE la última propuesta sobre la
-      mesa (de Marketing o del especialista). Lo anterior queda en el historial.
-    - Un paciente lo usa al confirmar una cita SOLO si es de ese especialista,
-      está aceptado, ya empezó su vigencia y la fecha de la cita cabe en ella.
-    - La app no cobra: el beneficio es un texto que el especialista aplica en la consulta.
-    El código se guarda siempre en MAYÚSCULAS y sin espacios (único en la tabla).
-    Si se borra la cuenta del especialista, se borran sus códigos.
+      marketingId    -> creado_por            especialistaId -> especialista
+      beneficio      -> beneficio             dirigidoA      -> dirigido_a
+      vigenciaInicio -> vigencia_inicio       vigenciaFin    -> vigencia_fin
+      estado         -> estado                fechaCreacion  -> fecha_creacion
+
+    - Nace "propuesto"; el especialista lo acepta, lo rechaza o contrapropone. Marketing
+    responde la contrapropuesta. Aceptado y rechazado son finales.
+    - Los términos son siempre la última propuesta; lo anterior queda en PropuestaCodigo.
+    - Un paciente lo usa solo con ese especialista, aceptado y con la cita dentro de la
+    vigencia. La app no cobra: el especialista aplica el beneficio en consulta.
     """
 
     class Estado(models.TextChoices):
@@ -474,7 +435,6 @@ class CodigoDescuento(models.Model):
 
     codigo = models.CharField('código', max_length=LARGO_MAX, unique=True)
     beneficio = models.CharField('beneficio', max_length=MAX_BENEFICIO)
-    # Opcional: "Primera consulta", "Adultos mayores"...
     dirigido_a = models.CharField('dirigido a', max_length=MAX_DIRIGIDO, blank=True)
     vigencia_inicio = models.DateField('vigente desde')
     vigencia_fin = models.DateField('vigente hasta')
@@ -484,7 +444,7 @@ class CodigoDescuento(models.Model):
         Usuario, on_delete=models.CASCADE, related_name='codigos_descuento',
         limit_choices_to={'rol': Usuario.Rol.DOCTOR},
     )
-    # Quién de Marketing lo creó. Si se borra esa cuenta, el código se queda.
+    # Si se borra esa cuenta, el código se queda.
     creado_por = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='codigos_creados', verbose_name='creado por',
@@ -497,11 +457,10 @@ class CodigoDescuento(models.Model):
         verbose_name_plural = 'códigos de descuento'
         ordering = ['-fecha_creacion', '-pk']
         indexes = [
-            # "Mis promociones" busca los códigos de un especialista por estado
             models.Index(fields=['especialista', 'estado'], name='codigo_especialista_idx'),
         ]
         constraints = [
-            # Segunda protección, en la propia base de datos: el fin no va antes del inicio
+            # Segunda protección en la base: el fin no va antes del inicio
             models.CheckConstraint(
                 condition=models.Q(vigencia_fin__gte=models.F('vigencia_inicio')),
                 name='codigo_vigencia_ordenada',
@@ -519,25 +478,21 @@ class CodigoDescuento(models.Model):
         return self.vigencia_inicio <= hoy <= self.vigencia_fin
 
     def puede_responderse(self, hoy):
-        """El ESPECIALISTA responde (acepta, rechaza o propone cambios) solo un
-        código propuesto que no ha vencido."""
+        """El especialista responde solo un código propuesto que no ha vencido."""
         return self.estado == self.Estado.PROPUESTO and not self.vencido(hoy)
 
     def marketing_puede_responder(self, hoy):
-        """MARKETING responde solo una contrapropuesta que no ha vencido."""
+        """Marketing responde solo una contrapropuesta que no ha vencido."""
         return self.estado == self.Estado.CONTRAPROPUESTA and not self.vencido(hoy)
 
     def terminos(self):
-        """Lo que se negocia: {'beneficio', 'dirigido_a', 'vigencia_inicio', 'vigencia_fin'}."""
         return {campo: getattr(self, campo) for campo in CAMPOS_NEGOCIABLES}
 
     @property
     def cambio_pendiente(self):
-        """Mientras se negocia: el último paso si fue una contrapropuesta o una nueva
-        propuesta (con lo que cambió y la nota), para mostrarlo arriba. Si no, None.
+        """Último paso si fue contrapropuesta o nueva propuesta; si no, None.
 
-        Usa self.propuestas.all(): si la vista hizo prefetch_related('propuestas'),
-        no consulta la base otra vez.
+        Usa propuestas.all() para aprovechar prefetch_related.
         """
         if self.estado not in (self.Estado.PROPUESTO, self.Estado.CONTRAPROPUESTA):
             return None
@@ -550,10 +505,9 @@ class CodigoDescuento(models.Model):
     def responder(self, aceptar, hoy, autor=None):
         """responderCodigo de la Fase 3: el especialista acepta (True) o rechaza (False).
 
-        select_for_update "aparta" la fila: si el especialista pulsa dos veces o
-        en dos pestañas, la segunda espera y ve que ya no está propuesto.
-        Anota el paso en el historial. Devuelve False (sin cambiar nada) si ya no
-        se podía responder.
+        False si ya no se podía.
+
+        select_for_update: un doble clic o dos pestañas no responden dos veces.
         """
         with transaction.atomic():
             actual = CodigoDescuento.objects.select_for_update().get(pk=self.pk)
@@ -564,8 +518,7 @@ class CodigoDescuento(models.Model):
         return True
 
     def cerrar(self, aceptar, autor):
-        """Deja el código aceptado o rechazado (final) y lo anota en el historial.
-        Va DENTRO de una transacción, con la fila ya apartada."""
+        """Deja el código final y lo anota. Va dentro de una transacción con la fila apartada."""
         self.estado = self.Estado.ACEPTADO if aceptar else self.Estado.RECHAZADO
         self.fecha_respuesta = timezone.now()
         self.save(update_fields=['estado', 'fecha_respuesta'])
@@ -574,23 +527,24 @@ class CodigoDescuento(models.Model):
             autor)
 
 
-# Campos que se pueden negociar en una contrapropuesta o una nueva propuesta
 CAMPOS_NEGOCIABLES = ('beneficio', 'dirigido_a', 'vigencia_inicio', 'vigencia_fin')
 
 
 class PropuestaCodigo(models.Model):
-    """Historial de la negociación de un código (un renglón por paso).
+    """Historial de la negociación de un código, un renglón por paso.
 
-    Tabla nueva de esta rama (anotarla en la Fase 3). Campos:
-      codigo -> el código           autor  -> quién dio el paso (Marketing o el especialista)
-      tipo   -> qué paso fue        fecha  -> cuándo
-      beneficio, dirigido_a, vigencia_inicio, vigencia_fin -> los términos en ese paso
-      cambios -> qué cambió respecto a la propuesta anterior (texto que arma el servidor)
-      nota    -> lo que escribió la persona (opcional, máximo 300)
-    En la app solo lo ven el especialista dueño y la cuenta de Marketing que creó el
-    código; el administrador lo consulta en el panel, en solo lectura.
-    Nadie lo edita: solo se agregan renglones (promociones.py).
-    Si se borra el código (al eliminar la cuenta del especialista), se borra su historial.
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idPropuesta    -> id (lo crea Django)   codigoId       -> codigo
+      autorId        -> autor                 beneficio      -> beneficio
+      dirigidoA      -> dirigido_a            vigenciaInicio -> vigencia_inicio
+      vigenciaFin    -> vigencia_fin          nota           -> nota
+      fecha          -> fecha
+
+    autor es quien dio el paso (Marketing o el especialista); tipo dice qué paso fue y
+    cambios, qué cambió respecto a la propuesta anterior (texto que arma el servidor).
+
+    Solo se agregan renglones. Lo ven el especialista dueño, la cuenta de Marketing que
+    lo creó y el administrador en solo lectura.
     """
 
     class Tipo(models.TextChoices):
@@ -604,7 +558,6 @@ class PropuestaCodigo(models.Model):
 
     codigo = models.ForeignKey(
         CodigoDescuento, on_delete=models.CASCADE, related_name='propuestas')
-    # Si se borra la cuenta de quien lo escribió, el paso se queda sin autor
     autor = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
         verbose_name='autor')
@@ -628,12 +581,10 @@ class PropuestaCodigo(models.Model):
 
     @classmethod
     def anotar(cls, codigo, tipo, autor, cambios='', nota=''):
-        """Agrega un paso con los términos que el código tiene AHORA y avisa al otro
-        lado (campana de Marketing o del especialista).
+        """Agrega un paso con los términos actuales y avisa al otro lado.
 
-        Todos los pasos (crear, contraproponer, nueva propuesta, aceptar, rechazar)
-        pasan por aquí, siempre dentro de una transacción. El import va aquí
-        adentro porque notificaciones.py importa este archivo.
+        Todos los pasos pasan por aquí dentro de una transacción. Import adentro:
+        notificaciones.py importa este archivo.
         """
         from . import notificaciones
         paso = cls.objects.create(codigo=codigo, tipo=tipo, autor=autor, cambios=cambios,
@@ -646,21 +597,19 @@ class Cita(models.Model):
     """Cita de un paciente con un especialista (RF-08, RF-15, CU-09, CU-10, CU-17).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idCita        -> id (lo crea Django)   pacienteID     -> paciente
-      especialistaID -> especialista         fechaHora      -> fecha_hora
-      estado        -> estado                codigoID       -> codigo
+      idCita        -> id (lo crea Django)   pacienteId     -> paciente
+      especialistaId -> especialista         fechaHora      -> fecha_hora
+      estado        -> estado                codigoId       -> codigo
+      fechaHoraanterior -> fecha_hora_anterior
+      reprogramadaPor -> reprogramada_por
+      recordatorioPacientepara -> recordatorio_paciente_para
+      recordatorioEspecialistapara -> recordatorio_especialista_para
       fechaCreacion -> fecha_creacion
-    Reglas:
-    - Cada cita dura una hora (DURACION_CITA, aquí abajo).
+
     - Nace "solicitada"; el especialista la confirma o la rechaza.
-    - Solo las solicitadas y confirmadas ocupan el horario. Si se rechaza, se
-      cancela o se completa, la hora vuelve a quedar libre en el calendario.
-    - Reprogramar (CU-10) cambia fecha_hora de ESTA MISMA cita y guarda la hora
-      anterior y quién la cambió. Si la cambia el paciente queda "solicitada";
-      si la cambia el especialista queda "confirmada".
-    - "Completada" la marca el especialista cuando la cita confirmada ya terminó.
-    Para crear o reprogramar una cita usa usuarios/citas.py (agendar, reprogramar),
-    que revisa todas las reglas.
+    - Solo solicitadas y confirmadas ocupan el horario.
+    - Reprogramar cambia esta misma cita y guarda la hora anterior y quién la cambió.
+    Se crea y reprograma solo con usuarios/citas.py, que revisa todas las reglas.
     """
 
     class Estado(models.TextChoices):
@@ -674,10 +623,10 @@ class Cita(models.Model):
         PACIENTE = 'paciente', 'Paciente'
         ESPECIALISTA = 'especialista', 'Especialista'
 
-    # Estados que "apartan" la hora: no se puede pedir otra cita a esa hora
+    # Estados que apartan la hora
     ESTADOS_QUE_OCUPAN = (Estado.SOLICITADA, Estado.CONFIRMADA)
 
-    # Si se borra la cuenta del paciente o del especialista, se borran sus citas (RNF-15)
+    # RNF-15
     paciente = models.ForeignKey(
         Usuario, on_delete=models.CASCADE, related_name='citas_como_paciente',
         limit_choices_to={'rol': Usuario.Rol.PACIENTE},
@@ -686,38 +635,28 @@ class Cita(models.Model):
         Usuario, on_delete=models.CASCADE, related_name='citas_como_especialista',
         limit_choices_to={'rol': Usuario.Rol.DOCTOR},
     )
-    # Con USE_TZ = True, Django guarda la fecha y hora en UTC en la base de datos
-    # y la convierte a la hora de México al mostrarla. Así no hay confusiones.
     fecha_hora = models.DateTimeField('fecha y hora')
     estado = models.CharField(
         'estado', max_length=10, choices=Estado.choices, default=Estado.SOLICITADA)
-    # Código de descuento que el paciente escribió al confirmar (opcional, RF-20).
-    # Solo lo pone citas.agendar() después de revisarlo. La columna sigue
-    # llamándose codigo_id. Si el código se borra, la cita se queda sin él.
+    # Solo lo pone citas.agendar() después de revisarlo. La columna sigue llamándose codigo_id.
     codigo = models.ForeignKey(
         CodigoDescuento, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
         related_name='citas', verbose_name='código de descuento')
     fecha_creacion = models.DateTimeField('fecha de creación', auto_now_add=True)
-    # Solo se llenan al reprogramar (vacíos si nunca se cambió la hora).
-    # Si se reprograma dos veces, guarda la hora inmediatamente anterior.
+    # Solo al reprogramar; guarda la hora inmediatamente anterior.
     fecha_hora_anterior = models.DateTimeField(
         'fecha y hora anterior', null=True, blank=True, editable=False)
     reprogramada_por = models.CharField(
         'reprogramada por', max_length=12, choices=ReprogramadaPor.choices,
         blank=True, default='', editable=False)
-    # Recordatorio por correo un día antes (comando enviar_recordatorios, RF-12).
-    # Uno por persona: guardan la fecha y hora de la cita PARA LA QUE ya se le mandó
-    # el recordatorio. Si a una le falla el correo, al reintentar solo se le manda a
-    # ella. Si la cita se reprograma, ya no coinciden y se avisa para la hora nueva.
+    # Recordatorio un día antes (RF-12), uno por persona: guardan la hora de la cita para
+    # la que ya se mandó. Si la cita se reprograma ya no coinciden y se avisa de nuevo.
     recordatorio_paciente_para = models.DateTimeField(
         'recordatorio al paciente enviado para', null=True, blank=True, editable=False)
     recordatorio_especialista_para = models.DateTimeField(
         'recordatorio al especialista enviado para', null=True, blank=True, editable=False)
 
-    # Columna que CALCULA la propia base de datos (no se escribe a mano):
-    #   1    si la cita está solicitada o confirmada (ocupa la hora)
-    #   NULL si está rechazada, cancelada o completada
-    # Sirve para las restricciones de abajo: en un índice único, MariaDB permite
+    # Columna calculada: 1 si ocupa la hora, NULL si no. En un índice único MariaDB permite
     # repetir NULL, así que solo chocan las citas que ocupan la hora.
     ocupa_horario = models.GeneratedField(
         expression=models.Case(
@@ -735,14 +674,11 @@ class Cita(models.Model):
         verbose_name_plural = 'citas'
         ordering = ['fecha_hora']
         indexes = [
-            # El calendario y "Mi agenda" buscan "las citas de este especialista entre fechas"
             models.Index(fields=['especialista', 'fecha_hora'], name='cita_especialista_idx'),
             models.Index(fields=['paciente', 'fecha_hora'], name='cita_paciente_idx'),
         ]
         constraints = [
-            # Segunda protección contra citas dobles, en la propia base de datos.
-            # Aunque dos pacientes confirmen en el mismo instante, la base deja
-            # guardar solo una cita solicitada/confirmada por especialista y hora...
+            # Segunda protección contra citas dobles: una cita activa por especialista y hora...
             models.UniqueConstraint(
                 fields=['especialista', 'fecha_hora', 'ocupa_horario'],
                 name='cita_unica_por_especialista',
@@ -759,7 +695,7 @@ class Cita(models.Model):
 
     @property
     def fecha_hora_local(self):
-        """La fecha y hora en México (para mostrarla o compararla con el calendario)."""
+        """La fecha y hora en México."""
         return timezone.localtime(self.fecha_hora)
 
     @property
@@ -767,28 +703,24 @@ class Cita(models.Model):
         return self.estado in self.ESTADOS_QUE_OCUPAN
 
     def puede_cancelarse(self, ahora):
-        """Solicitada o confirmada y todavía no empieza."""
         return self.ocupa and self.fecha_hora > ahora
 
     def puede_reprogramarse(self, ahora):
-        """Igual que cancelar: solicitada o confirmada y todavía no empieza."""
         return self.puede_cancelarse(ahora)
 
     def puede_responderse(self, ahora):
-        """El especialista solo confirma o rechaza una cita solicitada que no ha pasado."""
         return self.estado == self.Estado.SOLICITADA and self.fecha_hora > ahora
 
     def puede_completarse(self, ahora):
-        """Solo una cita confirmada cuya hora ya terminó (empezó hace una hora o más)."""
+        """Confirmada y con su hora ya terminada."""
         return (self.estado == self.Estado.CONFIRMADA
                 and self.fecha_hora + DURACION_CITA <= ahora)
 
     def _cambiar_estado(self, nuevo, se_puede, ahora):
         """Cambia el estado solo si se_puede(cita, ahora) sigue siendo cierto.
 
-        select_for_update "aparta" la fila: si el paciente cancela justo cuando el
-        especialista confirma, el segundo espera y ve el estado ya cambiado.
-        Devuelve False (sin cambiar nada) si ya no se podía.
+        select_for_update: si el paciente cancela justo cuando el especialista confirma, el
+        segundo ve el estado ya cambiado. Devuelve False si ya no se podía.
         """
         with transaction.atomic():
             actual = Cita.objects.select_for_update().get(pk=self.pk)
@@ -812,35 +744,29 @@ class Cita(models.Model):
         return self._cambiar_estado(self.Estado.COMPLETADA, Cita.puede_completarse, ahora)
 
 
-# ===== Reseñas (RF-10, RF-11, RF-13) =====
+# Reseñas (RF-10, RF-11, RF-13)
 
 NOMBRE_ANONIMO = 'Paciente de Physio'
 
 
 class MotivoOcultar(models.TextChoices):
-    """Lista cerrada de motivos para ocultar una reseña o un comentario (RF-13).
-
-    Una reseña NUNCA se oculta por ser negativa: solo por uno de estos motivos.
-    """
+    """Motivos para ocultar (RF-13). Nunca se oculta una reseña por ser negativa."""
     OFENSIVO = 'ofensivo', 'Lenguaje ofensivo'
     DATOS_PERSONALES = 'datos_personales', 'Datos personales'
     SPAM_FALSA = 'spam_falsa', 'Spam o reseña falsa'
     ILEGAL = 'ilegal', 'Contenido ilegal'
 
 
-# Motivos con los que la calificación de una reseña oculta SIGUE contando en el
-# promedio: la opinión del paciente era real, solo se retira el texto. Con
-# "spam o reseña falsa" no cuenta, porque esa calificación no es real.
+# Con estos la calificación sigue contando: la opinión era real, solo se retira el texto.
+# Con "spam o reseña falsa" no cuenta.
 MOTIVOS_QUE_CUENTAN = (MotivoOcultar.OFENSIVO, MotivoOcultar.DATOS_PERSONALES,
                        MotivoOcultar.ILEGAL)
 
 
 class ModeracionMixin(models.Model):
-    """Campos y reglas para ocultar con motivo. Lo usan Resena y ComentarioResena.
+    """Ocultar con motivo, para Resena y ComentarioResena.
 
-    visible = False siempre lleva un motivo de la lista (lo revisa la base de
-    datos). oculta_por y oculta_en dicen quién la ocultó y cuándo.
-    Para cambiarlo usa ocultar() y mostrar(): llenan y borran los tres campos juntos.
+    visible = False siempre lleva motivo (lo revisa la base). Usar ocultar() y mostrar().
     """
 
     visible = models.BooleanField('visible', default=True)
@@ -861,7 +787,7 @@ class ModeracionMixin(models.Model):
             raise ValidationError({'motivo_oculta': 'Elige el motivo para ocultarlo.'})
 
     def ocultar(self, motivo, admin):
-        """Oculta con un motivo de la lista. Devuelve False si el motivo no es válido."""
+        """Oculta con un motivo de la lista. False si el motivo no es válido."""
         if motivo not in MotivoOcultar.values:
             return False
         self.visible = False
@@ -872,7 +798,7 @@ class ModeracionMixin(models.Model):
         return True
 
     def mostrar(self):
-        """Lo vuelve a mostrar y borra el motivo (queda en el historial del admin)."""
+        """Lo vuelve a mostrar y borra el motivo."""
         self.visible = True
         self.motivo_oculta = ''
         self.oculta_por = None
@@ -881,48 +807,35 @@ class ModeracionMixin(models.Model):
 
 
 def restriccion_motivo(nombre):
-    """En la base de datos: si está oculto, el motivo no puede estar vacío."""
+    """En la base: si está oculto, el motivo no puede estar vacío."""
     return models.CheckConstraint(
         condition=models.Q(visible=True) | ~models.Q(motivo_oculta=''), name=nombre)
 
 
 def nombre_abreviado(usuario):
-    """'Ana López García' -> 'Ana L.' (solo nombre e inicial del apellido).
-
-    Es lo único que se muestra en público del paciente que escribe una reseña
-    o un comentario: nunca su apellido completo, usuario ni correo.
-    """
+    """'Ana López García' -> 'Ana L.'. Lo único público del autor de una reseña o comentario."""
     nombre = ' '.join((usuario.first_name or '').split()) or 'Paciente'
     apellido = (usuario.last_name or '').strip()
     return f'{nombre} {apellido[0].upper()}.' if apellido else nombre
 
 
 class Resena(ModeracionMixin):
-    """Calificación que deja un paciente sobre una cita completada (RF-10).
+    """Calificación de un paciente sobre una cita completada (RF-10).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idResena     -> id (lo crea Django)   citaID     -> cita
+      idResena     -> id (lo crea Django)   citaId     -> cita
       calificacion -> calificacion          comentario -> comentario
-      fecha        -> fecha                 visible    -> visible
-    Agregados en esta rama (anotarlos en la Fase 3): anonima, motivo_oculta,
-    oculta_por y oculta_en.
-    Reglas:
-    - Una reseña por cita (OneToOneField = único en la base de datos).
-    - Solo la escribe el paciente de esa cita y solo si está completada
-      (lo revisa la vista CalificarCitaView).
-    - anonima: en público (y para el especialista) sale "Paciente de Physio".
-      El administrador sí ve quién es en el panel.
-    - Ocultar (RF-13) lo hace solo el administrador, con un motivo de la lista.
-      La reseña oculta sigue en el perfil como "Reseña ocultada por moderación:
-      <motivo>", sin texto ni nombre. Su calificación cuenta en el promedio,
-      salvo con el motivo "spam o reseña falsa" (ver MOTIVOS_QUE_CUENTAN).
-    El especialista calificado es cita.especialista.
+      fecha        -> fecha                 anonima    -> anonima
+      visible      -> visible               motivoOcultar -> motivo_oculta
+      ocultadaPorid -> oculta_por           ocultadaEn -> oculta_en
+
+    - Una por cita; solo la escribe el paciente de esa cita completada.
+    - anonima: en público y para el especialista sale "Paciente de Physio".
+    - Ocultar (RF-13) solo lo hace el administrador con motivo; ver MOTIVOS_QUE_CUENTAN.
     """
 
     MAX_COMENTARIO = 500
 
-    # Si se borra la cita (al eliminar la cuenta del paciente o del especialista),
-    # se borra su reseña.
     cita = models.OneToOneField(Cita, on_delete=models.CASCADE, related_name='resena')
     calificacion = models.PositiveSmallIntegerField(
         'calificación', validators=[MinValueValidator(1), MaxValueValidator(5)])
@@ -937,7 +850,7 @@ class Resena(ModeracionMixin):
         verbose_name_plural = 'reseñas'
         ordering = ['-fecha', '-pk']
         constraints = [
-            # Segunda protección, en la propia base de datos: de 1 a 5 estrellas
+            # Segunda protección en la base: de 1 a 5 estrellas
             models.CheckConstraint(
                 condition=models.Q(calificacion__gte=1, calificacion__lte=5),
                 name='resena_calificacion_1_a_5',
@@ -962,22 +875,19 @@ class ComentarioResena(ModeracionMixin):
     """Comentario de un paciente debajo de una reseña (RF-11).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idComentario -> id (lo crea Django)   resenaID   -> resena
-      pacienteID   -> paciente              comentario -> comentario
+      idComentario -> id (lo crea Django)   resenaId   -> resena
+      autorId      -> paciente              comentario -> comentario
       fecha        -> fecha                 visible    -> visible
-    Agregados en esta rama: motivo_oculta, oculta_por y oculta_en.
-    Reglas:
-    - Solo comenta un paciente con una cita completada con el mismo especialista
-      de la reseña, y que no sea el autor (lo revisa la vista comentar_resena).
-    - Un comentario por paciente por reseña (restricción única de abajo).
-    - Ocultar lo hace solo el administrador, con motivo (RF-13). Se muestra
-      "Comentario ocultado por moderación: <motivo>", sin texto ni nombre.
+      motivoOcultar -> motivo_oculta        ocultadaPorid -> oculta_por
+      ocultadaEn   -> oculta_en
+
+    Solo de un paciente con cita completada con ese especialista y que no sea el autor.
+    Uno por paciente por reseña. Ocultar solo lo hace el administrador con motivo.
     """
 
     MAX_COMENTARIO = 300
 
     resena = models.ForeignKey(Resena, on_delete=models.CASCADE, related_name='comentarios')
-    # Si se borra la cuenta del paciente, se borran sus comentarios
     paciente = models.ForeignKey(
         Usuario, on_delete=models.CASCADE, related_name='comentarios_resenas',
         limit_choices_to={'rol': Usuario.Rol.PACIENTE},
@@ -990,7 +900,6 @@ class ComentarioResena(ModeracionMixin):
         verbose_name_plural = 'comentarios de reseñas'
         ordering = ['fecha', 'pk']
         constraints = [
-            # Límite: un comentario por paciente en cada reseña
             models.UniqueConstraint(
                 fields=['resena', 'paciente'], name='un_comentario_por_paciente'),
             restriccion_motivo('comentario_oculto_con_motivo'),
@@ -1004,21 +913,17 @@ class ComentarioResena(ModeracionMixin):
         return nombre_abreviado(self.paciente)
 
 
-# ===== Chat (RF-09) =====
+# Chat (RF-09)
 
 class Conversacion(models.Model):
-    """Chat entre UN paciente y UN especialista (RF-09).
+    """Chat entre un paciente y un especialista (RF-09); reglas en usuarios/chat.py.
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idConversacion -> id (lo crea Django)   pacienteID     -> paciente
-      especialistaID -> especialista          fechaCreacion  -> fecha_creacion
-    Reglas (las revisa usuarios/chat.py):
-    - Una sola conversación por pareja paciente-especialista (restricción única).
-    - Solo la crea el paciente, con su primer mensaje, y solo con un especialista
-      verificado. El especialista únicamente responde las que ya existen.
-    - Solo los dos participantes la ven. El Administrador la consulta en el
-      panel (solo lectura) para moderar; eso no marca nada como leído.
-    Si se borra la cuenta del paciente o del especialista, se borra con sus mensajes.
+      idConversacion -> id (lo crea Django)   pacienteId     -> paciente
+      especialistaId -> especialista
+
+    Una sola conversación por pareja. El administrador la consulta en solo lectura y eso no
+    marca nada como leído.
     """
 
     paciente = models.ForeignKey(
@@ -1036,8 +941,7 @@ class Conversacion(models.Model):
         verbose_name_plural = 'conversaciones'
         ordering = ['-fecha_creacion']
         constraints = [
-            # Segunda protección, en la propia base de datos: aunque el paciente
-            # mande dos mensajes al mismo tiempo, solo existe UNA conversación.
+            # Segunda protección en la base: aunque lleguen dos mensajes a la vez, solo hay una.
             models.UniqueConstraint(
                 fields=['paciente', 'especialista'], name='conversacion_unica_por_pareja'),
         ]
@@ -1046,23 +950,24 @@ class Conversacion(models.Model):
         return f'Conversación {self.pk}'
 
     def participa(self, usuario):
-        """True si el usuario es el paciente o el especialista de esta conversación."""
+        """True si el usuario participa en esta conversación."""
         return usuario.pk in (self.paciente_id, self.especialista_id)
 
     def otro(self, usuario):
-        """La otra persona de la conversación (para el paciente, el especialista)."""
+        """La otra persona de la conversación."""
         return self.especialista if usuario.pk == self.paciente_id else self.paciente
 
 
 class Mensaje(models.Model):
-    """Un mensaje de una conversación (RF-09).
+    """Mensaje de una conversación (RF-09).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idMensaje -> id (lo crea Django)   conversacionID -> conversacion
-      remitenteID -> remitente           texto          -> texto
+      idMensaje -> id (lo crea Django)   conversacionId -> conversacion
+      emisorId  -> remitente             texto          -> texto
       fechaHora -> fecha_hora            leido          -> leido
-    leido: True cuando el OTRO participante abrió la conversación. Que el
-    Administrador lo consulte en el panel no lo cambia.
+
+    leido cambia cuando el otro participante abre la conversación, no cuando la consulta el
+    administrador.
     """
 
     MAX_TEXTO = 1000
@@ -1080,13 +985,11 @@ class Mensaje(models.Model):
         verbose_name_plural = 'mensajes'
         ordering = ['fecha_hora', 'pk']
         indexes = [
-            # "Los mensajes de esta conversación después del número N" (chat.js)
             models.Index(fields=['conversacion', 'id'], name='mensaje_conversacion_idx'),
-            # El límite por minuto cuenta los mensajes recientes de cada remitente
             models.Index(fields=['remitente', 'fecha_hora'], name='mensaje_remitente_idx'),
         ]
         constraints = [
-            # Segunda protección: nunca se guarda un mensaje vacío
+            # Segunda protección: nunca un mensaje vacío
             models.CheckConstraint(condition=~models.Q(texto=''), name='mensaje_no_vacio'),
         ]
 
@@ -1096,48 +999,37 @@ class Mensaje(models.Model):
 
 @receiver(post_delete, sender=PerfilEspecialista)
 def borrar_foto_del_disco(sender, instance, **kwargs):
-    """Al borrar el perfil (o la cuenta del especialista) también se borra su foto."""
+    """Al borrar el perfil también se borra su foto."""
     foto = instance.foto
     transaction.on_commit(lambda: borrar_archivo(foto))
 
 
 @receiver(post_delete, sender=SolicitudVerificacion)
 def borrar_documentos_del_disco(sender, instance, **kwargs):
-    """Al borrar una solicitud (sola, desde el admin, o al eliminar la cuenta del
-    especialista) también se borran sus dos fotos del disco.
+    """Al borrar una solicitud se borran sus fotos.
 
-    on_commit: se borran hasta que la base de datos confirma el borrado. Así, si
-    algo falla y la base se deshace, las fotos siguen ahí.
+    on_commit: solo cuando la base confirma, para no perderlas si la operación se deshace.
     """
     titulo, cedula = instance.ruta_titulo, instance.ruta_cedula
     transaction.on_commit(lambda: (borrar_archivo(titulo), borrar_archivo(cedula)))
 
 
-# ===== Ayuda: incidencias (reportes a Soporte) =====
+# Ayuda: incidencias (reportes a Soporte)
 
 class Incidencia(models.Model):
-    """Un reporte que alguien manda desde Ayuda (con o sin sesión).
+    """Reporte enviado desde Ayuda, con o sin sesión; también los "reportes de usuario" (RF-18).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
       idIncidencia   -> id (lo crea Django)     folio           -> folio
-      reportanteID   -> reportante              correoContacto  -> correo_contacto
-      usuarioReportadoID -> usuario_reportado   atendidaPorID   -> atendida_por
+      reportanteId   -> reportante              correoContacto  -> correo_contacto
+      usuarioReportadoid -> usuario_reportado   atendidaPorid   -> atendida_por
       tipo           -> tipo                    descripcion     -> descripcion
-      estado         -> estado                  fechaCreacion   -> fecha_creacion
-      fechaCierre    -> fecha_cierre
-    Agregados en esta rama (anotarlos en la Fase 3): nota (historial de notas de
-    Soporte y del administrador) y el modelo ImagenIncidencia (hasta 3 imágenes).
-    Agregados para "Reportar usuario" (RF-18, anotarlos en la Fase 3): motivo_reporte,
-    origen_reporte y conversacion. Solo se llenan en las de tipo "reporte de usuario"
-    (ver usuarios/reportes.py). También escalada_por (quién la escaló, para avisarle
-    cuando el administrador la resuelve; ver usuarios/notificaciones.py).
+      motivoReporte  -> motivo_reporte          conversacionId  -> conversacion
+      nota           -> nota                    estado          -> estado
+      fechaCreacion  -> fecha_creacion          fechaCierre     -> fecha_cierre
 
-    Flujo del estado:
-      abierta -> en atención -> resuelta        (lo hace Soporte)
-      abierta / en atención -> escalada          (botón "Escalar al administrador")
-      escalada -> la atiende el administrador en el panel interno.
-    Para cambiar el estado usa cambiar_estado(): revisa las reglas, anota quién
-    la atiende y llena fecha_cierre al resolverla.
+    abierta -> en atención -> resuelta (Soporte); abierta / en atención -> escalada (al
+    administrador). Cambiar el estado solo con cambiar_estado().
     """
 
     class Tipo(models.TextChoices):
@@ -1153,7 +1045,7 @@ class Incidencia(models.Model):
         RESUELTA = 'resuelta', 'Resuelta'
 
     class MotivoReporte(models.TextChoices):
-        """Lista cerrada de motivos para reportar a un usuario (RF-18)."""
+        """Motivos para reportar a un usuario (RF-18)."""
         ACOSO = 'acoso', 'Acoso u ofensas'
         INAPROPIADO = 'inapropiado', 'Comportamiento inapropiado'
         PERFIL_FALSO = 'perfil_falso', 'Información falsa en el perfil'
@@ -1165,21 +1057,19 @@ class Incidencia(models.Model):
         CHAT = 'chat', 'Chat'
         PERFIL = 'perfil', 'Perfil público'
 
-    # Estados en los que Soporte todavía puede hacer algo con ella
+    # Estados en los que Soporte todavía puede hacer algo
     ESTADOS_PARA_SOPORTE = (Estado.ABIERTA, Estado.EN_ATENCION)
     MAX_DESCRIPCION = 500
 
-    # El folio se arma con el número de la incidencia al guardarla (ver save()).
-    # null=True: mientras se guarda por primera vez está vacío, y en un índice
-    # único la base permite varios NULL (dos envíos al mismo tiempo no chocan).
+    # null=True: en un índice único se permiten varios NULL, así dos envíos simultáneos
+    # no chocan antes de recibir su folio (ver save()).
     folio = models.CharField('folio', max_length=20, unique=True, null=True, editable=False)
-    # Quién la mandó. Vacío si fue sin sesión. Si se borra su cuenta, el reporte se queda.
+    # Vacío si fue sin sesión. Si se borra su cuenta, el reporte se queda.
     reportante = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='incidencias_reportadas', verbose_name='reportante')
     correo_contacto = models.EmailField('correo de contacto')
-    # A quién se reporta (solo en las de tipo "reporte de usuario"). La persona
-    # reportada no recibe aviso ni ve la incidencia.
+    # La persona reportada no recibe aviso ni ve la incidencia.
     usuario_reportado = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='incidencias_en_contra', verbose_name='usuario reportado')
@@ -1189,19 +1079,15 @@ class Incidencia(models.Model):
     origen_reporte = models.CharField(
         'reportado desde', max_length=10, choices=OrigenReporte.choices, blank=True,
         editable=False)
-    # Si se reportó desde un chat: esa conversación, para que el ADMINISTRADOR la
-    # revise en su consulta silenciosa (Soporte nunca ve el contenido del chat).
-    # Si la conversación se borra (al eliminar una cuenta), el reporte se queda.
+    # Para que el administrador la revise; Soporte nunca ve el contenido del chat.
     conversacion = models.ForeignKey(
         Conversacion, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
         related_name='reportes', verbose_name='conversación reportada')
-    # Vacío hasta que Soporte (o el administrador) la toma.
     atendida_por = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='incidencias_atendidas', verbose_name='atendida por')
-    # Quién la escaló al administrador (se llena al pasar a "escalada"). atendida_por
-    # cambia con cada paso, así que sin este campo no se sabría a quién avisar cuando
-    # el administrador la resuelva (notificaciones.incidencia_resuelta).
+    # atendida_por cambia con cada paso: sin este campo no se sabría a quién avisar cuando
+    # el administrador la resuelva.
     escalada_por = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
         related_name='incidencias_escaladas', verbose_name='escalada por')
@@ -1219,7 +1105,6 @@ class Incidencia(models.Model):
         ordering = ['-fecha_creacion']
         indexes = [
             models.Index(fields=['estado'], name='incidencia_estado_idx'),
-            # El panel de Soporte filtra por tipo ("Reportes de usuario")
             models.Index(fields=['tipo'], name='incidencia_tipo_idx'),
         ]
 
@@ -1227,10 +1112,7 @@ class Incidencia(models.Model):
         return self.folio or 'Incidencia nueva'
 
     def save(self, *args, **kwargs):
-        """Al guardarla por primera vez le pone su folio: INC-2026-000123.
-
-        El número es el id que le da la base de datos, así nunca se repite.
-        """
+        """Folio INC-2026-000123 a partir del id, así nunca se repite."""
         nueva = self.pk is None
         with transaction.atomic():
             super().save(*args, **kwargs)
@@ -1252,13 +1134,10 @@ class Incidencia(models.Model):
         return f'{linea}: {texto}' if texto else linea
 
     def cambiar_estado(self, nuevo, usuario, texto='', solo_si_soporte=True):
-        """Cambia el estado, anota quién la atiende y agrega la nota al historial.
+        """Cambia el estado, anota quién la atiende y agrega la nota. False si no se puede.
 
-        solo_si_soporte=True (lo que usa el panel de Soporte): solo funciona si la
-        incidencia está abierta o en atención. Una escalada o resuelta ya no la
-        cambia Soporte. Devuelve False (sin cambiar nada) si no se puede.
-        select_for_update "aparta" la fila: si dos personas la cambian al mismo
-        tiempo, la segunda espera y ve el estado nuevo.
+        solo_si_soporte: Soporte ya no cambia una escalada o resuelta. select_for_update: dos
+        cambios a la vez no se pisan.
         """
         with transaction.atomic():
             actual = Incidencia.objects.select_for_update().get(pk=self.pk)
@@ -1268,17 +1147,17 @@ class Incidencia(models.Model):
             if nuevo != self.Estado.RESUELTA:
                 actual.fecha_cierre = None
             elif actual.estado != self.Estado.RESUELTA:
-                actual.fecha_cierre = timezone.now()  # se cierra ahora (si ya estaba, no cambia)
+                actual.fecha_cierre = timezone.now()
             if nuevo == self.Estado.ESCALADA and estado_anterior != self.Estado.ESCALADA:
-                actual.escalada_por = usuario  # a quien se avisa si la resuelven
+                actual.escalada_por = usuario
             actual.estado = nuevo
             actual.atendida_por = usuario
             linea = self.linea_de_nota(usuario, nuevo, texto.strip())
             actual.nota = f'{actual.nota}\n{linea}' if actual.nota else linea
             actual.save(update_fields=['estado', 'atendida_por', 'escalada_por',
                                        'fecha_cierre', 'nota'])
-            # Solo al PASAR a resuelta: guardar otra nota en una ya resuelta no avisa otra vez.
-            # El import va aquí adentro porque notificaciones.py importa este archivo.
+            # Solo al pasar a resuelta, para no avisar dos veces. Import adentro: notificaciones.py
+            # importa este archivo.
             if nuevo == self.Estado.RESUELTA and estado_anterior != self.Estado.RESUELTA:
                 from . import notificaciones
                 notificaciones.incidencia_resuelta(actual, estado_anterior)
@@ -1288,13 +1167,13 @@ class Incidencia(models.Model):
 
 
 class ImagenIncidencia(models.Model):
-    """Una imagen de una incidencia (máximo 3 por incidencia, lo revisa el formulario).
+    """Imagen de una incidencia o evidencia de un reporte (máximo 3).
 
-    También es la evidencia de un reporte de usuario (usuarios/reportes.py).
-    Se guarda CIFRADA en la carpeta PRIVADA con nombre aleatorio (AlmacenCifrado en
-    usuarios/almacen.py) y solo la ven Soporte y el administrador con la vista
-    imagen_incidencia, que la descifra en memoria. Las de antes de este cambio se cifran
-    con "python manage.py cifrar_documentos".
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idImagen -> id (lo crea Django)   incidenciaId -> incidencia
+      ruta     -> archivo
+
+    Cifrada, en la carpeta privada y solo visible para Soporte y el administrador.
     """
 
     MAX_POR_INCIDENCIA = 3
@@ -1315,30 +1194,24 @@ class ImagenIncidencia(models.Model):
 
 @receiver(post_delete, sender=ImagenIncidencia)
 def borrar_imagen_incidencia_del_disco(sender, instance, **kwargs):
-    """Al borrar la imagen (o su incidencia) también se borra el archivo del disco."""
+    """Al borrar la imagen también se borra el archivo del disco."""
     archivo = instance.archivo
     transaction.on_commit(lambda: borrar_archivo(archivo))
 
 
-# ===== Alertas por palabras marcadas en el chat =====
+# Alertas por palabras marcadas en el chat
 
 class AlertaChat(models.Model):
-    """Un mensaje de chat coincidió con la lista de palabras marcadas (usuarios/palabras_marcadas.py).
+    """Un mensaje de chat coincidió con la lista de palabras marcadas.
 
-    Solo la ve el Administrador, en el panel, con un enlace a la conversación. Los usuarios
-    nunca ven la marca y el mensaje se envía normal. NO guarda el texto del mensaje: solo
-    la entrada de la lista que coincidió (lo que escribió quien armó la lista).
-    Por conversación hay UNA alerta sin revisar a la vez: si llegan más mensajes marcados
-    antes de revisarla, solo sube `coincidencias`. Al marcarla como revisada, el siguiente
-    mensaje marcado crea una alerta nueva.
-    Se crea solo con palabras_marcadas.registrar(); en el panel no se crea ni se edita.
-    Se borra con su conversación.
+    Solo la ve el administrador; el mensaje se envía normal. No guarda el texto, solo la
+    entrada de la lista. Una alerta sin revisar por conversación (sube `coincidencias`).
     """
 
     conversacion = models.ForeignKey(
         Conversacion, on_delete=models.CASCADE, editable=False, related_name='alertas',
         verbose_name='conversación')
-    # El primer mensaje marcado. Si se borra, la alerta se queda.
+    # Si se borra, la alerta se queda.
     mensaje = models.ForeignKey(
         Mensaje, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
         related_name='+', verbose_name='primer mensaje marcado')
@@ -1363,9 +1236,10 @@ class AlertaChat(models.Model):
         return f'Alerta de la conversación {self.conversacion_id}'
 
     def marcar_revisada(self, admin):
-        """Marca la alerta como revisada (quién y cuándo) y deja leídos sus avisos de
-        "Novedades". Devuelve False si ya estaba revisada. Aparta la fila: si dos
-        administradores la marcan a la vez, el segundo ve que ya está."""
+        """Marca la alerta como revisada y sus avisos como leídos. False si ya lo estaba.
+
+        Aparta la fila: dos administradores a la vez no la marcan dos veces.
+        """
         with transaction.atomic():
             actual = AlertaChat.objects.select_for_update().get(pk=self.pk)
             if actual.revisada:
@@ -1380,17 +1254,13 @@ class AlertaChat(models.Model):
         return True
 
 
-# ===== Acciones del administrador sobre un reporte de usuario (RF-18) =====
+# Acciones del administrador sobre un reporte de usuario (RF-18)
 
 class AccionModeracion(models.Model):
     """Lo que el administrador decidió sobre una cuenta a partir de un reporte escalado.
 
-    Guarda qué se hizo, el motivo (el mismo que se le envía por correo a la persona
-    afectada), quién lo decidió y cuándo. Ocultar el perfil y suspender la cuenta se
-    pueden revertir desde el panel (revertida_por y revertida_en). Quitar la foto no:
-    el archivo se borra del disco. Nunca guarda quién reportó.
-    Se crea solo con usuarios/moderacion.py; en el panel solo se consulta.
-    Si se borra la incidencia o la cuenta, el registro se queda sin esa referencia.
+    Ocultar y suspender se revierten; quitar la foto no. Nunca guarda quién reportó. Se
+    crea solo con usuarios/moderacion.py.
     """
 
     class Accion(models.TextChoices):
@@ -1400,7 +1270,6 @@ class AccionModeracion(models.Model):
         NADA = 'nada', 'No hacer nada'
 
     MAX_MOTIVO = 300
-    # Las que se pueden deshacer desde el panel
     REVERSIBLES = (Accion.OCULTAR_PERFIL, Accion.SUSPENDER)
 
     incidencia = models.ForeignKey(
@@ -1415,7 +1284,6 @@ class AccionModeracion(models.Model):
         Usuario, on_delete=models.SET_NULL, null=True, blank=True, editable=False,
         related_name='+', verbose_name='decidida por')
     fecha = models.DateTimeField('fecha', auto_now_add=True)
-    # Al suspender: cuántas citas futuras se cancelaron
     citas_canceladas = models.PositiveSmallIntegerField(
         'citas canceladas', default=0, editable=False)
     revertida_por = models.ForeignKey(
@@ -1436,7 +1304,7 @@ class AccionModeracion(models.Model):
         return self.accion in self.REVERSIBLES and self.revertida_en is None
 
 
-# ===== Registro de auditoría del administrador (RNF-11) =====
+# Registro de auditoría del administrador (RNF-11)
 
 class RegistroAuditoriaQuerySet(models.QuerySet):
     """Un registro de auditoría se inserta y ya: la aplicación no lo cambia ni lo borra."""
@@ -1449,22 +1317,18 @@ class RegistroAuditoriaQuerySet(models.QuerySet):
 
 
 class RegistroAuditoria(models.Model):
-    """Bitácora de lo que hace el administrador en el panel: quién, qué, sobre qué y cuándo.
+    """Bitácora de lo que hace el administrador en el panel.
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idRegistro -> id (lo crea Django)   adminID    -> admin
+      idRegistro -> id (lo crea Django)   adminId    -> admin
       accion     -> accion                tipoObjeto -> tipo_objeto
-      objetoID   -> objeto_id             fechaHora  -> fecha_hora
+      objetoId   -> objeto_id             fechaHora  -> fecha_hora
     Agregado: admin_usuario (el nombre de usuario de quien actuó, por si después se borra
     su cuenta: admin pasa a nulo, pero el registro se queda).
 
-    SOLO INSERCIÓN desde la aplicación: save() sobre un registro que ya existe, delete()
-    y los update()/delete() en bloque dan error, y en el panel solo se consulta. (Quien
-    entre directo a la base de datos sí podría cambiarlo: eso se cuida con los permisos
-    de MariaDB, no con Django.)
-    NUNCA guarda el texto de un mensaje, la descripción de un reporte, el motivo escrito
-    ni datos de salud: solo qué se hizo y el número del objeto. Se crea solo con
-    usuarios/auditoria.py (registrar), dentro de la misma transacción que la acción.
+    Solo inserción: guardar de nuevo, delete() y update()/delete() en bloque fallan. La
+    base en sí se protege con permisos de MariaDB. admin_usuario conserva el nombre si se
+    borra la cuenta. Nunca guarda textos de mensajes, reportes, motivos ni datos de salud.
     """
 
     class Accion(models.TextChoices):
@@ -1488,9 +1352,7 @@ class RegistroAuditoria(models.Model):
     admin_usuario = models.CharField(
         'usuario del administrador', max_length=150, blank=True, editable=False)
     accion = models.CharField('acción', max_length=30, choices=Accion.choices, editable=False)
-    # El tipo de objeto es el nombre del modelo ('solicitudverificacion', 'resena',
-    # 'comentarioresena', 'conversacion', 'usuario', 'incidencia'...). Sin llave foránea:
-    # si el objeto se borra, el registro se queda con su número.
+    # Sin llave foránea: si el objeto se borra, el registro se queda con su número.
     tipo_objeto = models.CharField('tipo de objeto', max_length=40, editable=False)
     objeto_id = models.PositiveBigIntegerField('número del objeto', editable=False)
     fecha_hora = models.DateTimeField('fecha y hora', auto_now_add=True)
@@ -1518,24 +1380,23 @@ class RegistroAuditoria(models.Model):
         raise NotImplementedError('El registro de auditoría no se puede borrar.')
 
 
-# ===== Notificaciones (RF-12) =====
+# Notificaciones (RF-12)
 
 class Notificacion(models.Model):
-    """Aviso dentro de la app para UNA persona (la campana del menú).
+    """Aviso dentro de la app para una persona (la campana del menú).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idNotificacion -> id (lo crea Django)   usuarioID     -> usuario
+      idNotificacion -> id (lo crea Django)   usuarioId     -> usuario
       tipo           -> tipo                  mensaje       -> mensaje
       leida          -> leida                 fechaCreacion -> fecha_creacion
-    Agregados en esta rama (anotarlos en la Fase 3): cita, conversacion, codigo,
-    solicitud e incidencia. Dicen de qué trata el aviso, para armar el enlace
-    (notificaciones.enlace_de) y para no repetir avisos del chat. Son opcionales y
-    en CASCADE: si se borra lo que mencionan (por ejemplo, al eliminar una cuenta),
-    su aviso se borra también y no queda el nombre de la otra persona.
-    Los de tipo TIPOS_DEL_PANEL son para el Administrador y se ven en la portada
-    del panel interno ("Novedades"), no en la app.
-    Las crea SOLO usuarios/notificaciones.py, nunca un formulario. El mensaje
-    nunca lleva datos de salud ni el texto del chat.
+      citaId         -> cita                  conversacionId -> conversacion
+      codigoId       -> codigo                solicitudId   -> solicitud
+      incidenciaId   -> incidencia
+
+    cita, conversacion, codigo, solicitud e incidencia van en CASCADE: si se borra lo que
+    mencionan, el aviso se borra y no queda el nombre de la otra persona. TIPOS_DEL_PANEL
+    son para el administrador. Solo las crea usuarios/notificaciones.py; nunca llevan
+    datos de salud ni texto del chat.
     """
 
     class Tipo(models.TextChoices):
@@ -1548,27 +1409,22 @@ class Notificacion(models.Model):
         MENSAJE = 'mensaje', 'Mensaje nuevo'
         VERIFICACION_APROBADA = 'verificacion_aprobada', 'Verificación aprobada'
         VERIFICACION_RECHAZADA = 'verificacion_rechazada', 'Verificación rechazada'
-        # El Administrador quitó la foto de perfil desde el panel (con el motivo)
         FOTO_RETIRADA = 'foto_retirada', 'Foto de perfil retirada'
         CODIGO = 'codigo', 'Código de descuento'
-        # Solo para el Administrador: se ven en la portada del panel ("Novedades")
+        # Solo para el administrador (portada del panel)
         SOLICITUD_VERIFICACION = 'solicitud_verificacion', 'Solicitud de verificación nueva'
         INCIDENCIA_ESCALADA = 'incidencia_escalada', 'Incidencia escalada'
         REPORTE_ESCALADO = 'reporte_escalado', 'Reporte de usuario escalado'
-        # De incidencias, en la campana de la app: a Soporte y a quien envió la incidencia
         INCIDENCIA_NUEVA = 'incidencia_nueva', 'Incidencia nueva'
         ESCALADA_RESUELTA = 'escalada_resuelta', 'Incidencia escalada resuelta'
         INCIDENCIA_RESUELTA = 'incidencia_resuelta', 'Incidencia resuelta'
-        # Solo para el Administrador (portada del panel): palabras marcadas en un chat
         ALERTA_CHAT = 'alerta_chat', 'Alerta de chat'
 
-    # Los avisos del panel interno (Administrador)
     TIPOS_DEL_PANEL = (Tipo.SOLICITUD_VERIFICACION, Tipo.INCIDENCIA_ESCALADA,
                        Tipo.REPORTE_ESCALADO, Tipo.ALERTA_CHAT)
 
     MAX_MENSAJE = 400
 
-    # Si se borra la cuenta, se borran sus notificaciones
     usuario = models.ForeignKey(
         Usuario, on_delete=models.CASCADE, related_name='notificaciones',
         verbose_name='para')
@@ -1584,13 +1440,11 @@ class Notificacion(models.Model):
     codigo = models.ForeignKey(
         CodigoDescuento, on_delete=models.CASCADE, null=True, blank=True, related_name='+',
         verbose_name='código de descuento')
-    # Avisos del panel: la solicitud o la incidencia de la que hablan
     solicitud = models.ForeignKey(
         SolicitudVerificacion, on_delete=models.CASCADE, null=True, blank=True,
         related_name='+', verbose_name='solicitud de verificación')
     incidencia = models.ForeignKey(
         Incidencia, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
-    # Aviso del panel por palabras marcadas en un chat
     alerta = models.ForeignKey(
         AlertaChat, on_delete=models.CASCADE, null=True, blank=True, related_name='+',
         verbose_name='alerta de chat')
@@ -1600,7 +1454,6 @@ class Notificacion(models.Model):
         verbose_name_plural = 'notificaciones'
         ordering = ['-fecha_creacion', '-pk']
         indexes = [
-            # La campana cuenta "las no leídas de esta persona" en cada página
             models.Index(fields=['usuario', 'leida'], name='notificacion_usuario_idx'),
         ]
 
@@ -1608,17 +1461,13 @@ class Notificacion(models.Model):
         return f'{self.get_tipo_display()} para {self.usuario}'
 
 
-# ===== Doble factor del administrador (usuarios/doble_factor.py) =====
+# Doble factor del administrador (usuarios/doble_factor.py)
 
 class DobleFactor(models.Model):
-    """La app de autenticación (TOTP) de una cuenta de staff. Pacientes y especialistas no
-    tienen. Una sola por cuenta.
+    """App de autenticación (TOTP) de una cuenta de staff.
 
-    secreto_cifrado: la semilla de los códigos de 6 dígitos, CIFRADA con DOCUMENTOS_CLAVE
-    (igual que los documentos): quien lea la base de datos no puede generar códigos.
-    ultimo_paso: el último periodo de 30 segundos ya usado. Un código solo sirve una vez,
-    aunque alguien lo vea por encima del hombro y lo escriba rápido.
-    No se muestra en el panel: se quita con "python manage.py quitar_doble_factor".
+    La semilla va cifrada con DOCUMENTOS_CLAVE: quien lea la base no puede generar códigos.
+    ultimo_paso evita que un código se use dos veces.
     """
 
     usuario = models.OneToOneField(
@@ -1636,11 +1485,9 @@ class DobleFactor(models.Model):
 
 
 class CodigoRespaldo(models.Model):
-    """Un código de un solo uso para entrar si se pierde el celular.
+    """Código de respaldo de un solo uso.
 
-    Solo se guarda su huella SHA-256 (el código se muestra UNA vez al activarlo). Son
-    aleatorios de 10 caracteres, así que no hace falta un hash lento como el de las
-    contraseñas. Al usarlo se llena usado_en y ya no sirve.
+    Solo se guarda su SHA-256: son aleatorios de 10 caracteres, no hace falta un hash lento.
     """
 
     usuario = models.ForeignKey(

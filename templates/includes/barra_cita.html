@@ -1,28 +1,8 @@
-{% comment %}
-  Tarjeta "Tu horario": muestra el día y la hora elegidos y el botón "Agendar cita".
-  Va DENTRO del calendario, justo debajo de la leyenda (y de "Ver más horarios" en el
-  perfil). Ya no es una barra fija al fondo: no tapa el pie de página.
-  La activa js/calendario.js (empieza oculta: sin JavaScript cada hora libre ya es un
-  enlace normal que lleva a Confirmar cita, así que todo funciona igual).
-  Mientras no se elija una hora dice "Elige un día y una hora" y el botón está
-  deshabilitado (un enlace sin href no se puede tocar ni enfocar).
-  El botón no guarda nada: lleva a "Confirmar cita", que pide sesión y revisa todo
-  en el servidor. Sin sesión pasa por Entrar y regresa al mismo horario.
-  Uso: {% include 'includes/barra_cita.html' with nota=True texto_boton='Reprogramar cita' %}
-  (texto_boton es opcional: por defecto dice "Agendar cita".)
-  fija=True (solo en el calendario completo): la tarjeta se queda pegada arriba
-  mientras el usuario baja por la lista de días (position: sticky en el CSS).
-  En el perfil no se usa: ahí la vista es corta y no hace falta.
-  pasos=True (Agendar cita y el perfil del especialista): los pasos numerados para agendar, el aviso de que el
-  botón se activa al elegir una hora y, sin sesión, que hay que entrar o registrarse.
-  pasos_arriba=True (solo el perfil): ahí la fecha y la hora se eligen arriba (flechas de
-  día, "Horarios del <día>" y la barra de horas), no hay que bajar. Cambia SOLO la
-  lista de pasos; la nota, el aviso de sesión y la leyenda siguen iguales.
-  con_duda=True (solo Agendar cita): entre el título y los pasos, la pregunta con el
-  enlace al chat (url_chat), con la misma lógica que "¡Escríbeme!" del perfil. Trae un
-  texto largo (computadora) y uno corto (barra del teléfono).
-  Sin <div> aquí dentro: las pruebas toman la tarjeta hasta su primer </div>.
-{% endcomment %}
+{# Tarjeta "Tu horario" con el botón "Agendar cita" (la activa js/calendario.js). #}
+{# Sin JavaScript cada hora libre ya es un enlace, así que todo funciona igual. El botón #}
+{# no guarda nada: lleva a Confirmar cita, que revisa todo en el servidor. #}
+{# Opciones: nota, texto_boton, fija, pasos, pasos_arriba y con_duda. #}
+{# Sin <div> aquí dentro: las pruebas toman la tarjeta hasta su primer </div>. #}
 <div class="tarjeta-cita{% if fija %} tarjeta-cita-fija{% endif %}{% if pasos %} tarjeta-cita-guia{% endif %}" data-barra-cita hidden>
   <p class="tarjeta-cita-texto" data-barra-texto aria-live="polite">Elige un día y una hora</p>
   {% if con_duda %}

@@ -1,12 +1,6 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Confirmación de "Reportar usuario" (RF-18). Se muestra una sola vez: el folio
-  sale de la sesión (views_reportes.reporte_enviado).
-  "Regresar" vuelve al chat o al perfil desde donde se reportó; la dirección la
-  arma la vista con una lista cerrada (url_regreso), nunca viene del usuario.
-  Mismo estilo que la confirmación de Ayuda (ícono, caja del folio).
-{% endcomment %}
+{# Se muestra una sola vez: el folio sale de la sesión. "Regresar" lo arma la vista con una lista cerrada. #}
 
 {% block titulo %}Recibimos tu reporte{% endblock %}
 

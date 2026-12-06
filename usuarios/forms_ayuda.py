@@ -1,8 +1,6 @@
-"""Formularios de Ayuda (incidencias, Olvidé mi usuario) y del panel de Soporte.
+"""Formularios de Ayuda y del panel de Soporte.
 
-Todos tienen campos explícitos: quien reporta NO puede mandar estado, folio,
-atendida_por ni nada más. La vista pone el tipo (según la opción del menú)
-y el reportante (request.user, si tiene sesión).
+Campos explícitos: estado, folio y atendida_por nunca vienen de quien reporta.
 """
 from django import forms
 
@@ -13,7 +11,7 @@ TIPOS_ACEPTADOS = 'image/jpeg,image/png'
 
 
 class VariasImagenesInput(forms.FileInput):
-    """<input type="file" multiple>: deja elegir varias fotos a la vez."""
+    """<input type="file" multiple>."""
 
     allow_multiple_selected = True
 
@@ -23,7 +21,7 @@ class VariasImagenesField(forms.FileField):
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault('widget', VariasImagenesInput(
-            # accept solo ayuda a elegir el archivo; la revisión real es en el servidor
+            # accept solo ayuda a elegir; la revisión real es en el servidor
             attrs={'accept': TIPOS_ACEPTADOS, 'multiple': True}))
         kwargs.setdefault('required', False)
         super().__init__(*args, **kwargs)
@@ -36,17 +34,12 @@ class VariasImagenesField(forms.FileField):
 
 
 class ImagenesLimpiasField(VariasImagenesField):
-    """Hasta ImagenIncidencia.MAX_POR_INCIDENCIA fotos, cada una revisada con limpiar_imagen().
-
-    Es la misma revisión para las fotos de una incidencia de Ayuda y para la evidencia de un
-    reporte de usuario: JPG o PNG real, máximo 5 MB, re-guardada sin metadatos (EXIF, GPS).
-    Devuelve archivos nuevos listos para guardar en ImagenIncidencia (carpeta privada).
-    """
+    """Hasta MAX_POR_INCIDENCIA fotos, cada una revisada con limpiar_imagen()."""
 
     def clean(self, data, initial=None):
         archivos = super().clean(data, initial)
         maximo = ImagenIncidencia.MAX_POR_INCIDENCIA
-        # Primero contamos: así no abrimos con Pillow más fotos de las permitidas
+        # Contar primero para no abrir con Pillow más fotos de las permitidas
         if len(archivos) > maximo:
             raise forms.ValidationError(f'Puedes adjuntar hasta {maximo} fotos.')
         return [limpiar_imagen(archivo) for archivo in archivos]
@@ -67,13 +60,7 @@ class SeguimientoForm(forms.Form):
 
 
 class IncidenciaForm(forms.ModelForm):
-    """"Cuéntanos qué pasó": descripción, hasta 3 fotos y correo para responder.
-
-    - Sin sesión el correo es obligatorio.
-    - Con sesión es opcional: si lo deja vacío, usamos el correo de su cuenta.
-    - Las fotos pasan por limpiar_imagen(): JPG o PNG real, máximo 5 MB cada una,
-      re-guardadas sin metadatos (EXIF, GPS).
-    """
+    """"Cuéntanos qué pasó": correo obligatorio sin sesión; con sesión se usa el de la cuenta."""
 
     imagenes = ImagenesLimpiasField(
         label=f'Adjuntar fotos (hasta {ImagenIncidencia.MAX_POR_INCIDENCIA}, 5 MB c/u)')
@@ -88,7 +75,6 @@ class IncidenciaForm(forms.ModelForm):
         widgets = {
             'descripcion': forms.Textarea(attrs={
                 'rows': 6, 'placeholder': 'Describe qué intentabas hacer y qué ocurrió.',
-                # El lector de pantalla lee el contador "0 / 500" junto con la caja
                 'aria-describedby': 'contador-descripcion'}),
             'correo_contacto': forms.EmailInput(attrs={
                 'placeholder': 'tucorreo@ejemplo.com', 'autocomplete': 'email'}),
@@ -121,12 +107,9 @@ class IncidenciaForm(forms.ModelForm):
 
 
 class ReporteUsuarioForm(forms.Form):
-    """Reportar a un usuario (RF-18): motivo de una lista cerrada, descripción y, si quiere,
-    hasta 3 fotos de evidencia (las mismas reglas que las fotos de una incidencia de Ayuda).
+    """Reportar a un usuario (RF-18): motivo de la lista, descripción y fotos opcionales.
 
-    Solo esos tres campos. A quién se reporta, quién reporta y la conversación
-    NUNCA vienen del formulario: los pone la vista (con la dirección ya revisada
-    y request.user). Un motivo que no está en la lista da error.
+    A quién se reporta y la conversación los pone la vista, nunca el formulario.
     """
 
     motivo = forms.ChoiceField(
@@ -157,7 +140,7 @@ class OlvideUsuarioForm(forms.Form):
 
 
 class NotaField(forms.CharField):
-    """Nota de Soporte: texto corto (máximo 500 caracteres)."""
+    """Nota de Soporte, máximo 500 caracteres."""
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault('max_length', 500)
@@ -166,10 +149,7 @@ class NotaField(forms.CharField):
 
 
 class CambiarEstadoForm(forms.Form):
-    """Soporte cambia el estado (en atención o resuelta) con una nota opcional.
-
-    "Escalada" no está aquí: tiene su propio botón (EscalarForm).
-    """
+    """Soporte cambia el estado con una nota opcional. Escalar tiene su propio botón."""
 
     estado = forms.ChoiceField(
         label='Nuevo estado',
@@ -180,7 +160,7 @@ class CambiarEstadoForm(forms.Form):
 
 
 class EscalarForm(forms.Form):
-    """"Escalar al administrador": pide el motivo para que el administrador lo lea."""
+    """"Escalar al administrador" con el motivo."""
 
     nota = NotaField(
         label='¿Por qué la escalas?',

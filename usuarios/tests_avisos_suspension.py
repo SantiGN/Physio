@@ -1,10 +1,4 @@
-"""Pruebas de la cancelación de citas al suspender una cuenta, con aviso a la otra persona.
-
-Suspender = desactivar la cuenta (is_active) desde el panel interno. Sus citas futuras
-solicitadas o confirmadas se cancelan y la otra persona recibe un aviso.
-
-Correr solo estas: python manage.py test usuarios.tests_avisos_suspension --noinput
-"""
+"""Al suspender una cuenta se cancelan sus citas futuras y se avisa a la otra persona."""
 from datetime import datetime
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -44,9 +38,7 @@ def crear_especialista(usuario, nombre, apellido):
 
 
 def datos_del_formulario(formulario):
-    """Lo que el navegador mandaría al guardar el formulario tal como está: cada campo con
-    su valor actual (los casilleros apagados y los vacíos no se mandan; la fecha de
-    registro va partida en fecha y hora, como en el panel)."""
+    """Lo que el navegador mandaría al guardar el formulario tal como está."""
     datos = {}
     for nombre, campo in formulario.fields.items():
         valor = formulario[nombre].value()
@@ -59,8 +51,7 @@ def datos_del_formulario(formulario):
 
 
 class SuspensionBase(TestCase):
-    """Ana y Beto (pacientes), Luis y Marta (especialistas) y la administradora.
-    "Ahora" es el lunes 23 de noviembre a las 10:30."""
+    """Dos pacientes, dos especialistas y la administradora. "Ahora": lunes 23 de nov., 10:30."""
 
     def setUp(self):
         parche = mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)

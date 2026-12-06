@@ -1,14 +1,7 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Panel de Marketing (RF-19). Solo rol marketing.
-  - "Nuevo código": para un especialista verificado. Queda "propuesto" hasta que
-    el especialista lo acepte o lo rechace. POST con token CSRF.
-  - "Mis códigos": SOLO los que creó esta cuenta, en pestañas con conteo, con su
-    estado, cuántas veces se usaron (solo el número: nunca pacientes, citas, chats
-    ni documentos) y el historial de la negociación. Cada tarjeta: promociones/tarjeta.html.
-  No hay diseño de esta pantalla: sigue el estilo del panel de Soporte y de "Citas".
-{% endcomment %}
+{# Panel de Marketing (RF-19). Solo los códigos de esta cuenta y su número de usos: nunca #}
+{# pacientes, citas, chats ni documentos. Sin diseño propio: sigue el estilo de Soporte. #}
 
 {% block titulo %}Códigos de descuento{% endblock %}
 

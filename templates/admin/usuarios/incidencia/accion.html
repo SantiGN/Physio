@@ -1,10 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% comment %}
-  Confirmación de una acción sobre la persona reportada (IncidenciaAdmin.vista_accion).
-  GET muestra esta pantalla; el POST (con token CSRF) hace la acción. El motivo es
-  obligatorio y, si la acción envía correo, ese mismo texto le llega a la persona afectada.
-  Extiende admin/base_site.html: así también tiene el aviso de sesión por inactividad.
-{% endcomment %}
+{# El motivo es obligatorio y, si la acción envía correo, ese texto le llega a la persona afectada. #}
 
 {% block breadcrumbs %}
 <div class="breadcrumbs">

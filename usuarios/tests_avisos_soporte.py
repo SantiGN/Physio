@@ -1,12 +1,4 @@
-"""Pruebas de los avisos de incidencias y reportes de usuario (RF-12 + RF-18).
-
-- Incidencia o reporte nuevo: a cada cuenta activa de Soporte.
-- Escalada que resuelve el administrador: a la cuenta de Soporte que la escaló.
-- Resuelta (Soporte o administrador): a quien la envió, si tenía cuenta.
-- La persona reportada nunca recibe aviso, y ningún texto lleva datos del reporte.
-
-Correr solo estas: python manage.py test usuarios.tests_avisos_soporte --noinput
-"""
+"""Avisos de incidencias y reportes (RF-12 + RF-18); la persona reportada nunca recibe aviso."""
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -29,8 +21,7 @@ def crear_usuario(usuario, nombre, apellido, rol=Usuario.Rol.PACIENTE, **extra):
 
 
 class AvisosSoporteBase(TestCase):
-    """Dos cuentas de Soporte (y una desactivada), una administradora, Ana (paciente
-    que reporta) y Luis (especialista reportado, con perfil público)."""
+    """Dos cuentas de Soporte (y una desactivada), administradora, reportante y reportado."""
 
     def setUp(self):
         self.soporte1 = crear_usuario('soporte1', 'Sofía', 'Soporte', Usuario.Rol.SOPORTE)

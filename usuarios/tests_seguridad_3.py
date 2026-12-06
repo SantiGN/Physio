@@ -1,17 +1,5 @@
-"""Seguridad 3 (chore/seguridad-3): prueba de ataque con el cliente de pruebas.
-
-Antes de la demo, el profesor va a intentar tumbar la app. Aquí se simula lo mismo:
-  - Túnel de Cloudflare: ajustes con y sin DETRAS_DE_CLOUDFLARE, IP real y falsificada.
-  - Muchas peticiones seguidas desde una IP (límite general, 429).
-  - Fuerza bruta al login desde muchas IP simuladas.
-  - Archivos falsos: código disfrazado de foto, bombas de descompresión, datos escondidos,
-    metadatos con GPS.
-  - Textos enormes en chat, buscador, reseñas e incidencias.
-  - Inyección (SQL y HTML) en el buscador y en la dirección.
-  - Abuso de Restablecer contraseña (llenar de correos, Host falso, enlaces viejos).
-  - Límites anti-spam por cuenta.
-  - Acceso a datos de otros usuarios (404).
-Cada prueba dice qué ataque simula y qué debe pasar.
+"""Simulación de ataques antes de la demo: túnel, límites, fuerza bruta, archivos falsos,
+textos enormes, inyección, abuso de Restablecer contraseña y acceso ajeno.
 """
 import io
 import re
@@ -177,8 +165,7 @@ class InundacionTests(TestCase):
 
 @limites_fijos
 class LimitesDesdeElEnvTests(TestCase):
-    """LIMITE_PETICIONES_POR_MINUTO, REGISTRO_MAX_POR_HORA, ENTRAR_MAX_POR_IP y
-    RECUPERAR_MAX_POR_HORA se leen del .env, con los valores de siempre por defecto."""
+    """Los límites por IP se leen del .env con los valores de siempre por defecto."""
 
     def setUp(self):
         cache.clear()
@@ -246,9 +233,7 @@ def fallos_de(usuario, cuantos, hace_segundos=0):
 @override_settings(DETRAS_DE_CLOUDFLARE=True)
 @limites_fijos
 class EsperaCrecienteTests(TestCase):
-    """Ataque: probar contraseñas contra UNA cuenta cambiando de IP (así axes, que bloquea
-    usuario + IP tras 5 fallos, nunca bloquea). Defensa: espera creciente por usuario,
-    sin dejar fuera nunca al dueño."""
+    """Contraseñas contra una cuenta cambiando de IP: espera creciente por usuario, sin dejar fuera al dueño."""
 
     def setUp(self):
         cache.clear()
@@ -369,8 +354,7 @@ class EsperaCrecienteTests(TestCase):
 @override_settings(DETRAS_DE_CLOUDFLARE=True)
 @limites_fijos
 class EsperaEnElPanelTests(TestCase):
-    """El inicio de sesión del panel interno tiene la misma espera, y el doble factor
-    se sigue pidiendo aunque el navegador sea conocido."""
+    """El login del panel tiene la misma espera y sigue pidiendo el doble factor."""
 
     def setUp(self):
         cache.clear()
@@ -526,8 +510,7 @@ class TextosEnormesEInyeccionTests(CitasBase):
                 self.assertNotIn('<script>alert(1)</script>', html)
                 self.assertNotIn('pbkdf2', html)
                 self.assertNotIn(settings.SECRET_KEY, html)
-                # Ningún especialista "aparece" por la inyección (el texto es solo texto;
-                # % y _ no son comodines)
+                # El texto es solo texto: % y _ no son comodines
                 self.assertEqual(respuesta.context['pagina'].paginator.count, 0)
         self.assertTrue(Usuario.objects.filter(username='ana').exists())  # la tabla sigue
 
@@ -760,8 +743,7 @@ class ConsultasPesadasTests(CitasBase):
         self.assertEqual(len(respuesta.context['conversaciones']), 2)
 
     def test_consulta_del_panel_tambien_tiene_tope(self):
-        """La búsqueda del panel de Django no tiene largo máximo propio: el tope de la
-        dirección (CONSULTA_MAX_CARACTERES) la corta antes de llegar a la base."""
+        """CONSULTA_MAX_CARACTERES corta la búsqueda del panel antes de llegar a la base."""
         admin = Usuario.objects.create_superuser('admin', 'admin@x.example', CONTRASENA)
         self.client.force_login(admin)
         url = reverse('admin:usuarios_usuario_changelist')

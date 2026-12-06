@@ -1,12 +1,5 @@
-{% comment %}
-  Leyenda de los cuatro estados de una hora del calendario.
-  Cada estado se distingue por forma y texto, no solo por color:
-  Libre (azul claro), Elegido (oscuro con borde blanco), Reservado (borde punteado)
-  y No atiende (diagonales).
-  explicar=True (Agendar cita y el perfil del especialista, lo pidió el profesor): debajo
-  de cada estado va una explicación corta de qué significa. En Reprogramar no se usa.
-  Los textos viven SOLO aquí: así las dos páginas dicen siempre lo mismo.
-{% endcomment %}
+{# Cada estado se distingue por forma y texto, no solo por color. explicar=True agrega #}
+{# una explicación corta. Los textos viven solo aquí. #}
 <ul class="leyenda{% if explicar %} leyenda-explicada{% endif %}" aria-label="Significado de los colores">
   {% if explicar %}
     <li><span class="leyenda-muestra leyenda-libre" aria-hidden="true"></span><span class="leyenda-texto">Libre<span class="leyenda-explicacion">Puedes reservar este horario</span></span></li>

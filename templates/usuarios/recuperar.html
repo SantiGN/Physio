@@ -23,5 +23,5 @@
   <p>¿Ya la recordaste? <a href="{% url 'entrar' %}">Volver a iniciar sesión</a></p>
 {% endblock %}
 
-{# "desde" viene de la vista: solo 'ayuda' o 'entrar' (lista cerrada) #}
+{# Solo 'ayuda' o 'entrar' (lista cerrada) #}
 {% block regresar %}{% include 'includes/regresar.html' with destino=desde %}{% endblock %}

@@ -1,13 +1,6 @@
-{% comment %}
-  Los 28 días del calendario, uno por sección. La usan includes/calendario.html
-  (reprogramar) e includes/calendario_agendar.html (Agendar cita).
-{% endcomment %}
     {% for dia in calendario %}
       <section class="calendario-seccion" id="{{ dia.id }}" aria-labelledby="{{ dia.id }}-titulo">
-        {% comment %}
-          Con el mes, porque la lista cruza de un mes a otro: "lunes 7 de diciembre".
-          lower: el CSS pone mayúscula solo a la primera letra ("Lunes 7 de diciembre").
-        {% endcomment %}
+        {# lower: el CSS pone mayúscula solo a la primera letra. #}
         <h3 class="calendario-fecha" id="{{ dia.id }}-titulo">{{ dia.fecha|date:"l j \d\e F"|lower }}</h3>
         {% if not dia.atiende %}
           <p class="dia-no-atiende">No atiende</p>

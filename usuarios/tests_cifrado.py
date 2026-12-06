@@ -1,7 +1,4 @@
-"""Pruebas del cifrado en disco de las fotos del título y la cédula (RNF-04).
-
-Correr solo estas: python manage.py test usuarios.tests_cifrado --noinput
-"""
+"""Cifrado en disco del título y la cédula (RNF-04)."""
 import io
 import os
 import shutil

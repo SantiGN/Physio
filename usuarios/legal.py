@@ -1,19 +1,8 @@
-"""Textos de las páginas legales: Términos y condiciones y Política de privacidad.
+"""Textos de Términos y condiciones y Política de privacidad.
 
-Cómo está armado:
-- Cada página es una lista de 12 cláusulas. Cada Clausula tiene su título y sus
-  párrafos (una tupla de textos). La plantilla paginas/legal.html las numera.
-- Los datos que todavía no sabemos van entre corchetes, por ejemplo
-  [Domicilio]. Se ven en la página a propósito: hay que llenarlos antes de publicar.
-- Los textos describen lo que la app hace HOY. Si se agrega una función que
-  todavía no existe, se menciona como "todavía no disponible".
-- Antes de publicar, un abogado debe revisar todo. El detalle de en qué
-  artículo se basa cada sección y las preguntas pendientes están en
-  docs/legal/REVISION_LEGAL.md.
-
-Los números (días del calendario, límites de citas, minutos de la sesión) se
-leen del código, pero si cambias una regla de la app revisa que el texto siga
-siendo correcto y actualiza la fecha de ULTIMA_ACTUALIZACION.
+Los datos pendientes van entre corchetes y se ven a propósito. Los textos describen lo
+que la app hace hoy; un abogado debe revisarlos (docs/legal/REVISION_LEGAL.md). Si
+cambia una regla, revisar el texto y ULTIMA_ACTUALIZACION.
 """
 from dataclasses import dataclass
 
@@ -29,14 +18,13 @@ from .reportes import MAX_REPORTES_POR_DIA
 
 ULTIMA_ACTUALIZACION = '2 de diciembre de 2026'
 
-# Datos que todavía no sabemos. Se muestran tal cual en la página.
+# Se muestran tal cual en la página.
 RESPONSABLE = '[Nombre o razón social del responsable]'
 DOMICILIO = '[Domicilio]'
 CORREO_PRIVACIDAD = '[Correo de privacidad]'
 CIUDAD_JURISDICCION = '[Ciudad de jurisdicción]'
 
-# Reglas reales de la app que aparecen en los textos. Se leen de donde viven
-# (agenda.py, citas.py y settings.py): si cambian allá, el texto cambia solo.
+# Se leen de donde viven para que el texto cambie solo si cambian.
 MINUTOS_SESION = settings.SESION_INACTIVIDAD_MINUTOS
 MAX_RESENA = Resena.MAX_COMENTARIO
 MAX_COMENTARIO_RESENA = ComentarioResena.MAX_COMENTARIO

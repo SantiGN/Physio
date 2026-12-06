@@ -1,18 +1,7 @@
-"""Pantallas para reportar a un usuario (RF-18). Las reglas están en usuarios/reportes.py.
+"""Pantallas para reportar a un usuario (RF-18); las reglas están en usuarios/reportes.py.
 
-Rutas (usuarios/urls.py):
-  /reportar/especialista/<perfil>/   menú "⋯ > Reportar" del perfil público   'reportar_especialista'
-  /reportar/chat/<conversación>/     botón "!" de la conversación              'reportar_chat'
-
-- Piden sesión: sin ella, Django manda a Entrar y luego regresa aquí.
-- Aceptan hasta 3 fotos de evidencia (opcionales): la misma revisión y el mismo almacén
-  privado que las fotos de Ayuda (forms_ayuda.ImagenesLimpiasField, ImagenIncidencia).
-  Solo las ven Soporte y el administrador (views_ayuda.imagen_incidencia).
-- El perfil debe ser público (verificado y activo) y la conversación, del
-  usuario (si no, 404). A quién se reporta lo decide el servidor, nunca el formulario.
-  /reportar/enviado/                 confirmación con el folio                  'reporte_enviado'
-- Al enviar, el folio y el origen se guardan en la sesión y la confirmación
-  los muestra una vez. "Regresar" vuelve al chat o al perfil (url_regreso).
+A quién se reporta lo decide el servidor. Perfil no público o conversación ajena: 404.
+Las fotos de evidencia siguen las mismas reglas que las de Ayuda.
 """
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -28,18 +17,14 @@ from .forms_ayuda import ReporteUsuarioForm
 from .models import Incidencia
 from .views import perfiles_publicos
 
-# Clave de la sesión con los datos de la confirmación: folio, origen y número
+# Folio, origen y número para la confirmación
 CLAVE_REPORTE = 'reporte_enviado'
 
 
 def url_regreso(usuario, origen, pk):
-    """A dónde lleva "Regresar": SOLO a uno de dos lugares (lista cerrada).
+    """A dónde lleva "Regresar": al chat o al perfil si siguen siendo válidos; si no, al inicio.
 
-      'chat'   -> esa conversación, si el usuario participa en ella
-      'perfil' -> ese perfil público, si sigue siendo público
-    Cualquier otra cosa (origen desconocido, conversación ajena, perfil que ya
-    no es público) lleva al inicio. La dirección siempre se arma con reverse(),
-    nunca se toma una URL escrita por alguien.
+    Siempre con reverse(), nunca una dirección escrita por alguien.
     """
     if not isinstance(pk, int):
         return reverse('inicio')
@@ -51,7 +36,7 @@ def url_regreso(usuario, origen, pk):
 
 
 class ReportarMixin(LoginRequiredMixin, View):
-    """Lo común: mostrar el formulario y guardar. Cada ruta dice a quién se reporta."""
+    """Mostrar el formulario y guardar. Cada ruta dice a quién se reporta."""
 
     template_name = 'reportes/reportar.html'
     conversacion = None
@@ -76,19 +61,18 @@ class ReportarMixin(LoginRequiredMixin, View):
 
     def get(self, request, *args, **kwargs):
         try:
-            reportes.revisar(request.user, self.reportado)  # aviso temprano
+            reportes.revisar(request.user, self.reportado)
         except reportes.NoSePuedeReportar as aviso:
             messages.info(request, str(aviso))
             return redirect(self.url_regresar)
         return self.mostrar(ReporteUsuarioForm())
 
     def post(self, request, *args, **kwargs):
-        # Antes de abrir ninguna foto con Pillow: si ya no puede reportar (límite del día o
-        # reporte repetido) se responde sin revisar los archivos (así no se gasta trabajo).
+        # Si ya no puede reportar, se responde sin abrir las fotos con Pillow.
         try:
             reportes.revisar(request.user, self.reportado)
         except reportes.NoSePuedeReportar as aviso:
-            form = ReporteUsuarioForm(request.POST)  # sin FILES: no se revisan fotos
+            form = ReporteUsuarioForm(request.POST)
             form.is_valid()
             form.add_error(None, str(aviso))
             return self.mostrar(
@@ -107,9 +91,7 @@ class ReportarMixin(LoginRequiredMixin, View):
         except reportes.NoSePuedeReportar as aviso:
             form.add_error(None, str(aviso))
             return self.mostrar(form, status=409)
-        # El folio y desde dónde se reportó van en la sesión (no en la dirección):
-        # nadie puede ver la confirmación de otra persona cambiando un número, y
-        # la confirmación los muestra una sola vez.
+        # En la sesión y no en la dirección: nadie ve la confirmación de otra persona.
         request.session[CLAVE_REPORTE] = {
             'folio': incidencia.folio,
             'origen': incidencia.origen_reporte,
@@ -119,7 +101,7 @@ class ReportarMixin(LoginRequiredMixin, View):
 
 
 class ReportarEspecialistaView(ReportarMixin):
-    """Desde el menú "⋯" del perfil público. Perfil no público: 404."""
+    """Desde el menú del perfil público. Perfil no público: 404."""
 
     def objetivo(self):
         perfil = get_object_or_404(perfiles_publicos(), pk=self.kwargs['pk'])
@@ -130,10 +112,10 @@ class ReportarEspecialistaView(ReportarMixin):
 
 
 class ReportarChatView(ReportarMixin):
-    """Desde el botón "!" de una conversación: se reporta a la OTRA persona.
+    """Desde el botón "!" de una conversación: se reporta a la otra persona.
 
-    Solo un participante puede hacerlo; cualquier otro recibe 404. La incidencia
-    guarda la conversación para que el Administrador pueda revisarla.
+    Solo un participante; los demás, 404. La incidencia guarda la conversación para el
+    administrador.
     """
 
     def objetivo(self):
@@ -150,11 +132,7 @@ class ReportarChatView(ReportarMixin):
 @never_cache
 @login_required
 def reporte_enviado(request):
-    """"Recibimos tu reporte": folio y Regresar al chat o al perfil de donde se reportó.
-
-    Los datos salen de la sesión y se borran al mostrarlos (se ve una sola vez).
-    Sin datos (por ejemplo, al recargar), lleva al inicio.
-    """
+    """"Recibimos tu reporte". Se ve una sola vez; sin datos lleva al inicio."""
     datos = request.session.pop(CLAVE_REPORTE, None)
     if not isinstance(datos, dict) or not datos.get('folio'):
         return redirect('inicio')

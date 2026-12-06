@@ -1,12 +1,5 @@
-{% comment %}
-  Distribución de "Agendar cita": los 28 días y, aparte, el cuadro de la cita con la
-  leyenda (css/calendario.css, .calendario-agendar).
-  - Computadora: días en 2 o 3 columnas (de izquierda a derecha) y a la derecha un panel
-    angosto que se queda fijo al bajar.
-  - Teléfono: una columna con los días, la leyenda al final y el cuadro convertido en una
-    barra corta pegada abajo, sin los pasos.
-  Recibe lo mismo que includes/calendario.html, más url_chat (chat con el especialista).
-{% endcomment %}
+{# Distribución de "Agendar cita": en computadora días en columnas y panel fijo; en el #}
+{# teléfono una columna y barra corta abajo. Recibe lo mismo que calendario.html y url_chat. #}
 <section class="calendario calendario-agendar" id="calendario" data-calendario aria-labelledby="calendario-titulo">
   <h2 class="solo-lector" id="calendario-titulo">Horarios de los próximos 28 días</h2>
   {% if not tiene_horario %}

@@ -1,8 +1,4 @@
-"""Pruebas de los textos legales (Términos y Privacidad) y del consentimiento
-para datos sensibles en el registro.
-
-Correr solo estas: python manage.py test usuarios.tests_legales --noinput
-"""
+"""Textos legales y consentimiento para datos sensibles en el registro."""
 from pathlib import Path
 
 from django.conf import settings
@@ -90,8 +86,6 @@ class TerminosDicenLoQueHaceLaAppTests(TestCase):
         self.assertIn('911', self.texto)
 
     def test_ya_no_hay_funciones_marcadas_como_no_disponibles(self):
-        # El chat y los códigos de descuento ya existen (sus textos se prueban en
-        # tests_chat.py y tests_promociones.py)
         self.assertNotIn('todavía no está disponible', self.texto)
 
     def test_ley_aplicable_y_jurisdiccion(self):
@@ -203,8 +197,7 @@ class RegresarDePaginasLegalesTests(TestCase):
         for ruta in ['terminos', 'privacidad']:
             self.assertContains(respuesta, f'href="{reverse(ruta)}?desde=%2Fmi-agenda%2F"')
 
-        # El navegador sigue la pestaña: el Referer ahora es la página legal,
-        # pero ?desde= trae el origen y Regresar sigue volviendo a Mi agenda.
+        # El Referer ahora es la página legal, pero ?desde= conserva el origen.
         otra = self.client.get(reverse('privacidad') + '?desde=%2Fmi-agenda%2F',
                                HTTP_REFERER='http://testserver/terminos/?desde=%2Fmi-agenda%2F')
         self.assertEqual(href_regresar(otra), '/mi-agenda/')

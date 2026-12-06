@@ -1,30 +1,11 @@
-"""Palabras marcadas en el chat: alerta SILENCIOSA para el administrador.
+"""Palabras marcadas en el chat: alerta silenciosa para el administrador.
 
-Cuando alguien envía un mensaje de chat, si contiene una palabra o frase de la lista
-(palabras_marcadas.txt, en la carpeta del proyecto), se crea una alerta para el
-Administrador. El mensaje se envía normal y ningún usuario ve la marca.
-
-La lista
-- Vive en palabras_marcadas.txt (UTF-8), FUERA de static/ y media/ (nunca se sirve).
-- Una palabra o frase por línea. Las líneas vacías y las que empiezan con # se ignoran.
-- Se vuelve a leer sola cuando el archivo cambia (fecha y tamaño): se edita SIN tocar
-  código ni reiniciar el servidor.
-- Si el archivo falta, está vacío o no se puede leer, no hay alertas y el chat sigue igual.
-- Solo lenguaje sexual explícito u ofensivo. Nada de términos anatómicos o clínicos ni de pagos
-  (un paciente habla de su cuerpo y de precios con su especialista).
-
-Cómo se compara
-- Palabras COMPLETAS: "puta" no coincide con "computadora". Una frase coincide si sus
-  palabras aparecen juntas y en ese orden (los espacios de más no importan).
-- Sin distinguir mayúsculas ni acentos ("PÚTA" = "puta"). La eñ sí se distingue de la n.
-
-Alertas (modelo AlertaChat)
-- NO se guarda el texto del mensaje: solo la entrada de la lista que coincidió.
-- UNA alerta sin revisar por conversación: si llegan más mensajes marcados, solo sube el
-  contador y no se repite el aviso del panel. Al marcarla como revisada, el siguiente
-  mensaje marcado crea otra.
-- Lo llama chat._guardar dentro de la transacción del mensaje. Nunca debe romper el chat:
-  cualquier error se anota en el registro y el mensaje se guarda igual.
+- La lista vive en palabras_marcadas.txt, fuera de static/ y media/, y se relee sola
+cuando cambia. Si falta o no se puede leer, no hay alertas y el chat sigue igual.
+- Solo lenguaje sexual explícito u ofensivo; nada anatómico, clínico ni de pagos.
+- Palabras completas, sin distinguir mayúsculas ni acentos (la eñ sí se distingue).
+- No se guarda el texto del mensaje, solo la entrada que coincidió.
+- Nunca rompe el chat: un error se anota y el mensaje se guarda igual.
 """
 import logging
 import re
@@ -42,14 +23,13 @@ from .models import AlertaChat, Conversacion
 logger = logging.getLogger(__name__)
 
 NOMBRE_ARCHIVO = 'palabras_marcadas.txt'
-# Tope de entradas y de largo de cada una (una línea gigante no debe frenar el chat)
+# Una línea gigante no debe frenar el chat
 MAX_ENTRADAS = 5000
 MAX_LARGO_ENTRADA = 100
 
 
 def ruta_del_archivo():
-    """La carpeta del proyecto, salvo que settings.PALABRAS_MARCADAS_ARCHIVO diga otra
-    (lo usan las pruebas). Nunca viene de un formulario ni de la dirección."""
+    """La carpeta del proyecto, o PALABRAS_MARCADAS_ARCHIVO (pruebas). Nunca viene del usuario."""
     return Path(getattr(settings, 'PALABRAS_MARCADAS_ARCHIVO',
                         Path(settings.BASE_DIR) / NOMBRE_ARCHIVO))
 
@@ -71,10 +51,8 @@ def _palabras(texto):
 
 
 class Lista:
-    """Las entradas ya leídas y el patrón que las busca todas a la vez."""
 
     def __init__(self, entradas=()):
-        # frase normalizada (palabras separadas por un espacio) -> entrada como se escribió
         self.entradas = {}
         for entrada in entradas:
             palabras = _palabras(entrada)
@@ -82,8 +60,7 @@ class Lista:
                 self.entradas.setdefault(' '.join(palabras), entrada)
         self.patron = None
         if self.entradas:
-            # Las más largas primero: así una frase gana sobre una palabra suelta que contiene.
-            # (?<!\w) y (?!\w): palabra completa. \W+ entre palabras: cualquier separador.
+            # Las más largas primero para que una frase gane sobre una palabra que contiene.
             alternativas = [r'\W+'.join(re.escape(p) for p in frase.split())
                             for frase in sorted(self.entradas, key=len, reverse=True)]
             self.patron = re.compile(r'(?<!\w)(?:' + '|'.join(alternativas) + r')(?!\w)')
@@ -102,7 +79,7 @@ class Lista:
 
 
 def leer_entradas(texto):
-    """Las líneas útiles del archivo: sin vacías ni comentarios (#), sin espacios a los lados."""
+    """Líneas útiles del archivo, sin vacías ni comentarios."""
     entradas = []
     for linea in texto.splitlines():
         linea = linea.strip()
@@ -118,10 +95,7 @@ _cache = {'clave': None, 'lista': _VACIA}
 
 
 def cargar():
-    """La lista vigente. Vuelve a leer el archivo solo si cambió (fecha o tamaño).
-
-    Archivo que falta o no se puede leer: lista vacía (el chat sigue funcionando).
-    """
+    """La lista vigente; relee el archivo solo si cambió su fecha o tamaño."""
     ruta = ruta_del_archivo()
     try:
         info = ruta.stat()
@@ -132,7 +106,7 @@ def cargar():
     if clave == _cache['clave']:
         return _cache['lista']
     try:
-        # utf-8-sig: también acepta el archivo guardado con BOM (el Bloc de notas de Windows)
+        # utf-8-sig: acepta el BOM del Bloc de notas
         lista = Lista(leer_entradas(ruta.read_text(encoding='utf-8-sig')))
     except (OSError, UnicodeDecodeError):
         logger.warning('No se pudo leer %s: se usa una lista vacía.', ruta.name)
@@ -147,12 +121,9 @@ def buscar(texto):
 
 
 def registrar(mensaje, palabra):
-    """Crea la alerta de la conversación o, si ya hay una sin revisar, suma uno.
+    """Crea la alerta o suma uno a la que está sin revisar. Devuelve (alerta, creada).
 
-    Devuelve (alerta, creada). Solo cuando se CREA se avisa a los administradores:
-    así una conversación sin revisar no llena el panel de avisos repetidos.
-    Aparta la conversación (select_for_update): dos mensajes marcados a la vez no
-    crean dos alertas.
+    Solo al crear se avisa, para no llenar el panel. select_for_update evita dos alertas.
     """
     with transaction.atomic():
         Conversacion.objects.select_for_update().get(pk=mensaje.conversacion_id)
@@ -170,11 +141,9 @@ def registrar(mensaje, palabra):
 
 
 def revisar_mensaje(mensaje):
-    """Lo que llama el chat al guardar un mensaje. Devuelve la alerta o None.
+    """Lo que llama el chat al guardar un mensaje. Nunca lanza.
 
-    NUNCA lanza: un error aquí (archivo raro, base de datos) se anota y el mensaje, que
-    ya se guardó, sigue su camino. El punto de guardado (atomic) deja usable la
-    transacción del chat aunque falle la base de datos.
+    El punto de guardado deja usable la transacción del chat aunque falle la base.
     """
     try:
         palabra = buscar(mensaje.texto)

@@ -1,10 +1,4 @@
-"""Pruebas de las acciones del administrador sobre un reporte de usuario escalado.
-
-Ocultar perfil, suspender cuenta, quitar foto y no hacer nada (usuarios/moderacion.py),
-con permisos, CSRF, motivo obligatorio, correo, avisos y reversión.
-
-Correr solo estas: python manage.py test usuarios.tests_admin_acciones --noinput
-"""
+"""Pruebas de las acciones del administrador sobre un reporte de usuario escalado."""
 import os
 from datetime import datetime
 from io import StringIO
@@ -63,8 +57,7 @@ def datos_del_formulario(formulario):
 
 
 class AccionesBase(CarpetaTemporalMixin, TestCase):
-    """Ana (paciente que reportó), Luis (especialista reportado, con foto), Beto (otro
-    paciente), Soporte, una administradora y un reporte ESCALADO por Soporte."""
+    """Reportante, especialista reportado con foto, otro paciente, Soporte, administradora y reporte escalado."""
 
     def setUp(self):
         parche = mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)

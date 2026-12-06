@@ -1,18 +1,9 @@
 {% extends "admin/index.html" %}
 {% load panel %}
-{% comment %}
-  Portada del panel interno. Extiende la ORIGINAL del admin de Django (mismo nombre:
-  Django busca la siguiente) y solo agrega arriba los recuadros "Pendientes" y
-  "Novedades" (este último explicado más abajo), con las
-  clases del propio admin (module, caption, table) para que se vea igual que el resto.
-  Cada fila: número y enlace a la lista ya filtrada (usuarios/pendientes.py).
-  Solo lectura: los cambios se hacen dentro de cada lista.
-  Con pendientes dice "Por revisar" y el número va en negritas; sin pendientes,
-  "Nada pendiente" (no solo color).
-{% endcomment %}
+{# Portada del panel: agrega "Pendientes" y "Novedades" con las clases del propio admin. #}
+{# Solo lectura; "Por revisar" / "Nada pendiente" además del estilo (no solo color). #}
 
 {% block content %}
-{# Misma columna que la lista de apps del original, para que quede alineado #}
 <div id="content-main" class="app-list">
 {% pendientes_del_panel as pendientes %}
 <div id="pendientes" class="module">
@@ -35,12 +26,7 @@
     </tbody>
   </table>
 </div>
-{% comment %}
-  "Novedades": los últimos 10 avisos del panel de ESTE administrador
-  (notificaciones.novedades_del_panel). Las no leídas dicen "Nueva" en negritas
-  (texto, no solo color). El enlace pasa por NotificacionAdmin.abrir_novedad, que la
-  marca como leída y lleva a la solicitud o la incidencia. El texto se escapa.
-{% endcomment %}
+{# "Novedades": últimos 10 avisos de este administrador. "Nueva" en texto, no solo color. #}
 {% novedades_del_panel as novedades %}
 <div id="novedades" class="module">
   <table>
@@ -72,7 +58,7 @@
     </form>
   {% endif %}
 </div>
-{# Lo mismo que trae el original en este bloque: la lista de apps y modelos #}
+{# Lo mismo que trae el original en este bloque #}
 {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
 </div>
 {% endblock %}

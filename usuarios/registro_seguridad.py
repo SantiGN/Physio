@@ -1,24 +1,11 @@
-"""Registro de seguridad: el logger "seguridad" (archivo registros/seguridad.log).
+"""Registro de seguridad (registros/seguridad.log).
 
-Qué se anota (una línea por evento, con fecha y hora):
-- Inicio de sesión fallido y correcto, y cierre de sesión.
-- Bloqueo de django-axes (5 fallos de la misma pareja usuario + IP).
-- Respuestas 400, 403, 413 y 429 (petición inválida, prohibida, demasiado grande o
-  demasiados intentos): las anota RegistroSeguridadMiddleware (usuarios/middleware.py).
-- Error al descifrar un documento o una imagen (usuarios/almacen.py).
-- Cambios del administrador en el panel (LogEntry de Django) y su registro de
-  auditoría (RegistroAuditoria).
-- Doble factor del administrador: activación, código correcto, código incorrecto y uso
-  de un código de respaldo (usuarios/doble_factor.py).
+Anota inicios y cierres de sesión, bloqueos de axes, respuestas 400/403/413/429, errores
+al descifrar, cambios del panel y eventos del doble factor.
 
-Qué NO se anota nunca: contraseñas, códigos del doble factor, claves, el texto de lo
-que se escribió (chat, reseñas, reportes), correos, nombres ni datos de salud.
-De la persona solo se guarda su número de cuenta (id). Si alguien intenta entrar con un
-usuario que no existe, se guarda una "huella" corta (12 caracteres de SHA-256), no lo
-que escribió: así se ve si atacan siempre al mismo usuario sin guardar el texto (que a
-veces es una contraseña escrita en la caja equivocada).
-
-La carpeta registros/ está en .gitignore. Dónde se configura: LOGGING en config/settings.py.
+Nunca guarda contraseñas, códigos, claves, textos escritos, correos, nombres ni datos de
+salud: solo el id de la cuenta. Un usuario inexistente se guarda como huella SHA-256
+corta, porque a veces es una contraseña escrita en la caja equivocada.
 """
 import hashlib
 import logging
@@ -35,14 +22,13 @@ from .ip import obtener_ip
 
 logger = logging.getLogger('seguridad')
 
-# Cualquier carácter de control (saltos de línea incluidos): alguien podría meter un
-# salto de línea en la dirección para inventar una línea falsa en el registro.
+# Un salto de línea en la dirección podría inventar una línea falsa en el registro.
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
 LARGO_MAXIMO = 200
 
 
 def limpiar(valor):
-    """El valor como texto de una sola línea, sin caracteres de control y recortado."""
+    """El valor en una sola línea, sin caracteres de control y recortado."""
     texto = CONTROL.sub('?', str(valor))
     return texto[:LARGO_MAXIMO] + ('...' if len(texto) > LARGO_MAXIMO else '')
 
@@ -53,10 +39,7 @@ def huella(texto):
 
 
 def registrar(evento, nivel=logging.WARNING, request=None, **datos):
-    """Anota "evento clave=valor clave=valor". Los valores pasan por limpiar().
-
-    request (opcional) agrega la IP y el id de la cuenta con sesión (si hay).
-    """
+    """Anota "evento clave=valor ..."; request agrega la IP y el id de la cuenta."""
     partes = [evento]
     if request is not None:
         partes.append(f'ip={limpiar(obtener_ip(request))}')
@@ -77,11 +60,9 @@ def cuenta_intentada(nombre):
     return {'usuario': 'inexistente', 'huella': huella(nombre.lower())}
 
 
-# ===== Señales: Django y axes avisan, aquí se anota =====
-
 @receiver(user_login_failed)
 def inicio_fallido(sender, credentials, request=None, **kwargs):
-    # credentials ya viene sin la contraseña (Django la cambia por asteriscos)
+    # Django ya cambió la contraseña por asteriscos
     datos = cuenta_intentada(credentials.get('username'))
     registrar('login_fallido', request=request, **datos)
 
@@ -99,7 +80,7 @@ def cierre_de_sesion(sender, request, user, **kwargs):
 
 
 def conectar_axes():
-    """axes tiene su propia señal de bloqueo. Se conecta desde apps.ready()."""
+    """Señal de bloqueo de axes. Se conecta desde apps.ready()."""
     from axes.signals import user_locked_out
 
     @receiver(user_locked_out, weak=False)
@@ -109,13 +90,10 @@ def conectar_axes():
 
 @receiver(post_save, sender=LogEntry)
 def cambio_en_el_panel(sender, instance, created, **kwargs):
-    """Cada alta, cambio o borrado del panel de Django. No se copia object_repr (puede
-    traer el nombre de una persona): solo el tipo y el número del objeto.
+    """Cada alta, cambio o borrado del panel, sin object_repr (puede traer un nombre).
 
-    Se escribe hasta que la base confirma el cambio (on_commit): si se deshace, no queda
-    una línea de algo que no pasó. Ojo: cuando el panel borra VARIOS objetos a la vez,
-    Django guarda sus LogEntry con bulk_create (sin señal); esos borrados sí quedan aquí
-    por RegistroAuditoria (AuditaBorradoMixin anota uno por uno).
+    on_commit: si se deshace, no queda la línea. Los borrados en bloque no tienen señal y
+    quedan por RegistroAuditoria.
     """
     if not created:
         return

@@ -1,13 +1,7 @@
-// Lista de sugerencias propia para el campo de búsqueda.
-// Las opciones ya vienen en el HTML, en tres grupos (solo de especialistas verificados):
-//   data-grupo="especialidad"  Especialidades
-//   data-grupo="nombre"        Especialistas (solo el nombre)
-//   data-grupo="lugar"         Lugares (estado o municipio)
-// Se muestran desde 2 letras, máximo 5 por grupo. Al elegir una se aplica el
-// filtro correspondiente y se envía la búsqueda.
+// Sugerencias del buscador (ya vienen en el HTML): desde 2 letras y máximo 5 por grupo.
 // Sin JavaScript la lista se queda oculta y el campo es un texto normal.
-var MAX_POR_GRUPO = 5; // como mucho 5 sugerencias por grupo
-var MIN_LETRAS = 2;    // se sugiere desde 2 letras
+var MAX_POR_GRUPO = 5;
+var MIN_LETRAS = 2;
 
 document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
   var campo = caja.querySelector('[role="combobox"]');
@@ -15,22 +9,19 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
   if (!campo || !lista) return;
   var opciones = Array.prototype.slice.call(lista.querySelectorAll('[role="option"]'));
   var grupos = Array.prototype.slice.call(lista.querySelectorAll('[role="group"]'));
-  var visibles = [];   // opciones que se ven ahora, en el orden de la pantalla
-  var activa = -1;     // posición (en "visibles") de la opción resaltada
+  var visibles = [];
+  var activa = -1;
 
-  // Quita acentos y mayúsculas: "Hernández" -> "hernandez"
   function normalizar(texto) {
     return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   }
 
-  // "CDMX" y "Ciudad de México" son lo mismo
   function palabrasDe(texto) {
     var limpio = ' ' + normalizar(texto).replace(/\s+/g, ' ') + ' ';
     limpio = limpio.replace(/ cdmx /g, ' ciudad de mexico ').trim();
     return limpio ? limpio.split(' ') : [];
   }
 
-  // ¿Aparecen TODAS las palabras escritas?
   function coincide(texto, palabras) {
     var limpio = normalizar(texto);
     return palabras.every(function (palabra) { return limpio.indexOf(palabra) !== -1; });
@@ -45,7 +36,7 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
     }
     var opcion = visibles[activa];
     opcion.setAttribute('aria-selected', 'true');
-    // Le dice al lector de pantalla cuál opción está resaltada
+    // Para el lector de pantalla
     campo.setAttribute('aria-activedescendant', opcion.id);
     opcion.scrollIntoView({ block: 'nearest' });
   }
@@ -56,7 +47,6 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
     resaltar(-1);
   }
 
-  // Abre la lista con las opciones que coinciden con lo escrito (desde 2 letras)
   function abrir() {
     var buscado = normalizar(campo.value);
     var palabras = palabrasDe(campo.value);
@@ -71,7 +61,6 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
       return mostrar;
     });
 
-    // Cada grupo (con su título) se oculta si no le quedó ninguna opción
     grupos.forEach(function (grupo) {
       grupo.hidden = !grupo.querySelector('[role="option"]:not([hidden])');
     });
@@ -85,7 +74,7 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
     resaltar(-1);
   }
 
-  // Cambia un selector y avisa (así ubicacion.js actualiza la lista que sigue)
+  // Avisa del cambio para que ubicacion.js actualice la lista que sigue
   function poner(id, valor) {
     var selector = document.getElementById(id);
     if (!selector) return;
@@ -98,7 +87,6 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
     if (grupo === 'nombre') {
       campo.value = opcion.textContent.trim();
     } else {
-      // Especialidad o lugar: se aplica como filtro y el texto se limpia
       campo.value = '';
       if (grupo === 'especialidad') {
         poner('id_especialidad', opcion.dataset.especialidad);
@@ -129,7 +117,6 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
       evento.preventDefault();
       if (abierta) resaltar(Math.max(activa - 1, 0));
     } else if (evento.key === 'Enter') {
-      // Con una opción resaltada, Enter la elige. Si no, envía la búsqueda normal.
       if (abierta && activa >= 0) {
         evento.preventDefault();
         elegir(visibles[activa]);
@@ -148,19 +135,17 @@ document.querySelectorAll('[data-sugerencias]').forEach(function (caja) {
     // mousedown + preventDefault: el campo no pierde el foco al tocar una opción
     opcion.addEventListener('mousedown', function (evento) { evento.preventDefault(); });
     opcion.addEventListener('click', function () { elegir(opcion); });
-    // Con el ratón encima también se resalta (y queda una sola opción resaltada)
     opcion.addEventListener('mousemove', function () {
       var posicion = visibles.indexOf(opcion);
       if (posicion !== activa) resaltar(posicion);
     });
   });
 
-  // Tocar los encabezados no hace nada y no le quita el foco al campo
+  // No hace nada ni le quita el foco al campo
   lista.querySelectorAll('[data-encabezado]').forEach(function (encabezado) {
     encabezado.addEventListener('mousedown', function (evento) { evento.preventDefault(); });
   });
 
-  // Clic o toque fuera del campo y de la lista: se cierra
   document.addEventListener('pointerdown', function (evento) {
     if (!caja.contains(evento.target)) cerrar();
   });

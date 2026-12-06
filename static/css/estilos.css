@@ -6,14 +6,14 @@
   --azul-claro: #D3E2F5;
   --azul-medio: #7D96B5; /* solo para bordes */
   --blanco: #FFFFFF;
-  --divisor: rgba(211, 226, 245, 0.5); /* azul claro a media opacidad */
+  --divisor: rgba(211, 226, 245, 0.5);
 
   --alto-control: 48px;
   --alto-tocable: 44px; /* mínimo para dedos en móvil */
   --radio: 12px;
   --ancho-max: 480px;
-  --ancho-barra: 1040px; /* la barra de arriba siempre usa este ancho (el de la búsqueda) */
-  --ancho-pagina: 480px; /* ancho del contenido y de la barra; las pantallas anchas lo amplían */
+  --ancho-barra: 1040px; /* la barra siempre usa este ancho (el de la búsqueda) */
+  --ancho-pagina: 480px;
 }
 
 [hidden] { display: none !important; }
@@ -22,7 +22,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 body {
-  display: flex;            /* columna: el pie queda siempre al final de la página */
+  display: flex;            /* el pie queda siempre al final */
   flex-direction: column;
   margin: 0;
   min-height: 100vh;
@@ -39,7 +39,7 @@ body {
   max-width: var(--ancho-pagina);
   margin: 0 auto;
   padding: 24px 16px 48px;
-  flex: 1 0 auto;           /* ocupa el espacio libre y empuja el pie hacia abajo */
+  flex: 1 0 auto;
 }
 
 h1 { font-size: 1.5rem; font-weight: 600; line-height: 1.3; margin: 0 0 16px; }
@@ -81,11 +81,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   display: flex;
   align-items: center;
   gap: 4px;
-  min-width: 0; /* permite que el nombre largo se recorte en vez de desbordar */
+  min-width: 0; /* el nombre largo se recorta en vez de desbordar */
 }
 .barra-menu form { margin: 0; flex-shrink: 0; }
 
-/* Nombre del usuario: si es muy largo se corta con "…" */
 .barra-usuario {
   min-width: 0;
   max-width: 40vw;
@@ -96,7 +95,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   padding: 0 4px;
 }
 
-/* Tipo de cuenta junto al nombre: etiqueta pequeña con borde (en el teléfono, si no cabe, se quita) */
+/* en el teléfono, si no cabe, se quita */
 .barra-etiqueta {
   flex-shrink: 0;
   padding: 2px 8px;
@@ -108,7 +107,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 @media (max-width: 479px) { .barra-etiqueta { display: none; } }
 
-/* Enlaces y botón de la barra: misma apariencia, mínimo 44 px */
+/* Mínimo 44 px */
 .barra-enlace {
   display: inline-flex;
   align-items: center;
@@ -134,8 +133,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   color: var(--blanco);
   border-color: var(--azul-medio);
 }
-/* Campana de notificaciones (includes/campana.html): ícono SVG y, si hay avisos
-   sin leer, un número en un círculo oscuro (número, no solo color) */
+/* Número en un círculo oscuro: número, no solo color */
 .barra-campana {
   position: relative;
   display: inline-flex;
@@ -168,18 +166,16 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .barra a:focus-visible, .barra button:focus-visible { outline-color: var(--oscuro); }
 .barra-marca img { display: block; height: 36px; width: auto; }
 
-/* Menú del especialista: segunda fila de la barra. En móvil (390 px) las
-   5 opciones se acomodan en varias líneas; ninguna se sale de la pantalla. */
+/* En 390 px las opciones bajan de línea; ninguna se sale de la pantalla. */
 .barra-rol {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
-  /* Fondo crema de borde a borde; el contenido usa el mismo ancho que .barra-interior */
   padding: 0 max(12px, calc((100% - var(--ancho-barra)) / 2 + 12px)) 8px;
   background: var(--crema);
   border-bottom: 1px solid var(--azul-medio);
 }
-/* Con pestañas debajo, la línea va al final de las pestañas, no entre las dos filas */
+/* Con pestañas, la línea va al final de ellas, no entre las dos filas */
 .barra:has(+ .barra-rol) { border-bottom: 0; }
 .barra-rol-enlace {
   display: inline-flex;
@@ -195,7 +191,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   white-space: nowrap;
 }
 .barra-rol-enlace:hover { text-decoration: underline; }
-/* Opción de la página actual */
 .barra-rol-enlace[aria-current="page"] {
   background: var(--oscuro);
   color: var(--blanco);
@@ -222,7 +217,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   text-align: center;
   text-decoration: underline;
   text-underline-offset: 6px;
-  overflow-wrap: anywhere; /* un nombre largo baja de línea en vez de desbordar */
+  overflow-wrap: anywhere;
 }
 .acceso-marca img { display: block; max-height: 80px; max-width: 100%; width: auto; }
 .acceso-marca:focus-visible { outline-offset: 3px; }
@@ -232,7 +227,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .acceso .contenedor { padding-top: 32px; }
 .acceso h1 { font-size: 1.75rem; font-weight: 400; line-height: 1.25; text-align: center; margin-bottom: 24px; }
 
-/* Bloque inferior: enlaces de cuenta, Regresar y Ayuda (en ese orden) */
 .pie-acceso {
   display: flex;
   flex-direction: column;
@@ -250,7 +244,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 .pie-acceso .boton-regresar { margin: 8px 0; }
 
-/* Botón "← Regresar" (includes/regresar.html): igual en todas partes */
 .boton-regresar {
   display: inline-flex;
   align-items: center;
@@ -266,7 +259,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   text-decoration: none;
 }
 .boton-regresar:active { transform: translateY(1px); }
-/* Versión compacta (solo la flecha, en un cuadro crema), arriba de la pantalla */
 .pantalla-titulo { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .pantalla-titulo h1 { margin: 0; }
 .atras .boton-regresar {
@@ -295,7 +287,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   font: inherit;
 }
 
-/* "¿Olvidaste tu contraseña?" alineado a la derecha, bajo la contraseña */
 .enlace-olvido {
   align-self: flex-end;
   display: inline-flex;
@@ -319,7 +310,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   font-weight: 500;
 }
 
-/* Contraseña + botón Mostrar en la misma fila */
 .contrasena { display: flex; gap: 8px; }
 .contrasena input { flex: 1; min-width: 0; }
 .boton-mostrar {
@@ -338,7 +328,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 .icono-ojo { display: block; }
 
-/* Casilla de términos */
 .casilla { display: flex; gap: 12px; align-items: flex-start; }
 .casilla input {
   width: 24px;
@@ -394,7 +383,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 .aviso p { margin: 0; }
 .aviso p + p { margin-top: 8px; }
-/* Estado de verificación en "Mi perfil y verificación": verificado en azul claro */
 .aviso-verificado { background: var(--azul-claro); }
 
 /* ===== Tarjetas de tipo de cuenta (con icono) ===== */
@@ -497,7 +485,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 
 .pagina-error .contenedor {
   display: flex;
-  flex-direction: column; /* acciones abajo, mensaje al centro (la altura la da el body) */
+  flex-direction: column;
 }
 .error {
   flex: 1;
@@ -509,7 +497,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   text-align: center;
 }
 .error-codigo { margin: 0; color: var(--blanco); font-size: 6rem; font-weight: 600; line-height: 1; }
-.error-icono { display: block; margin: 0 auto; width: 96px; height: 96px; } /* candado de Sesión expirada */
+.error-icono { display: block; margin: 0 auto; width: 96px; height: 96px; }
 .error h1 { margin: 16px 0 0; font-size: 1.625rem; font-weight: 600; }
 .error-detalle {
   margin: 16px 0 0;
@@ -530,13 +518,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 /* ===== Pantallas más anchas ===== */
 @media (min-width: 600px) {
   .contenedor { padding-top: 48px; }
-  /* La barra usa el mismo margen lateral que el contenido, para que queden alineados */
+  /* Mismo margen lateral que el contenido, para que queden alineados */
   .barra-interior { padding-left: 16px; padding-right: 16px; }
   .barra-rol { padding-left: max(16px, calc((100% - var(--ancho-barra)) / 2 + 16px)); padding-right: max(16px, calc((100% - var(--ancho-barra)) / 2 + 16px)); }
 }
 
 /* ===== Registro de especialista (formulario largo) ===== */
-/* Flecha de regresar arriba: solo el icono, pero con área tocable de 44 px */
+/* Solo el icono, con área tocable de 44 px */
 .flecha-regresar {
   display: inline-flex;
   align-items: center;
@@ -549,18 +537,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 }
 .flecha-regresar:active { transform: translateY(1px); }
 
-/* Texto de ayuda suelto entre campos del formulario */
 .nota { margin: 0; color: var(--azul-claro); font-size: 0.875rem; }
 
-/* ===== Mi cuenta ===== */
 .subtitulo { margin: 24px 0 4px; font-size: 1.125rem; font-weight: 600; }
 
 /* ===== Mi perfil: formulario compacto, foto y vista previa ===== */
-/* Menos espacio entre campos y títulos (antes: 16 px de separación + 24 px de margen) */
 .formulario-compacto { gap: 12px; }
 .formulario-compacto .subtitulo { margin: 8px 0 0; }
 .formulario-compacto .campo textarea { min-height: 64px; }
-/* Dos campos cortos (por ejemplo, precio mínimo y máximo) en la misma fila */
 .fila-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .acciones-perfil { margin: 12px 0 0; gap: 8px; }
 .boton-contorno-claro { background: transparent; color: var(--crema); border: 1px solid var(--azul-medio); }
@@ -569,17 +553,16 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .foto-edicion-acciones form { margin: 0; }
 .foto-edicion-acciones .boton { width: 100%; }
 .foto-formulario { position: relative; display: flex; flex-direction: column; gap: 8px; }
-/* El campo de archivo nativo queda fuera de la vista pero se alcanza con Tab; su botón es la etiqueta */
+/* Fuera de la vista pero se alcanza con Tab; su botón es la etiqueta */
 .foto-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); }
 .foto-input:focus-visible + .boton { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
 label.boton { cursor: pointer; }
 .foto-estado { margin: 0; font-size: 0.875rem; color: var(--azul-claro); }
-/* La foto ocupa el mismo cuadro que las iniciales */
 img.foto-perfil { display: block; object-fit: cover; }
 .aviso-vista-previa { border-left: 4px solid var(--oscuro); }
 .boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 
-/* El nombre en la barra es un enlace a Mi cuenta (44 px de alto para el dedo) */
+/* 44 px de alto para el dedo */
 a.barra-usuario {
   display: inline-block;
   line-height: var(--alto-tocable);
@@ -588,7 +571,6 @@ a.barra-usuario {
 }
 a.barra-usuario:hover { text-decoration: underline; }
 
-/* Áreas de texto (credenciales, trayectoria): mismo estilo que las cajas */
 .campo textarea {
   width: 100%;
   min-height: 96px;
@@ -613,7 +595,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   border-radius: var(--radio);
   text-align: center;
 }
-/* Círculo con las iniciales (en lugar de foto, por ahora) */
 .perfil-iniciales {
   display: flex;
   align-items: center;
@@ -628,7 +609,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   font-weight: 600;
   letter-spacing: 1px;
 }
-/* Cabecera del perfil: iniciales a la izquierda, datos a la derecha */
 .perfil-cabecera-nueva { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .perfil-cabecera-datos { min-width: 0; }
 .perfil-cabecera-datos p { margin: 0; }
@@ -673,7 +653,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .perfil-vacio { font-style: italic; }
 
-/* Texto solo para lectores de pantalla */
 .solo-lector {
   position: absolute;
   width: 1px;
@@ -686,7 +665,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .perfil-regresar { margin-top: 24px; text-align: center; }
 
 /* ===== Búsqueda de especialistas (RF-07) ===== */
-/* Selector de ciudad: mismo aspecto que las cajas de texto */
 .campo select {
   width: 100%;
   height: var(--alto-control);
@@ -699,14 +677,13 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .campo select:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
 
-/* Lista de sugerencias del campo "Nombre o especialidad" (js/sugerencias.js).
-   Se ve igual que el selector de Ciudad: crema, texto oscuro, sin borde, mismas esquinas. */
+/* Sugerencias del buscador (js/sugerencias.js), con el mismo aspecto que el selector. */
 .sugerencias { position: relative; }
 .sugerencias-lista {
   position: absolute;
-  top: calc(100% + 4px);   /* justo debajo del campo */
+  top: calc(100% + 4px);
   left: 0;
-  right: 0;                /* mismo ancho que el campo */
+  right: 0;
   z-index: 10;
   max-height: 264px;       /* unas 6 opciones; el resto con desplazamiento */
   overflow-y: auto;
@@ -717,7 +694,7 @@ a.barra-usuario:hover { text-decoration: underline; }
   color: var(--oscuro);
   border: 0;
   border-radius: var(--radio);
-  box-shadow: 0 6px 16px rgba(10, 29, 54, 0.35); /* la separa de lo que queda detrás */
+  box-shadow: 0 6px 16px rgba(10, 29, 54, 0.35);
 }
 .sugerencia {
   display: flex;
@@ -727,7 +704,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   line-height: 1.3;
   cursor: pointer;
 }
-/* Encabezados "Especialidades" y "Especialistas": no se pueden elegir */
 .sugerencias-encabezado {
   padding: 8px 14px 4px;
   font-size: 0.75rem;
@@ -736,9 +712,7 @@ a.barra-usuario:hover { text-decoration: underline; }
   text-transform: uppercase;
   cursor: default;
 }
-/* Línea entre los dos grupos (solo si el de arriba se ve) */
 .sugerencias-grupo:not([hidden]) + .sugerencias-grupo { border-top: 1px solid var(--azul-medio); margin-top: 4px; }
-/* Opción resaltada (con flechas o con el ratón): azul con texto blanco */
 .sugerencia[aria-selected="true"] {
   background: var(--fondo);
   color: var(--blanco);
@@ -760,7 +734,7 @@ a.barra-usuario:hover { text-decoration: underline; }
   font-size: 0.9375rem;
 }
 .busqueda input[type="search"]::placeholder { color: #5B6472; }
-/* El texto "Buscar" queda solo para lectores de pantalla (font-size 0); se ve la lupa */
+/* font-size 0: "Buscar" queda para lectores de pantalla y se ve la lupa */
 .busqueda-boton {
   display: flex;
   align-items: center;
@@ -780,8 +754,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .filtros { margin-top: 8px; }
 .filtros-campos { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
 
-/* Pie con Términos, Privacidad y Ayuda: banda oscura de borde a borde, al final de la página.
-   El texto se alinea con el contenido (mismo ancho máximo que .contenedor). */
+/* Pie de borde a borde, con el texto alineado al contenido. */
 .pie-enlaces {
   display: flex;
   flex: 0 0 auto;
@@ -821,7 +794,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .tarjeta-especialista p { margin: 0; }
 .tarjeta-especialista-cabecera { display: flex; align-items: center; gap: 12px; width: 100%; }
 .tarjeta-especialista-datos { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-/* Cuadro con las iniciales (todavía no hay fotos): blanco con borde oscuro, como en el diseño */
 .iniciales-chicas {
   display: flex;
   align-items: center;
@@ -854,7 +826,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .paginacion .boton { width: auto; }
 .paginacion-actual { font-weight: 500; }
-/* "Mostrando 1–10 de 53" con la paginación al lado (en el teléfono, una debajo de otra) */
 .resultados-resumen { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .resultados-resumen .busqueda-total { margin: 0; }
 .resultados-resumen:last-child { margin: 0 0 16px; }
@@ -881,11 +852,9 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agendar-resumen-especialidad { font-weight: 500; }
 .agendar-resumen .agendar-resumen-precio { margin-top: 4px; font-weight: 600; }
 
-/* ===== Calendario (Agendar cita y perfil público) =====
-   Cuatro estados de una hora. Ninguno depende solo del color: Libre y Elegido tienen
-   forma distinta, Reservado lleva borde punteado y la palabra, No atiende lleva diagonales. */
+/* Calendario: ningún estado depende solo del color (forma, borde punteado, palabra
+   o diagonales). */
 :root {
-  /* Diagonales del estado "No atiende": líneas de azul claro semitransparente sobre el fondo */
   --diagonales: repeating-linear-gradient(135deg, rgba(211, 226, 245, 0.28) 0 5px, transparent 5px 10px);
 }
 
@@ -893,7 +862,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   html { scroll-behavior: smooth; }
 }
 
-/* Mes y flechas (cuadro del mes del perfil) */
 .calendario-mes {
   display: flex;
   align-items: center;
@@ -903,7 +871,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .calendario-mes-nombre { margin: 0; font-size: 1.375rem; font-weight: 600; color: var(--blanco); text-align: center; }
 
-/* Botón de flecha de 44 px: contorno si está sin usar, crema si se puede pulsar */
 .boton-flecha {
   display: inline-flex;
   align-items: center;
@@ -921,7 +888,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .boton-flecha-crema:not(:disabled) { background: var(--crema); color: var(--oscuro); border-color: var(--crema); }
 .boton-flecha:disabled { opacity: 0.6; cursor: default; }
 
-/* Leyenda de los cuatro estados */
 .leyenda {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -940,12 +906,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 .leyenda-reservado { border: 1.5px dashed var(--azul-claro); }
 .leyenda-no-atiende { background: var(--diagonales); border: 1.5px dashed var(--azul-claro); }
 
-/* Una sección por día */
 .calendario-seccion { padding: 20px 0; border-top: 2px solid var(--divisor); scroll-margin-top: 12px; }
 .calendario-fecha { margin: 0 0 12px; font-size: 1.375rem; font-weight: 600; color: var(--blanco); }
 .calendario-fecha::first-letter { text-transform: uppercase; }
 
-/* Horas: 3 por fila en móvil */
 .calendario-horas {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -955,7 +919,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   list-style: none;
 }
 
-/* Libre (azul claro) y Elegido (oscuro con borde blanco) */
 .boton-hora {
   display: flex;
   align-items: center;
@@ -976,7 +939,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .boton-hora.es-elegida { background: var(--oscuro); color: var(--blanco); border-color: var(--blanco); font-weight: 600; }
 .boton-hora:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; }
 
-/* Reservado: borde punteado, deshabilitado, con la palabra */
 .hora-reservada {
   display: flex;
   flex-direction: column;
@@ -992,7 +954,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .hora-reservada span:first-child { font-size: 1rem; }
 
-/* No atiende: día completo con diagonales, deshabilitado */
 .dia-no-atiende {
   display: flex;
   align-items: center;
@@ -1007,7 +968,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 }
 .dia-sin-horas { margin: 0; color: var(--azul-claro); font-style: italic; }
 
-/* Calendario corto del perfil: un día a la vez */
 .titulo-seccion { margin: 28px 0 12px; font-size: 1.5rem; font-weight: 600; line-height: 1.3; color: var(--blanco); }
 .calendario-corto-nav {
   display: flex;
@@ -1023,7 +983,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .calendario-corto-dia { position: relative; overflow-x: auto; padding: 4px 2px; }
 .calendario-franja { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .calendario-franja li { flex: 0 0 104px; }
-/* Título que abre el cuadro del mes: ícono de calendario + "Horarios del <día>" */
 .calendario-corto-abrir {
   display: inline-flex;
   align-items: center;
@@ -1038,7 +997,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .calendario-corto-abrir span::first-letter { text-transform: uppercase; }
 .calendario-corto-abrir:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; border-radius: 6px; }
 
-/* Cuadro del mes (<dialog>). Sin padding: así un clic en el propio dialog es "fuera" */
+/* Sin padding: así un clic en el propio dialog es "fuera" */
 .dialogo-mes {
   width: calc(100% - 32px);
   max-width: 400px;
@@ -1056,7 +1015,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .dialogo-mes-titulo { margin: 0; font-size: 1.25rem; font-weight: 600; }
 .dialogo-mes .calendario-mes-nombre { font-size: 1.125rem; }
 
-/* Cuadrícula lunes a domingo */
 .mes-cuadricula { width: 100%; margin: 0 0 12px; border-collapse: separate; border-spacing: 4px; table-layout: fixed; }
 .mes-cuadricula th { padding: 4px 0; color: var(--azul-claro); font-size: 0.8125rem; font-weight: 500; text-align: center; }
 .mes-cuadricula td { padding: 0; text-align: center; }
@@ -1072,12 +1030,11 @@ a.barra-usuario:hover { text-decoration: underline; }
   font: inherit;
   font-size: 1rem;
 }
-/* Libre: se puede tocar (como una hora libre) */
 .mes-dia-libre { background: var(--azul-claro); color: var(--oscuro); font-weight: 600; cursor: pointer; }
 .mes-dia-libre:hover { text-decoration: underline; }
 .mes-dia-libre.es-dia-elegido { background: var(--oscuro); color: var(--blanco); border-color: var(--blanco); }
 .mes-dia-libre:focus-visible { outline: 3px solid var(--blanco); outline-offset: 2px; }
-/* Apagados: no se pueden tocar. Cada uno con su forma (no solo el color) */
+/* Cada uno con su forma, no solo el color */
 .mes-dia-lleno { color: var(--azul-claro); border: 1.5px dashed var(--azul-claro); opacity: 0.75; }
 .mes-dia-no-atiende { background: var(--diagonales); color: var(--azul-claro); border: 1.5px dashed var(--azul-claro); opacity: 0.75; }
 .mes-dia-fuera { color: var(--azul-claro); opacity: 0.45; }
@@ -1087,8 +1044,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .calendario-mas { margin: 0 0 8px; text-align: center; }
 .calendario-mas a { display: inline-flex; align-items: center; min-height: var(--alto-tocable); font-weight: 500; }
 
-/* Tarjeta "Tu horario": día y hora elegidos + botón "Agendar cita".
-   Va dentro del calendario, debajo de la leyenda, con su mismo estilo (ya no es fija). */
+/* Tarjeta "Tu horario": va dentro del calendario, debajo de la leyenda. */
 .tarjeta-cita {
   margin: 0 0 8px;
   padding: 12px 16px 16px;
@@ -1096,23 +1052,20 @@ a.barra-usuario:hover { text-decoration: underline; }
   color: var(--crema);
   border-radius: var(--radio);
 }
-/* min-height de dos renglones: al elegir una hora el texto cambia, pero la tarjeta
-   mide lo mismo y lo de abajo no se mueve (la página no "salta") */
+/* Dos renglones fijos: al elegir una hora la página no "salta" */
 .tarjeta-cita-texto { margin: 0 0 4px; min-height: 3em; line-height: 1.5; font-size: 1rem; }
 .tarjeta-cita-texto::first-letter { text-transform: uppercase; }
 .tarjeta-cita-nota { margin: 0 0 8px; color: var(--azul-claro); font-size: 0.875rem; }
 .tarjeta-cita .boton { margin-top: 8px; }
-/* Deshabilitado: más tenue y con cursor normal (además del texto "Elige un día y una hora") */
 .boton[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-/* La tarjeta pegada arriba del calendario completo está en css/calendario.css */
+/* La tarjeta pegada del calendario completo está en css/calendario.css */
 
 /* ===== Mi agenda (horario del especialista) ===== */
 .agenda-fila { display: flex; gap: 8px; }
 .agenda-fila .campo { flex: 1; min-width: 0; }
 
 .agenda-dias { display: flex; flex-direction: column; gap: 12px; margin: 0 0 24px; padding: 0; list-style: none; }
-/* Tarjeta de un día. CERRADA: crema, con el resumen de sus horas (todo es un enlace).
-   ABIERTA ("Editando"): azul claro con borde blanco. Sin horario: diagonales punteadas. */
+/* Cerrada: crema con resumen. Abierta: azul claro con borde blanco. Sin horario: diagonales. */
 .agenda-dia {
   background: var(--crema);
   color: var(--oscuro);
@@ -1145,7 +1098,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agenda-rango form { margin: 0; }
 .agenda-rango-botones { display: flex; gap: 6px; flex-shrink: 0; }
 
-/* Botones chicos de las tarjetas: Editar, Eliminar, Agregar horario (44 px para el dedo) */
+/* 44 px para el dedo */
 .boton-chico {
   display: inline-flex;
   align-items: center;
@@ -1168,7 +1121,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agenda-form select:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
 .boton-agregar { margin-top: 8px; }
 
-/* "+ Agregar otro rango" */
 .enlace-agregar {
   display: inline-flex;
   align-items: center;
@@ -1179,7 +1131,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   font-weight: 600;
 }
 
-/* Formulario Desde / Hasta dentro de la tarjeta (crema): controles en blanco */
 .agenda-form { gap: 12px; margin-top: 8px; }
 .agenda-form-titulo { margin: 0; font-size: 0.9375rem; font-weight: 600; }
 .agenda-form .campo select { background: var(--blanco); border: 1px solid var(--azul-medio); }
@@ -1189,15 +1140,12 @@ a.barra-usuario:hover { text-decoration: underline; }
 .agenda-form-botones .boton { flex: 1; }
 /* ===== Citas: Confirmar cita, Mis citas y Mi agenda ===== */
 
-/* Resumen de "Confirmar cita": etiqueta arriba, dato abajo */
 .cita-datos { margin: 0 0 8px; display: grid; gap: 8px; }
 .cita-datos dt { font-size: 0.8125rem; font-weight: 600; }
 .cita-datos dd { margin: 0; }
 .cita-precio { margin: 0; font-weight: 600; }
-/* "lunes 30 de noviembre" -> "Lunes 30 de noviembre" (solo la primera letra) */
 .cita-dia::first-letter { text-transform: uppercase; }
 
-/* Lista de citas: una tarjeta crema por cita */
 .citas { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
 .cita {
   padding: 12px 16px;
@@ -1210,12 +1158,10 @@ a.barra-usuario:hover { text-decoration: underline; }
 .cita p { margin: 0 0 4px; }
 .cita-nombre { font-weight: 600; }
 .cita-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-/* "Reprogramar" y "Marcar como completada" (botón solo, en su propio renglón) */
 .cita .cita-accion { margin: 8px 0 0; }
-/* "Reprogramada por el especialista (antes: ...)" */
 .cita .cita-nota { margin-top: 4px; font-size: 0.875rem; }
 
-/* Estado con ícono y texto (no solo color). Contraste mayor a 7:1 */
+/* Ícono y texto, no solo color. Contraste mayor a 7:1 */
 .estado-cita {
   display: inline-flex;
   align-items: center;
@@ -1232,13 +1178,11 @@ a.barra-usuario:hover { text-decoration: underline; }
 .estado-cancelada,
 .estado-completada { background: var(--blanco); color: var(--oscuro); }
 
-/* "Cancelar cita": <details> abre la pregunta de confirmación (sin JavaScript) */
+/* <details> abre la pregunta sin JavaScript */
 .cita-cancelar { margin-top: 8px; }
 .cita-cancelar summary { list-style: none; width: fit-content; }
 .cita-cancelar summary::-webkit-details-marker { display: none; }
 .cita-cancelar[open] summary { margin-bottom: 8px; }
-/* Dentro de la fila de botones: sin margen extra, y al abrir la pregunta
-   ocupa todo el ancho para que el texto se lea bien */
 .cita-botones .cita-cancelar { margin-top: 0; }
 .cita-botones .cita-cancelar[open] { flex-basis: 100%; }
 .boton-confirmar { background: var(--oscuro); color: var(--blanco); }
@@ -1246,7 +1190,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .cita .boton-chico:focus-visible,
 .cita summary:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
 
-/* "Ver mis citas" en Mi agenda y "Elegir otro horario" en Mis citas */
 .enlace-ver-citas { display: inline-flex; align-items: center; min-height: var(--alto-tocable);
   color: var(--blanco); font-weight: 600; }
 .cita-enlace a { display: inline-flex; align-items: center; min-height: var(--alto-tocable);
@@ -1277,7 +1220,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .sin-resultados .error-icono { width: 72px; height: 72px; color: var(--blanco); }
 .error-mensaje { margin: 16px 0 0; font-size: 1.375rem; font-weight: 600; overflow-wrap: anywhere; }
 
-/* Búsqueda en pantallas anchas: contenido más ancho (y la barra lo sigue) y tarjetas en 2 columnas */
 @media (min-width: 900px) {
   body.pagina-ancha { --ancho-pagina: 1040px; }
   body.pagina-ancha .lista-especialistas { display: grid; grid-template-columns: 1fr 1fr; }
@@ -1290,8 +1232,7 @@ a.barra-usuario:hover { text-decoration: underline; }
 @media (min-width: 900px) {
   html { scroll-padding-top: 72px; } /* los enlaces a una sección no quedan bajo la barra fija */
 
-  /* Barra fija arriba. Al bajar (js/barra.js pone barra-compacta en el body) se reduce a
-     una línea de 48 px. El margen de abajo compensa lo que se encoge, así el contenido no salta. */
+  /* js/barra.js pone barra-compacta al bajar; el margen compensa para que el contenido no salte. */
   .barra {
     position: sticky;
     top: 0;
@@ -1303,7 +1244,6 @@ a.barra-usuario:hover { text-decoration: underline; }
   body.barra-compacta .barra:has(+ .barra-rol) { margin-bottom: 7px; border-bottom: 1px solid var(--azul-medio); }
   body.barra-compacta .barra-interior { padding-top: 2px; padding-bottom: 2px; }
 
-  /* Pestañas: repartidas por toda la barra, en una línea cuando caben */
   .barra-rol {
     position: sticky;
     top: 48px;
@@ -1312,14 +1252,13 @@ a.barra-usuario:hover { text-decoration: underline; }
     transition: transform 0.25s ease, opacity 0.25s ease;
   }
   .barra-rol-enlace { flex: 1 1 auto; justify-content: center; }
-  /* Al bajar se esconden (sin dejar de ocupar su lugar) y reaparecen al subir. Con Tab vuelven a verse. */
+  /* Se esconden sin dejar de ocupar su lugar. Con Tab vuelven a verse. */
   body.barra-menu-oculto .barra-rol:not(:focus-within) {
     transform: translateY(-100%);
     opacity: 0;
     pointer-events: none;
   }
 
-  /* Mi perfil: foto y datos profesionales | precios y ubicación. El form no tiene caja propia. */
   .mi-perfil-rejilla { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; row-gap: 12px; align-items: start; }
   .mi-perfil-rejilla > form { display: contents; }
   .mi-perfil-foto { grid-column: 1; grid-row: 1; }
@@ -1333,17 +1272,15 @@ a.barra-usuario:hover { text-decoration: underline; }
   .barra, .barra-interior, .barra-rol { transition: none; }
 }
 
-/* Tira de pestañas y grupos del formulario (también en el teléfono: igual que antes) */
 .grupo-formulario { display: flex; flex-direction: column; gap: 12px; }
 
 /* ===== Reseñas (RF-10, RF-11) ===== */
 
-/* Estrellas: llenas = relleno; vacías = solo contorno (forma distinta, no solo color) */
+/* Vacías = solo contorno: forma distinta, no solo color */
 .estrellas { display: inline-flex; align-items: center; gap: 1px; vertical-align: -2px; }
 .estrella { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .estrella-llena { fill: currentColor; }
 
-/* "4.6 [estrella] (12 reseñas)" */
 .promedio { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .promedio .estrella { vertical-align: -2px; }
 .perfil-promedio { margin: 0 0 4px; }
@@ -1352,7 +1289,6 @@ a.barra-usuario:hover { text-decoration: underline; }
 .tarjeta-especialista-promedio { margin: 0; }
 .resenas-resumen { margin: 0 0 12px; font-size: 1.0625rem; }
 
-/* Lista de reseñas: una tarjeta crema por reseña dentro de la tarjeta del perfil */
 .resenas { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .resena {
   padding: 12px 16px;
@@ -1368,13 +1304,12 @@ a.barra-usuario:hover { text-decoration: underline; }
 .resena-cita { display: inline-flex; align-items: center; gap: 4px; font-size: 0.875rem; }
 .resena-nota { margin-top: 8px; font-size: 0.875rem; }
 
-/* Comentarios debajo de la reseña: con sangría y una línea a la izquierda */
 .resena-comentarios { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px;
   border-left: 3px solid var(--azul-medio); display: grid; gap: 8px; }
 .resena-comentario p { margin: 0; }
 .resena-comentario-autor { font-weight: 600; font-size: 0.875rem; }
 
-/* "Comentar": <details> abre el formulario (sin JavaScript) */
+/* <details> abre el formulario sin JavaScript */
 .resena-comentar { margin-top: 8px; }
 .resena-comentar summary { list-style: none; width: fit-content; }
 .resena-comentar summary::-webkit-details-marker { display: none; }
@@ -1387,18 +1322,15 @@ a.barra-usuario:hover { text-decoration: underline; }
 .resena textarea:focus-visible { outline: 3px solid var(--oscuro); outline-offset: 2px; }
 .paginacion-resenas { margin-top: 12px; }
 
-/* Mis citas: "Ya calificaste esta cita [estrellas]" */
 .cita .cita-calificada { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-weight: 500; }
 
-/* Mi perfil: "Mis reseñas" */
 .mi-perfil-resenas { margin-top: 24px; }
 
-/* Calificar: cinco botones de opción con forma de estrella y su número */
 .calificar-estrellas { margin: 0; padding: 0; border: 0; min-width: 0; }
 .calificar-estrellas legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
 .calificar-estrellas .ayuda { margin: 8px 0 0; }
 .estrellas-opciones { display: flex; gap: 8px; }
-/* El botón nativo queda fuera de vista pero se usa con Tab y las flechas */
+/* Fuera de vista pero se usa con Tab y las flechas */
 .estrella-radio { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); }
 .estrella-opcion {
   display: flex;
@@ -1415,31 +1347,27 @@ a.barra-usuario:hover { text-decoration: underline; }
   font-weight: 600;
   cursor: pointer;
 }
-/* Sin elegir: todas vacías (solo contorno). La elegida y las anteriores se llenan
-   (de la 1 a la elegida); la elegida lleva además borde oscuro. */
+/* Se llenan de la 1 a la elegida; la elegida lleva además borde oscuro. */
 .estrella-opcion .estrella { fill: none; }
 .estrella-radio:checked + .estrella-opcion .estrella,
 .estrella-opcion:has(~ .estrella-radio:checked) .estrella { fill: currentColor; }
 .estrella-radio:checked + .estrella-opcion { border-color: var(--oscuro); }
 .estrella-radio:focus-visible + .estrella-opcion { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
-/* Al pasar el mouse: vista previa de la 1 a la estrella señalada (la elegida no cambia).
-   Solo en pantallas con mouse, para que en el celular no se quede "pegada". */
+/* Solo con mouse, para que en el celular no se quede "pegada". */
 @media (hover: hover) {
   .estrellas-opciones:hover .estrella-opcion .estrella { fill: none; }
   .estrellas-opciones:hover .estrella-opcion:hover .estrella,
   .estrellas-opciones:hover .estrella-opcion:has(~ .estrella-opcion:hover) .estrella { fill: currentColor; }
 }
 
-/* Aviso "Tu reseña será pública...": cambia con la casilla "Publicar sin mi nombre"
-   sin JavaScript. Si el navegador no entiende :has, el servidor ya eligió el texto. */
+/* Sin JavaScript (:has); si el navegador no lo entiende, el servidor ya eligió el texto. */
 .formulario-calificar .aviso-publica { margin: 0; }
 .formulario-calificar:has(.casilla-anonima:checked) .aviso-con-nombre { display: none; }
 .formulario-calificar:has(.casilla-anonima:checked) .aviso-sin-nombre { display: inline; }
 .formulario-calificar:has(.casilla-anonima:not(:checked)) .aviso-con-nombre { display: inline; }
 .formulario-calificar:has(.casilla-anonima:not(:checked)) .aviso-sin-nombre { display: none; }
 
-/* Moderación: una reseña o comentario oculto se ve con borde punteado y su motivo
-   (texto + borde, no solo color) */
+/* Texto + borde punteado, no solo color */
 .resena-oculta { background: var(--blanco); border-style: dashed; }
 .resena-moderada { display: flex; align-items: center; gap: 6px; font-style: italic; font-size: 0.9375rem; }
 li.resena-moderada { font-size: 0.875rem; }
@@ -1447,8 +1375,7 @@ li.resena-moderada { font-size: 0.875rem; }
   border: 1px dashed var(--oscuro); border-radius: var(--radio); font-size: 0.875rem; }
 .cita-moderada a { color: var(--oscuro); font-weight: 600; }
 
-/* Doble factor del panel interno (templates/doble_factor/). El QR va sobre blanco con
-   margen para que la cámara lo lea; la clave y los códigos en letra de ancho fijo. */
+/* El QR va sobre blanco con margen para que la cámara lo lea. */
 .pasos-doble-factor { margin: 0 0 16px; padding-left: 20px; }
 .pasos-doble-factor li + li { margin-top: 6px; }
 .qr-doble-factor { margin: 0 0 16px; text-align: center; }

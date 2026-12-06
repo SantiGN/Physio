@@ -1,7 +1,4 @@
-"""Pruebas de la pantalla de una conversación del chat (solo diseño: CSS y un script de scroll).
-
-Correr solo estas: python manage.py test usuarios.tests_chat_pantalla --noinput
-"""
+"""Pantalla de una conversación: CSS y script de scroll."""
 import re
 from pathlib import Path
 

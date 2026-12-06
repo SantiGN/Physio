@@ -1,18 +1,10 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Panel de Soporte: lista de incidencias (solo rol soporte).
-  Filtros por estado (?estado=) y por tipo (?tipo=), los dos de listas cerradas;
-  las direcciones las arma la vista (views_ayuda.url_panel).
-  Muestra folio, tipo, estado, fecha y quién la atiende; el correo y la
-  descripción se ven en el detalle.
-  Reportes de usuario (RF-18): etiqueta "Reporte de usuario", a quién se reporta,
-  el motivo y si viene de un chat. NUNCA el contenido del chat.
-{% endcomment %}
+{# Panel de Soporte. Los filtros son de listas cerradas y las direcciones las arma la vista. #}
+{# De un reporte de usuario se ve a quién y el motivo, nunca el contenido del chat. #}
 
 {% block titulo %}Incidencias{% endblock %}
 
-{# Contenedor ancho en computadora (ver ayuda.css) #}
 {% block clase_body %}pagina-ancha pagina-soporte{% endblock %}
 
 {% block estilos %}
@@ -23,7 +15,7 @@
   <h1>Incidencias</h1>
 
   <div class="soporte-panel">
-    {# En computadora: panel angosto a la izquierda, fijo al bajar. En el teléfono: arriba. #}
+    {# Computadora: panel angosto a la izquierda, fijo al bajar. Teléfono: arriba. #}
     <div class="soporte-lateral">
       <h2 class="soporte-grupo-titulo">Estado</h2>
       <nav class="soporte-filtros" aria-label="Filtrar por estado">

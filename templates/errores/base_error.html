@@ -1,9 +1,5 @@
 {% extends 'base.html' %}
-{% comment %}
-  Base de las páginas de error (403, 404, 500) y de "Sesión expirada".
-  Ojo: la página 500 se dibuja sin sesión ni usuario (ver usuarios/views.py, error_500),
-  así que aquí no se usa {{ user }}.
-{% endcomment %}
+{# La 500 se dibuja sin sesión ni usuario: aquí no se usa {{ user }}. #}
 
 {% block clase_body %}pagina-error{% endblock %}
 

@@ -1,8 +1,5 @@
-// Formulario "Cuéntanos qué pasó" (Ayuda).
-// 1. Contador "0 / 500" de la descripción, que cambia al escribir.
-// 2. Muestra los nombres de las fotos elegidas (y avisa si son más de 3).
-// Sin JavaScript todo funciona igual: maxlength limita el texto y el
-// servidor revisa las fotos.
+// Contador de la descripción y nombres de las fotos elegidas. Sin JavaScript
+// maxlength limita el texto y el servidor revisa las fotos.
 (function () {
   'use strict';
 
@@ -28,7 +25,7 @@
       } else if (nombres.length > MAX_FOTOS) {
         lista.textContent = 'Elegiste ' + nombres.length + ' fotos: puedes adjuntar hasta ' + MAX_FOTOS + '.';
       } else {
-        // textContent (no innerHTML): el nombre del archivo nunca se trata como HTML
+        // textContent: el nombre del archivo nunca se trata como HTML
         lista.textContent = 'Fotos elegidas: ' + nombres.join(', ');
       }
     });

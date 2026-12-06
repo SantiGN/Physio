@@ -5,17 +5,11 @@
 {% block contenido %}
   <h1>{{ titulo }}</h1>
   <div class="aviso">
-    {# detalle (opcional): por ejemplo, el horario elegido en Agendar cita #}
     {% if detalle %}<p>{{ detalle }}</p>{% endif %}
     <p><strong>Próximamente.</strong> Estamos trabajando en esta sección.</p>
   </div>
 {% endblock %}
 
-{% comment %}
-  "regresar" viene de urls.py: a qué pantalla vuelve cada página.
-  "regresar_url" (opcional) es el perfil del que se llegó, armado en la vista.
-{% endcomment %}
 {% block regresar %}{% include 'includes/regresar.html' with destino=regresar url=regresar_url %}{% endblock %}
 
-{# En la propia página de Ayuda no tiene sentido el enlace "Ayuda" #}
 {% block ayuda %}{% if request.resolver_match.url_name != 'ayuda' %}{{ block.super }}{% endif %}{% endblock %}

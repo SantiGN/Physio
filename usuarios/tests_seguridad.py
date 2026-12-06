@@ -1,20 +1,5 @@
-"""Pruebas de seguridad: simulan los ataques más comunes contra la app.
-
-Cada clase es un tipo de ataque. La idea es la misma en todas: hacemos lo que
-haría alguien que quiere romper la página y comprobamos que la app lo rechaza
-sin romperse, sin mostrar datos de otros y sin dejar nada a medias.
-
-  InyeccionSQLTests          texto "malicioso" en el buscador y en los filtros
-  XSSTests                   código HTML/JavaScript en reseñas, chat, nombres...
-  AccesoAjenoTests (IDOR)    cambiar el número de la dirección para ver lo de otro
-  FuerzaBrutaTests           muchos intentos seguidos (login, formularios públicos)
-  SubidasTests               archivos que no son imagen, imágenes enormes
-  CsrfTests                  formularios enviados desde otra página (sin token)
-  FormulariosGigantesTests   textos y peticiones enormes
-  ErroresEnProduccionTests   con DEBUG=False los errores no muestran detalles
-
-Todas usan la base de datos temporal de pruebas (se borra al terminar) y una
-carpeta temporal para las imágenes: nunca tocan tus datos reales.
+"""Pruebas de seguridad: cada clase simula un tipo de ataque y comprueba que la app lo
+rechaza sin romperse ni mostrar datos de otros.
 """
 import io
 import os
@@ -92,9 +77,7 @@ def crear_usuario(usuario, rol=Usuario.Rol.PACIENTE, **datos):
 # ===================================================================
 
 class InyeccionSQLTests(TestCase):
-    """Si la app armara el SQL pegando el texto del usuario, "' OR '1'='1" devolvería
-    TODOS los especialistas (también los no verificados) o rompería la consulta (500).
-    Con el ORM de Django el texto se manda como dato, nunca como parte del SQL."""
+    """Con el ORM el texto va como dato: "' OR '1'='1" no devuelve todos ni da 500."""
 
     def setUp(self):
         self.luis = crear_especialista('luis_fisio', 'Luis', 'Pérez')
@@ -152,9 +135,7 @@ class InyeccionSQLTests(TestCase):
 # ===================================================================
 
 class XSSTests(CarpetaTemporal, TestCase):
-    """Si la app pegara el texto tal cual, el <script> se ejecutaría en el navegador
-    de quien lo vea (por ejemplo, para robar su sesión). Django lo "escapa":
-    < se vuelve &lt; y el navegador lo muestra como texto."""
+    """Django escapa el texto: un <script> se muestra, no se ejecuta."""
 
     def setUp(self):
         limpiar_cache(self)
@@ -194,8 +175,7 @@ class XSSTests(CarpetaTemporal, TestCase):
         self.sin_codigo(self.client.get(reverse('chat_conversacion', args=[conversacion.pk])))
         self.client.force_login(self.perfil.usuario)
         self.sin_codigo(self.client.get(reverse('chat')))  # nombre de Ana en la lista
-        # El JSON lleva el texto tal cual, pero como JSON: el navegador no lo ejecuta y
-        # chat.js lo pone con textContent
+        # Va como JSON y chat.js lo pone con textContent
         respuesta = self.client.get(reverse('chat_nuevos', args=[conversacion.pk]),
                                     {'despues': 0})
         self.assertEqual(respuesta['Content-Type'], 'application/json')
@@ -217,8 +197,7 @@ class XSSTests(CarpetaTemporal, TestCase):
                 self.sin_codigo(self.client.get(reverse('inicio'), {'q': texto}))
 
     def test_cabecera_csp_bloquea_scripts_de_otros_sitios(self):
-        """Segunda protección: aunque algo se escapara, el navegador solo ejecuta
-        los .js de nuestro propio sitio (Content-Security-Policy)."""
+        """Segunda protección: la CSP solo permite los .js de nuestro sitio."""
         politica = self.client.get(reverse('inicio'))['Content-Security-Policy']
         self.assertIn("script-src 'self'", politica)
         self.assertNotIn("'unsafe-inline'", politica.split('script-src')[1].split(';')[0])
@@ -231,9 +210,7 @@ class XSSTests(CarpetaTemporal, TestCase):
 # ===================================================================
 
 class AccesoAjenoTests(CarpetaTemporal, TestCase):
-    """Cada rol intenta abrir o cambiar lo de otra persona escribiendo su número
-    en la dirección. Debe recibir 404 (como si no existiera) o 403 (no es su rol),
-    y el objeto debe quedar igual."""
+    """Cambiar el número de la dirección da 404 o 403 y el objeto queda igual."""
 
     def setUp(self):
         limpiar_cache(self)
@@ -419,8 +396,7 @@ class FuerzaBrutaTests(TestCase):
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_inventar_la_ip_en_encabezados_no_salta_el_bloqueo(self):
-        """X-Forwarded-For y CF-Connecting-IP los puede escribir cualquiera: no se creen
-        (salvo DETRAS_DE_CLOUDFLARE=True)."""
+        """X-Forwarded-For y CF-Connecting-IP no se creen (salvo con DETRAS_DE_CLOUDFLARE)."""
         for numero in range(6):
             respuesta = self.client.post(
                 reverse('entrar'), {'username': 'ana', 'password': 'mala'},
@@ -428,8 +404,7 @@ class FuerzaBrutaTests(TestCase):
         self.assertEqual(respuesta.status_code, 429)
 
     def test_probar_muchos_usuarios_desde_una_ip_tiene_limite(self):
-        """axes bloquea usuario + IP. Probar 1 contraseña con cientos de usuarios
-        distintos no lo activa, así que hay un límite aparte por IP."""
+        """axes bloquea usuario + IP; probar una contraseña con cientos de usuarios lo evita el límite por IP."""
         codigos = [self.client.post(reverse('entrar'),
                                     {'username': f'usuario{n}', 'password': 'mala'}).status_code
                    for n in range(settings.ENTRAR_MAX_POR_IP + 1)]
@@ -541,8 +516,7 @@ class SubidasTests(CarpetaTemporal, TestCase):
         self.assertFalse(os.path.exists(os.path.join(settings.BASE_DIR, 'static', 'hackeo.png')))
 
     def test_peticion_anunciada_enorme_se_rechaza_sin_leerla(self):
-        """Quien manda 1 GB llena el disco con archivos temporales antes de que el
-        formulario revise los 5 MB. La app corta antes, solo con el tamaño anunciado."""
+        """La app corta antes de recibir el archivo, solo con el tamaño anunciado."""
         respuesta = self.client.post(self.url, {'foto': imagen_en_memoria()},
                                      CONTENT_LENGTH=str(1024 * 1024 * 1024))
         self.assertEqual(respuesta.status_code, 413)
@@ -563,8 +537,7 @@ class SubidasTests(CarpetaTemporal, TestCase):
 # ===================================================================
 
 class CsrfTests(TestCase):
-    """Otra página podría tener un formulario oculto que, al abrirla, mande un POST a
-    Physio con la sesión de quien la visita. Sin el token CSRF, Django lo rechaza."""
+    """Un POST desde otra página sin token CSRF se rechaza."""
 
     def setUp(self):
         self.ana = crear_usuario('ana')
@@ -639,8 +612,7 @@ class FormulariosGigantesTests(TestCase):
         self.assertLessEqual(len(respuesta.context['q']), 100)
 
     def test_trayectoria_y_credenciales_tienen_limite(self):
-        """Sin límite, un especialista podría guardar 2 MB de texto en su perfil
-        público y cada visita a su perfil descargaría esos 2 MB."""
+        """Sin límite, 2 MB de texto se descargarían en cada visita al perfil."""
         self.client.force_login(self.perfil.usuario)
         datos = {'especialidad': 'Fisioterapia deportiva', 'estado': 'Jalisco',
                  'ciudad': 'Guadalajara', 'municipio': 'Zapopan', 'direccion': 'Calle 1'}
@@ -656,9 +628,7 @@ class FormulariosGigantesTests(TestCase):
 
     @override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.PBKDF2PasswordHasher'])
     def test_contrasena_gigante_no_traba_el_servidor(self):
-        """Una contraseña de 1 MB, con el cifrado REAL (PBKDF2, no el MD5 rápido de
-        las pruebas), tarda casi lo mismo que una normal: PBKDF2 resume la contraseña
-        una sola vez. Así que no hace falta un largo máximo."""
+        """Con PBKDF2 real, una contraseña de 1 MB tarda casi lo mismo: no hace falta largo máximo."""
         inicio = time.monotonic()
         self.client.post(reverse('registro_paciente'), datos_registro())
         normal = time.monotonic() - inicio
@@ -707,8 +677,7 @@ handler500 = 'usuarios.views.error_500'
 
 @override_settings(ROOT_URLCONF=__name__, DEBUG=False)
 class ErroresEnProduccionTests(TestCase):
-    """Con DEBUG=True, Django muestra el error completo: código, rutas de archivos,
-    variables y configuración. Con DEBUG=False debe salir nuestra página, sin nada de eso."""
+    """Con DEBUG=False sale nuestra página, sin código, rutas ni configuración."""
 
     DETALLES = ['Traceback', 'RuntimeError', 'SECRETO-DE-PRUEBA', 'interna.py',
                 'settings', 'SECRET_KEY', 'DB_PASSWORD', 'URLconf', 'TemplateDoesNotExist',
@@ -733,8 +702,7 @@ class ErroresEnProduccionTests(TestCase):
         self.sin_detalles(self.client.get('/prueba/plantilla-rota/'), 500)
 
     def test_500_aunque_falle_la_propia_pagina_de_error(self):
-        """Si dibujar 500.html también falla (por ejemplo, falta collectstatic),
-        sale una página mínima en vez del error de Django."""
+        """Si 500.html también falla, sale una página mínima."""
         from unittest import mock
         with mock.patch('usuarios.views.loader.get_template', side_effect=ValueError('x')):
             self.sin_detalles(self.client.get('/prueba/falla/'), 500)

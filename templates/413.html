@@ -1,8 +1,5 @@
 {% extends 'errores/base_error.html' %}
-{% comment %}
-  Petición demasiado grande (usuarios/middleware.py, LimiteTamanoPeticionMiddleware).
-  Se dibuja sin sesión (views.pagina_de_error).
-{% endcomment %}
+{# Se dibuja sin sesión (views.pagina_de_error). #}
 
 {% block titulo %}Error 413{% endblock %}
 {% block codigo %}413{% endblock %}

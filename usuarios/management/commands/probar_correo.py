@@ -1,17 +1,7 @@
-"""Manda un correo de prueba con la configuración actual y dice si salió o por qué falló.
+"""Manda un correo de prueba y explica si salió o por qué falló.
 
-Uso:
-    python manage.py probar_correo tu-correo@gmail.com
-
-- Muestra qué configuración se está usando (servidor, puerto, cuenta) pero NUNCA la
-  contraseña: solo dice si está puesta o no. Si el texto de un error trajera la
-  contraseña, se cambia por ****.
-- A diferencia de usuarios/correo.py (que en la app no deja que un error tumbe la
-  página), aquí el envío se hace en este mismo momento y el error se explica en
-  palabras sencillas. Si falla, el comando termina con error (código 1).
-- Si el .env no trae EMAIL_HOST_USER y EMAIL_HOST_PASSWORD, el correo sale en esta
-  terminal (backend de consola) y NO le llega a nadie: el comando lo avisa.
-Pasos para configurar Gmail: PRESENTACION.md, sección "Correo de verdad (Gmail)".
+Nunca muestra la contraseña; si un error la trae, se cambia por ****. Configurar Gmail:
+PRESENTACION.md.
 """
 import smtplib
 import socket
@@ -24,8 +14,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import validate_email
 from django.utils import timezone
 
-# Qué decir para cada tipo de error. El orden importa: los más específicos primero
-# (SMTPAuthenticationError también es un SMTPResponseException).
+# Los más específicos primero: SMTPAuthenticationError también es SMTPResponseException.
 EXPLICACIONES = (
     (smtplib.SMTPAuthenticationError,
      'Gmail rechazó la cuenta o la contraseña. Revisa que EMAIL_HOST_PASSWORD sea una '
@@ -72,8 +61,7 @@ def explicar(error):
 
 
 def detalle_del_servidor(error):
-    """Código y respuesta del servidor SMTP (por ejemplo "535 5.7.8 Username and
-    Password not accepted"), si los hay. Si no, solo el nombre del error."""
+    """Código y respuesta del servidor SMTP si los hay; si no, el nombre del error."""
     codigo = getattr(error, 'smtp_code', None)
     respuesta = getattr(error, 'smtp_error', b'')
     if isinstance(respuesta, bytes):
@@ -144,7 +132,7 @@ class Command(BaseCommand):
                 'EMAIL_HOST_PASSWORD en el .env y vuelve a probar.'))
 
     def ocultar(self, texto):
-        """Por si acaso: la contraseña nunca se imprime, aunque venga en un error."""
+        """La contraseña nunca se imprime, aunque venga en un error."""
         if self.contrasena:
             texto = texto.replace(self.contrasena, '****')
         return texto

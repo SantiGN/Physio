@@ -1,5 +1,4 @@
-/* ===== Notificaciones (templates/notificaciones/lista.html) =====
-   Mismo estilo que la lista del chat: tarjetas crema con borde azul medio. */
+/* Notificaciones: mismo estilo que la lista del chat. */
 
 .notif-cabecera {
   display: flex;
@@ -29,7 +28,7 @@
 }
 .notif-item:hover .notif-texto { text-decoration: underline; }
 .notif-item:active { transform: translateY(1px); }
-/* Sin leer: borde izquierdo grueso (además de la etiqueta "Nueva") */
+/* Además de la etiqueta "Nueva" */
 .notif-item-nueva { border-left: 6px solid var(--oscuro); }
 .notif-item-nueva .notif-texto { font-weight: 500; }
 

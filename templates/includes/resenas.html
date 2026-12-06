@@ -1,19 +1,6 @@
-{% comment %}
-  Reseñas de un especialista (RF-10, RF-11). La usan el perfil público, la vista
-  previa y "Mis reseñas" de Mi perfil. Los datos los arma views.datos_resenas:
-    resumen_resenas      {'promedio': 4.6, 'total': 12}: visibles y ocultas que cuentan
-                         (todas menos las ocultas por spam o reseña falsa)
-    pagina_resenas       la página de reseñas (más reciente primero), también ocultas
-    resenas_solo_lectura True en Mi perfil y la vista previa: sin botón Comentar
-    comentario_form      solo si quien ve la página puede comentar
-    url_entrar_comentar  solo sin sesión: Entrar y regresar a esta página
-  Opcional: titulo (por defecto "Reseñas").
-  Del paciente solo se muestra nombre e inicial del apellido, o "Paciente de Physio"
-  si la publicó sin nombre (resena.nombre_autor).
-  Moderación transparente: una reseña o comentario oculto NO desaparece. Se muestra
-  "ocultada por moderación: <motivo>" sin el texto ni el nombre.
-  Todo el texto se escapa: linebreaksbr respeta los saltos de línea y escapa el HTML.
-{% endcomment %}
+{# Reseñas de un especialista (RF-10, RF-11); datos de views.datos_resenas. #}
+{# Del paciente solo nombre e inicial, o "Paciente de Physio". Una reseña oculta no #}
+{# desaparece: muestra solo el motivo. linebreaksbr escapa el HTML. #}
 <section class="perfil-tarjeta" id="resenas" aria-labelledby="resenas-titulo">
   <h2 class="perfil-titulo" id="resenas-titulo">{{ titulo|default:"Reseñas" }}</h2>
   {% if pagina_resenas.paginator.count %}
@@ -24,7 +11,6 @@
     <ul class="resenas">
       {% for resena in pagina_resenas.object_list %}
         {% if not resena.visible %}
-          {# Oculta: sin texto, sin nombre, sin estrellas ni comentarios; solo el motivo #}
           <li class="resena resena-oculta" id="resena-{{ resena.pk }}">
             <p class="resena-moderada">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -67,11 +53,8 @@
             </ul>
           {% endif %}
 
-          {% comment %}
-            "Comentar" (sin JavaScript): <details> abre el formulario, que manda POST
-            con token CSRF. El id del cuadro lleva el número de la reseña para que no
-            se repita en la página. El servidor vuelve a revisar quién puede comentar.
-          {% endcomment %}
+          {# "Comentar" sin JavaScript con <details>. El id lleva el número de la reseña para no #}
+          {# repetirse. El servidor vuelve a revisar quién puede comentar. #}
           {% if not resenas_solo_lectura %}
             {% if resena.puede_comentarla %}
               <details class="resena-comentar">

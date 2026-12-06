@@ -1,11 +1,7 @@
 """Pantallas del doble factor del panel interno (usuarios/doble_factor.py).
 
-- Activar: código QR para la app de autenticación y confirmar con el primer código.
-- Verificar: después de entrar con contraseña, el código de 6 dígitos (o uno de respaldo).
-- Códigos de respaldo: se muestran UNA sola vez (al activar o al pedir nuevos).
-Solo para cuentas de staff o superusuario; cualquier otra cuenta recibe 404 y quien no
-tiene sesión va a Entrar. Todas las respuestas llevan never_cache (no se guardan en el
-navegador: el QR y los códigos son secretos).
+Solo para staff; cualquier otra cuenta recibe 404. Todas llevan never_cache porque el QR
+y los códigos son secretos.
 """
 import logging
 from urllib.parse import urlencode
@@ -41,13 +37,13 @@ class CodigoForm(forms.Form):
 def formulario_bloqueado():
     """Formulario vacío con el aviso del límite. No se revisa el código que llegó."""
     form = CodigoForm()
-    form.cleaned_data = {}  # add_error lo necesita y un formulario vacío no lo tiene
+    form.cleaned_data = {}  # add_error lo necesita
     form.add_error(None, AVISO_DEMASIADOS)
     return form
 
 
 def destino_seguro(request):
-    """?next= solo si apunta dentro del panel interno; si no, la portada del panel."""
+    """?next= solo si apunta dentro del panel; si no, la portada."""
     panel = reverse('admin:index')
     siguiente = request.POST.get('next') or request.GET.get('next') or ''
     if (siguiente.startswith(panel) and '..' not in siguiente
@@ -76,8 +72,9 @@ class ActivarView(SoloStaffMixin):
     template_name = 'doble_factor/activar.html'
 
     def secreto_pendiente(self):
-        """La semilla nueva vive CIFRADA en la sesión hasta que se confirma el primer código.
-        Recargar la página muestra el mismo QR (no cambia a media configuración)."""
+        """La semilla vive cifrada en la sesión hasta confirmar el primer código, así recargar
+        muestra el mismo QR.
+        """
         guardado = self.request.session.get(doble_factor.CLAVE_SECRETO_PENDIENTE)
         if guardado:
             return descifrar(guardado.encode()).decode()
@@ -167,7 +164,7 @@ class VerificarView(SoloStaffMixin):
 
 
 class CodigosView(SoloStaffMixin):
-    """Muestra los códigos de respaldo recién creados (una vez) y permite pedir nuevos."""
+    """Códigos de respaldo recién creados (una vez) y opción de pedir nuevos."""
 
     template_name = 'doble_factor/codigos.html'
 
@@ -185,7 +182,7 @@ class CodigosView(SoloStaffMixin):
         })
 
     def post(self, request):
-        """"Generar códigos nuevos": los anteriores dejan de servir."""
+        """Los anteriores dejan de servir."""
         if not doble_factor.tiene_doble_factor(request.user):
             return redirect(con_next('doble_factor_activar', request))
         request.session[doble_factor.CLAVE_CODIGOS_NUEVOS] = (

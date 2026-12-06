@@ -1,27 +1,17 @@
-"""python manage.py servir: la app con waitress para la presentación (modo producción).
+"""La app con waitress para la presentación (modo producción).
 
-Lo arranca scripts/servir.ps1 (después de collectstatic). Por qué waitress y no runserver:
-- runserver abre un hilo nuevo por CADA conexión, sin límite: muchas conexiones lentas a
-  propósito lo saturan. waitress usa un número fijo de hilos (HILOS) y un tope de
-  conexiones abiertas (CONEXIONES_MAX); las demás esperan o se cierran.
-- waitress corta las peticiones más grandes que CUERPO_MAX_BYTES aunque no digan su
-  tamaño (Transfer-Encoding: chunked), y los encabezados gigantes.
-- Cierra las conexiones que no hacen nada después de ESPERA_SEGUNDOS.
-- Funciona en Windows y no muestra errores internos al navegador.
-
-Se NIEGA a arrancar si DEBUG no es False: con DEBUG=True Django muestra páginas con el
-código y la configuración.
-Escucha solo en 127.0.0.1 (tu computadora): de afuera solo se llega por el túnel de
-Cloudflare, que corre en la misma computadora. --red escucha en la wifi (0.0.0.0).
+A diferencia de runserver, usa hilos y conexiones limitados, corta cuerpos y encabezados
+gigantes y cierra conexiones inactivas (slowloris). Se niega a arrancar con DEBUG=True.
+Escucha solo en 127.0.0.1; --red escucha en la wifi.
 """
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 HILOS = 8
 CONEXIONES_MAX = 200
-ESPERA_SEGUNDOS = 30           # conexión sin actividad: se cierra (contra "slowloris")
+ESPERA_SEGUNDOS = 30           # contra "slowloris"
 ENCABEZADOS_MAX_BYTES = 64 * 1024
-# Un poco más que PETICION_MAX_BYTES (20 MB): el formulario mismo también ocupa algo
+# Un poco más que PETICION_MAX_BYTES: el formulario también ocupa algo
 CUERPO_MAX_BYTES = settings.PETICION_MAX_BYTES + 1024 * 1024
 
 
@@ -69,10 +59,8 @@ class Command(BaseCommand):
             cleanup_interval=10,
             max_request_header_size=ENCABEZADOS_MAX_BYTES,
             max_request_body_size=CUERPO_MAX_BYTES,
-            ident=settings.NOMBRE_APP,       # encabezado Server sin "waitress" ni versión
-            expose_tracebacks=False,         # nunca mandar errores internos al navegador
-            # Sin túnel, waitress borra los encabezados X-Forwarded-* (nadie los manda de
-            # verdad). Con túnel se dejan: cloudflared manda X-Forwarded-Proto: https y
-            # Django lo lee con SECURE_PROXY_SSL_HEADER (config/cloudflare.py).
+            ident=settings.NOMBRE_APP,
+            expose_tracebacks=False,
+            # Sin túnel se borran los X-Forwarded-*; con túnel cloudflared manda X-Forwarded-Proto.
             clear_untrusted_proxy_headers=not settings.DETRAS_DE_CLOUDFLARE,
         )

@@ -1,11 +1,4 @@
-"""Pruebas de las palabras marcadas en el chat: alerta silenciosa para el administrador.
-
-La lista está en palabras_marcadas.txt (se relee sola al cambiar). Si un mensaje trae una
-palabra o frase de la lista, el mensaje se envía normal y el administrador recibe una alerta
-en el panel (con enlace a la conversación y "marcar como revisada").
-
-Correr solo estas: python manage.py test usuarios.tests_chat_palabras --noinput
-"""
+"""Palabras marcadas en el chat: el mensaje se envía normal y el administrador recibe una alerta."""
 import json
 import os
 import tempfile
@@ -64,10 +57,8 @@ class ListaBase(TestCase):
 
     def escribir(self, texto, codificacion='utf-8'):
         self.archivo.write_bytes(texto.encode(codificacion))
-        # La fecha del archivo se pone a mano y SIEMPRE es distinta de la anterior. Antes
-        # se sumaban 5 s a la fecha que ponía Windows, pero Windows la toma de un reloj que
-        # avanza a saltos (~15 ms): dos escrituras seguidas podían quedar con la misma
-        # fecha y el mismo tamaño, y la lista no se recargaba (la prueba fallaba a veces).
+        # La fecha se pone a mano y siempre distinta: el reloj de Windows avanza a saltos y dos
+        # escrituras podían quedar iguales, así la lista no se recargaba.
         self.fecha_ns += 5_000_000_000
         os.utime(self.archivo, ns=(self.fecha_ns, self.fecha_ns))
 
@@ -235,8 +226,7 @@ class ArchivoTests(ListaBase):
 # ===== El chat =====
 
 class ChatBase(ListaBase):
-    """Ana (paciente) conversa con Luis (especialista). Beto es otro paciente. Hay Soporte,
-    Marketing y dos administradoras (una desactivada)."""
+    """Ana y Luis conversan; además Beto, Soporte, Marketing y dos administradoras (una desactivada)."""
 
     def setUp(self):
         super().setUp()

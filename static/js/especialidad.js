@@ -1,4 +1,3 @@
-// Muestra la caja "Escribe tu especialidad" solo cuando se elige "Otra".
 // Sin JavaScript la caja siempre se ve y el servidor valida todo igual.
 document.querySelectorAll('select[data-especialidad]').forEach(function (selector) {
   var texto = document.getElementById(selector.dataset.especialidad);
@@ -13,7 +12,7 @@ document.querySelectorAll('select[data-especialidad]').forEach(function (selecto
 
   selector.addEventListener('change', function () {
     actualizar();
-    if (selector.value === 'otra') texto.focus(); // lleva el cursor a la caja
+    if (selector.value === 'otra') texto.focus();
   });
   actualizar();
 });

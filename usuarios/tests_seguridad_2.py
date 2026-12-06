@@ -1,17 +1,5 @@
-"""Segunda revisión de seguridad (rama chore/seguridad-2).
-
-Correr solo estas: python manage.py test usuarios.tests_seguridad_2 --noinput
-
-  CuentasTests            no revelar qué cuentas existen, sesión nueva al entrar, salir la
-                          invalida, cookies y reglas de contraseña
-  DobleFactorTests        código TOTP obligatorio para el panel (solo staff)
-  EncabezadosTests        encabezados de seguridad con DEBUG=False
-  AccesoAjenoExtraTests   IDOR: lo que faltaba en tests_seguridad.py
-  CifradoIncidenciasTests imágenes de incidencias y evidencia cifradas, y el comando
-  RegistroSeguridadTests  el logger "seguridad" anota lo que debe y nada sensible
-  RespaldoTests           comando respaldar (sin correr mysqldump de verdad)
-  RecordatoriosTests      el comando programado no manda duplicados
-  AjustesTests            el doble factor sí está encendido fuera de las pruebas
+"""Segunda revisión de seguridad: cuentas, doble factor, encabezados, IDOR, cifrado,
+registro, respaldos, recordatorios y ajustes.
 """
 import io
 import logging
@@ -109,8 +97,7 @@ class CuentasTests(TestCase):
         self.assertContains(no_existe, 'Usuario o contraseña incorrectos.')
 
     def test_entrar_con_un_usuario_que_no_existe_tambien_cifra_una_contrasena(self):
-        """Django cifra una contraseña de mentira cuando el usuario no existe: así tarda lo
-        mismo que con uno que sí existe (el tiempo no delata nada)."""
+        """Django cifra una contraseña falsa si el usuario no existe: el tiempo no delata nada."""
         with mock.patch('django.contrib.auth.hashers.MD5PasswordHasher.encode',
                         autospec=True, side_effect=lambda *a, **k: 'md5$x$y') as cifrado:
             self.entrar('nadie_aqui', 'contrasena-mala')
@@ -896,8 +883,7 @@ class AjustesTests(SimpleTestCase):
         self.assertFalse(settings.DOBLE_FACTOR_ADMIN)
 
     def test_la_terminal_de_runserver_muestra_peticiones_y_errores_con_debug_false(self):
-        """Como runserver en modo presentación: la petición y el Traceback de un 500 salen
-        en la terminal (stderr), y el registro de seguridad sigue yendo a su archivo."""
+        """Con un 500, la petición y el Traceback salen en la terminal; el registro sigue en su archivo."""
         codigo = (
             'import sys, logging; sys.argv = ["manage.py", "runserver"];'
             'import os; os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings");'

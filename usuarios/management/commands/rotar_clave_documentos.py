@@ -1,31 +1,12 @@
-"""Cambia la clave de cifrado: pasa TODO lo cifrado de la clave vieja a la nueva.
+"""Pasa todo lo cifrado de DOCUMENTOS_CLAVE_ANTERIOR a DOCUMENTOS_CLAVE.
 
-Antes, en el .env (pasos completos en docs/seguridad/rotar-clave.md):
-    DOCUMENTOS_CLAVE_ANTERIOR = la clave que había hasta hoy
-    DOCUMENTOS_CLAVE          = la clave nueva
+Pasos en docs/seguridad/rotar-clave.md; correr primero con --simulacro. Recorre
+verificacion/, incidencias/ y las semillas del doble factor.
 
-Uso:
-    python manage.py rotar_clave_documentos --simulacro   PRIMERO: solo cuenta, no cambia nada
-    python manage.py rotar_clave_documentos               rota de verdad
-
-Qué recorre:
-- verificacion/  (carpeta privada) fotos del título y la cédula.
-- incidencias/   (carpeta privada) imágenes de las incidencias de Ayuda y evidencia de los
-                 reportes de usuario.
-- La semilla del doble factor de cada cuenta de staff (tabla DobleFactor, en la base).
-Las fotos de perfil (fotos/) no se cifran, así que no se tocan.
-
-Para que no se pierda nada si falla a la mitad (se va la luz, se cierra la terminal):
-- Cada archivo se descifra con la clave vieja, se cifra con la nueva y se COMPRUEBA que la
-  nueva lo abre y da exactamente lo mismo. Solo entonces se escribe en un archivo temporal
-  (nombre.rotando) y se cambia por el original de un solo paso (os.replace): en el disco
-  siempre queda el archivo viejo completo o el nuevo completo, nunca uno a medias.
-- Las semillas del doble factor se cambian dentro de UNA transacción: o se guardan todas
-  o ninguna.
-- Se puede volver a correr: lo que ya tiene la clave nueva se reconoce y se deja igual.
-- Mientras DOCUMENTOS_CLAVE_ANTERIOR siga en el .env, la app lee con las dos claves
-  (MultiFernet en usuarios/almacen.py), así que nada deja de verse durante el cambio.
-- Lo que no abre con ninguna de las dos claves NO se toca y el comando termina con error.
+- Cada archivo se cifra con la nueva y se comprueba antes de reemplazarlo con
+os.replace: nunca queda uno a medias.
+- Las semillas cambian en una sola transacción.
+- Se puede repetir; lo que no abre con ninguna clave no se toca y termina con error.
 """
 import os
 from pathlib import Path
@@ -47,15 +28,14 @@ CARPETAS = {
 }
 SUFIJO_TEMPORAL = '.rotando'
 
-# Cómo está cada cosa cifrada
-YA_NUEVA = 'ya_nueva'        # ya abre con la clave nueva: no hay nada que hacer
-CON_ANTERIOR = 'anterior'    # abre con la clave vieja: hay que rotarla
-SIN_CIFRAR = 'sin_cifrar'    # nunca se cifró (de antes de cifrar_documentos)
-NO_ABRE = 'no_abre'          # ninguna de las dos claves la abre
+YA_NUEVA = 'ya_nueva'
+CON_ANTERIOR = 'anterior'
+SIN_CIFRAR = 'sin_cifrar'    # de antes de cifrar_documentos
+NO_ABRE = 'no_abre'
 
 
 def clasificar(datos, nuevo, anterior):
-    """(estado, datos originales). Los datos solo vienen cuando el estado es CON_ANTERIOR."""
+    """(estado, datos originales). Los datos solo vienen con CON_ANTERIOR."""
     if not esta_cifrado(datos):
         return SIN_CIFRAR, None
     try:
@@ -145,8 +125,6 @@ class Command(BaseCommand):
                 'Listo. Ya puedes borrar DOCUMENTOS_CLAVE_ANTERIOR del .env y reiniciar el '
                 'servidor.'))
 
-    # ===== Claves =====
-
     @staticmethod
     def claves():
         try:
@@ -165,8 +143,6 @@ class Command(BaseCommand):
                 'rotar. Genera una clave nueva para DOCUMENTOS_CLAVE.')
         return nuevo, anterior
 
-    # ===== Archivos =====
-
     @staticmethod
     def archivos(carpeta):
         if not carpeta.is_dir():
@@ -175,8 +151,7 @@ class Command(BaseCommand):
                 if ruta.is_file() and not ruta.name.endswith(SUFIJO_TEMPORAL)]
 
     def limpiar_temporales(self, raiz):
-        """Temporales que dejó una corrida que se cortó. El original sigue intacto junto a
-        cada uno (os.replace no llegó a hacerse), así que se pueden borrar."""
+        """Temporales de una corrida cortada; el original sigue intacto, así que se pueden borrar."""
         for carpeta in CARPETAS:
             base = raiz / carpeta
             if not base.is_dir():
@@ -231,10 +206,10 @@ class Command(BaseCommand):
             if temporal.exists():
                 temporal.unlink()
 
-    # ===== Semillas del doble factor (en la base) =====
+    # Semillas del doble factor (en la base)
 
     def rotar_semillas(self, nuevo, anterior):
-        """Todas en una transacción: si algo truena a la mitad, no se guarda ninguna."""
+        """Todas en una transacción: si algo falla, no se guarda ninguna."""
         cuenta = Contador()
         with transaction.atomic():
             for registro in DobleFactor.objects.select_for_update().order_by('pk'):

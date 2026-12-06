@@ -1,8 +1,4 @@
-{% comment %}
-  Campo de contraseña con botón de ojo para mostrarla u ocultarla.
-  Uso: {% include 'includes/campo_contrasena.html' with campo=form.password %}
-  La página debe cargar static/js/mostrar-contrasena.js.
-{% endcomment %}
+{# La página debe cargar static/js/mostrar-contrasena.js. #}
 <div class="campo">
   <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
   <div class="contrasena">
@@ -11,14 +7,12 @@
             data-mostrar-contrasena="{{ campo.id_for_label }}"
             aria-label="Mostrar contraseña" aria-pressed="false"
             aria-controls="{{ campo.id_for_label }}">
-      {# Ojo abierto: se ve mientras la contraseña está oculta #}
       <svg class="icono-ojo" data-icono="mostrar" viewBox="0 0 24 24" width="24" height="24"
            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
            stroke-linejoin="round" aria-hidden="true" focusable="false">
         <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/>
         <circle cx="12" cy="12" r="3"/>
       </svg>
-      {# Ojo tachado: se ve mientras la contraseña está visible #}
       <svg class="icono-ojo" data-icono="ocultar" viewBox="0 0 24 24" width="24" height="24"
            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
            stroke-linejoin="round" aria-hidden="true" focusable="false" hidden>

@@ -1,17 +1,7 @@
-"""Panel interno con archivos de la carpeta privada (rama fix/panel-y-leyendas).
+"""Panel con archivos privados: se muestran como enlace protegido, nunca con el widget normal.
 
-El error: al abrir en el panel el perfil de un especialista con foto, Django mostraba el
-campo de archivo con su widget normal, que llama a url(). Los archivos privados no tienen
-URL (usuarios/almacen.py) y salía NotImplementedError. Ahora esos campos se quitan del
-formulario (ArchivosPrivadosMixin en usuarios/admin.py) y se muestran en solo lectura como
-enlace a la vista protegida que revisa permisos.
-
-Las pruebas entran como superusuario con el doble factor ACTIVADO y VERIFICADO (el alta
-completa, igual que una persona), así no se saltan nada del panel.
-
-QuitarFotoTests: el botón "Quitar foto de perfil" del detalle y la acción de la lista.
-
-Correr solo estas: python manage.py test usuarios.tests_admin_documentos --noinput
+Antes el widget llamaba a url() y daba NotImplementedError. Las pruebas entran con el
+doble factor activado y verificado para no saltarse nada del panel.
 """
 import pyotp
 from django.contrib import admin
@@ -40,8 +30,7 @@ def campos_privados(modelo):
 
 @override_settings(DOBLE_FACTOR_ADMIN=True)
 class PanelBase(CarpetaPrivadaTemporal, TestCase):
-    """Administradora con doble factor, especialista con foto, título y cédula, e
-    incidencia con imagen. Sin pruebas propias: las heredan las clases de abajo."""
+    """Administradora con doble factor, especialista con documentos e incidencia con imagen."""
 
     def setUp(self):
         super().setUp()
@@ -103,8 +92,7 @@ class PanelConArchivosPrivadosTests(PanelBase):
     def test_editar_perfil_se_puede_guardar_sin_tocar_la_foto(self):
         url = reverse('admin:usuarios_perfilespecialista_change', args=[self.perfil.pk])
         formulario = self.client.get(url).context['adminform'].form
-        # Lo que mandaría el navegador con el formulario tal como está (casillas sin
-        # marcar no se mandan; vacíos como texto vacío)
+        # Lo que mandaría el navegador: las casillas sin marcar no se mandan
         datos = {}
         for campo in formulario:
             valor = campo.value()
@@ -167,9 +155,7 @@ class PanelConArchivosPrivadosTests(PanelBase):
     # --- Ninguna pantalla del panel muestra un archivo privado con el widget de Django ---
 
     def test_ningun_panel_muestra_un_archivo_privado_directo(self):
-        """Revisa TODOS los modelos registrados (también los inlines): ningún campo de la
-        carpeta privada puede estar en el formulario, en solo lectura ni en la lista.
-        Si alguien agrega un modelo nuevo con documentos, esta prueba lo avisa."""
+        """Ningún modelo registrado puede mostrar un campo de la carpeta privada."""
         peticion = RequestFactory().get('/')
         peticion.user = self.admin
         peticion.session = {doble_factor.CLAVE_SESION: self.admin.pk}
@@ -214,8 +200,7 @@ class QuitarFotoTests(PanelBase):
             accion=RegistroAuditoria.Accion.QUITAR_FOTO).exists())
 
     def quitar(self, cliente=None, **motivo):
-        """POST de confirmación del botón del detalle (ejecuta lo que espera al commit).
-        Por defecto con un motivo de la lista (es obligatorio)."""
+        """POST de confirmación del botón del detalle, con un motivo de la lista por defecto."""
         with self.captureOnCommitCallbacks(execute=True):
             return (cliente or self.client).post(self.url, motivo or MOTIVO)
 
@@ -333,8 +318,7 @@ class QuitarFotoTests(PanelBase):
         self.assertFalse(self.avisos().exists())
 
     def test_avisa_al_especialista_con_el_motivo_y_enlace_a_mi_perfil(self):
-        """Antes no se avisaba (test_no_avisa_al_especialista_todavia): ahora hay un tipo
-        de notificación para esto (migración 0029)."""
+        """Ahora hay un tipo de notificación para esto (migración 0029)."""
         self.quitar()
         aviso = self.avisos().get()
         self.assertEqual(aviso.tipo, Notificacion.Tipo.FOTO_RETIRADA)
@@ -369,8 +353,7 @@ class QuitarFotoTests(PanelBase):
         self.assertNotIn('<script>alert(1)</script>', html)
 
     def test_la_auditoria_no_cambia_y_no_guarda_el_motivo(self):
-        """Decisión del equipo: el motivo NO va en RegistroAuditoria (sigue igual); la
-        categoría queda en el historial del panel y en el registro de seguridad."""
+        """Decisión del equipo: el motivo no va en RegistroAuditoria."""
         self.quitar(motivo='otro', detalle='Texto libre que no va en la auditoría')
         auditoria = RegistroAuditoria.objects.get(accion=RegistroAuditoria.Accion.QUITAR_FOTO)
         for campo in RegistroAuditoria._meta.concrete_fields:
@@ -467,8 +450,7 @@ class QuitarFotoTests(PanelBase):
         self.sigue_la_foto()
 
     def test_soporte_con_doble_factor_no_puede(self):
-        """Soporte (aunque sea staff y superusuario) no es "el Administrador": 403 y sin
-        botón ni acción."""
+        """Soporte, aunque sea staff y superusuario, no es "el Administrador": 403."""
         soporte = crear_usuario('sofi', Usuario.Rol.SOPORTE, is_staff=True, is_superuser=True)
         cliente = Client()
         self.activar_doble_factor(soporte, cliente)
