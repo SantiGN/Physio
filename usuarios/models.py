@@ -39,6 +39,19 @@ def formatear_ubicacion(*partes):
 
 
 class Usuario(AbstractUser):
+    """Cuenta de cualquier rol (RF-01, RF-02, RF-03).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idUsuario      -> id (lo crea Django)   nombreUsuario  -> username
+      nombres        -> first_name            apellidos      -> last_name
+      correo         -> email                 contrasenaHash -> password
+      rol            -> rol                   telefono       -> telefono
+      mostrarTelefono -> mostrar_telefono     estado         -> is_active
+      terminosAceptadosen -> terminos_aceptados_en
+      datosSensiblesaceptadosEn -> datos_sensibles_aceptados_en
+      fechaRegistro  -> date_joined
+    """
+
     class Rol(models.TextChoices):
         PACIENTE = 'paciente', 'Paciente'
         DOCTOR = 'doctor', 'Especialista'
@@ -76,7 +89,18 @@ class Usuario(AbstractUser):
 
 
 class PerfilEspecialista(models.Model):
-    """Datos profesionales de un especialista (uno a uno con Usuario)."""
+    """Datos profesionales de un especialista (uno a uno con Usuario).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      usuarioId      -> usuario               fotografia     -> foto
+      fechaNacimiento -> fecha_nacimiento     especialidad   -> especialidad
+      credenciales   -> credenciales          trayectoria    -> trayectoria
+      precioMin      -> precio_min            precioMax      -> precio_max
+      estado         -> estado                ciudad         -> ciudad
+      municipio      -> municipio             direccion      -> direccion
+      estadoVerificacion -> estado_verificacion
+      motivoRechazo  -> motivo_rechazo
+    """
 
     class Verificacion(models.TextChoices):
         PENDIENTE = 'pendiente', 'Pendiente'
@@ -173,8 +197,8 @@ class SolicitudVerificacion(models.Model):
     """Título y cédula que el especialista envía para verificarse (RF-04, RF-05).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idSolicitud -> id (lo crea Django)       especialistaID -> especialista
-      adminID     -> admin                     numeroCedula   -> numero_cedula
+      idSolicitud -> id (lo crea Django)       especialistaId -> especialista
+      adminId     -> admin                     numeroCedula   -> numero_cedula
       rutaTitulo  -> ruta_titulo               rutaCedula     -> ruta_cedula
       estado      -> estado                    fechaEnvio     -> fecha_envio
       fechaRevision -> fecha_revision
@@ -299,7 +323,7 @@ class HorarioAtencion(models.Model):
     """Rango de horas en que el especialista atiende un día (RF-14, CU-16).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idHorario -> id (lo crea Django)     especialistaID -> especialista
+      idHorario -> id (lo crea Django)     especialistaId -> especialista
       diaSemana -> dia_semana              horaInicio     -> hora_inicio
       horaFin   -> hora_fin
 
@@ -386,13 +410,10 @@ class CodigoDescuento(models.Model):
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
       idCodigo       -> id (lo crea Django)   codigo         -> codigo
-      beneficio      -> beneficio             vigenciaInicio -> vigencia_inicio
-      vigenciaFin    -> vigencia_fin          estado         -> estado
-      especialistaID -> especialista          creadoPorID    -> creado_por
-      fechaCreacion  -> fecha_creacion
-    Agregados en esta rama (anotarlos en la Fase 3): fecha_respuesta (cuándo se
-    aceptó o rechazó), dirigido_a (a quién va la promoción, opcional), el estado
-    "contrapropuesta" y la tabla PropuestaCodigo (historial de la negociación).
+      marketingId    -> creado_por            especialistaId -> especialista
+      beneficio      -> beneficio             dirigidoA      -> dirigido_a
+      vigenciaInicio -> vigencia_inicio       vigenciaFin    -> vigencia_fin
+      estado         -> estado                fechaCreacion  -> fecha_creacion
 
     - Nace "propuesto"; el especialista lo acepta, lo rechaza o contrapropone. Marketing
     responde la contrapropuesta. Aceptado y rechazado son finales.
@@ -512,12 +533,15 @@ CAMPOS_NEGOCIABLES = ('beneficio', 'dirigido_a', 'vigencia_inicio', 'vigencia_fi
 class PropuestaCodigo(models.Model):
     """Historial de la negociación de un código, un renglón por paso.
 
-    Tabla nueva de esta rama (anotarla en la Fase 3). Campos:
-      codigo -> el código           autor  -> quién dio el paso (Marketing o el especialista)
-      tipo   -> qué paso fue        fecha  -> cuándo
-      beneficio, dirigido_a, vigencia_inicio, vigencia_fin -> los términos en ese paso
-      cambios -> qué cambió respecto a la propuesta anterior (texto que arma el servidor)
-      nota    -> lo que escribió la persona (opcional, máximo 300)
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idPropuesta    -> id (lo crea Django)   codigoId       -> codigo
+      autorId        -> autor                 beneficio      -> beneficio
+      dirigidoA      -> dirigido_a            vigenciaInicio -> vigencia_inicio
+      vigenciaFin    -> vigencia_fin          nota           -> nota
+      fecha          -> fecha
+
+    autor es quien dio el paso (Marketing o el especialista); tipo dice qué paso fue y
+    cambios, qué cambió respecto a la propuesta anterior (texto que arma el servidor).
 
     Solo se agregan renglones. Lo ven el especialista dueño, la cuenta de Marketing que
     lo creó y el administrador en solo lectura.
@@ -573,9 +597,13 @@ class Cita(models.Model):
     """Cita de un paciente con un especialista (RF-08, RF-15, CU-09, CU-10, CU-17).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idCita        -> id (lo crea Django)   pacienteID     -> paciente
-      especialistaID -> especialista         fechaHora      -> fecha_hora
-      estado        -> estado                codigoID       -> codigo
+      idCita        -> id (lo crea Django)   pacienteId     -> paciente
+      especialistaId -> especialista         fechaHora      -> fecha_hora
+      estado        -> estado                codigoId       -> codigo
+      fechaHoraanterior -> fecha_hora_anterior
+      reprogramadaPor -> reprogramada_por
+      recordatorioPacientepara -> recordatorio_paciente_para
+      recordatorioEspecialistapara -> recordatorio_especialista_para
       fechaCreacion -> fecha_creacion
 
     - Nace "solicitada"; el especialista la confirma o la rechaza.
@@ -795,11 +823,11 @@ class Resena(ModeracionMixin):
     """Calificación de un paciente sobre una cita completada (RF-10).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idResena     -> id (lo crea Django)   citaID     -> cita
+      idResena     -> id (lo crea Django)   citaId     -> cita
       calificacion -> calificacion          comentario -> comentario
-      fecha        -> fecha                 visible    -> visible
-    Agregados en esta rama (anotarlos en la Fase 3): anonima, motivo_oculta,
-    oculta_por y oculta_en.
+      fecha        -> fecha                 anonima    -> anonima
+      visible      -> visible               motivoOcultar -> motivo_oculta
+      ocultadaPorid -> oculta_por           ocultadaEn -> oculta_en
 
     - Una por cita; solo la escribe el paciente de esa cita completada.
     - anonima: en público y para el especialista sale "Paciente de Physio".
@@ -847,10 +875,11 @@ class ComentarioResena(ModeracionMixin):
     """Comentario de un paciente debajo de una reseña (RF-11).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idComentario -> id (lo crea Django)   resenaID   -> resena
-      pacienteID   -> paciente              comentario -> comentario
+      idComentario -> id (lo crea Django)   resenaId   -> resena
+      autorId      -> paciente              comentario -> comentario
       fecha        -> fecha                 visible    -> visible
-    Agregados en esta rama: motivo_oculta, oculta_por y oculta_en.
+      motivoOcultar -> motivo_oculta        ocultadaPorid -> oculta_por
+      ocultadaEn   -> oculta_en
 
     Solo de un paciente con cita completada con ese especialista y que no sea el autor.
     Uno por paciente por reseña. Ocultar solo lo hace el administrador con motivo.
@@ -890,8 +919,8 @@ class Conversacion(models.Model):
     """Chat entre un paciente y un especialista (RF-09); reglas en usuarios/chat.py.
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idConversacion -> id (lo crea Django)   pacienteID     -> paciente
-      especialistaID -> especialista          fechaCreacion  -> fecha_creacion
+      idConversacion -> id (lo crea Django)   pacienteId     -> paciente
+      especialistaId -> especialista
 
     Una sola conversación por pareja. El administrador la consulta en solo lectura y eso no
     marca nada como leído.
@@ -933,8 +962,8 @@ class Mensaje(models.Model):
     """Mensaje de una conversación (RF-09).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idMensaje -> id (lo crea Django)   conversacionID -> conversacion
-      remitenteID -> remitente           texto          -> texto
+      idMensaje -> id (lo crea Django)   conversacionId -> conversacion
+      emisorId  -> remitente             texto          -> texto
       fechaHora -> fecha_hora            leido          -> leido
 
     leido cambia cuando el otro participante abre la conversación, no cuando la consulta el
@@ -992,17 +1021,12 @@ class Incidencia(models.Model):
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
       idIncidencia   -> id (lo crea Django)     folio           -> folio
-      reportanteID   -> reportante              correoContacto  -> correo_contacto
-      usuarioReportadoID -> usuario_reportado   atendidaPorID   -> atendida_por
+      reportanteId   -> reportante              correoContacto  -> correo_contacto
+      usuarioReportadoid -> usuario_reportado   atendidaPorid   -> atendida_por
       tipo           -> tipo                    descripcion     -> descripcion
-      estado         -> estado                  fechaCreacion   -> fecha_creacion
-      fechaCierre    -> fecha_cierre
-    Agregados en esta rama (anotarlos en la Fase 3): nota (historial de notas de
-    Soporte y del administrador) y el modelo ImagenIncidencia (hasta 3 imágenes).
-    Agregados para "Reportar usuario" (RF-18, anotarlos en la Fase 3): motivo_reporte,
-    origen_reporte y conversacion. Solo se llenan en las de tipo "reporte de usuario"
-    (ver usuarios/reportes.py). También escalada_por (quién la escaló, para avisarle
-    cuando el administrador la resuelve; ver usuarios/notificaciones.py).
+      motivoReporte  -> motivo_reporte          conversacionId  -> conversacion
+      nota           -> nota                    estado          -> estado
+      fechaCreacion  -> fecha_creacion          fechaCierre     -> fecha_cierre
 
     abierta -> en atención -> resuelta (Soporte); abierta / en atención -> escalada (al
     administrador). Cambiar el estado solo con cambiar_estado().
@@ -1144,6 +1168,10 @@ class Incidencia(models.Model):
 
 class ImagenIncidencia(models.Model):
     """Imagen de una incidencia o evidencia de un reporte (máximo 3).
+
+    Nombres de la tabla de la Fase 3 -> campos de aquí:
+      idImagen -> id (lo crea Django)   incidenciaId -> incidencia
+      ruta     -> archivo
 
     Cifrada, en la carpeta privada y solo visible para Soporte y el administrador.
     """
@@ -1292,9 +1320,9 @@ class RegistroAuditoria(models.Model):
     """Bitácora de lo que hace el administrador en el panel.
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idRegistro -> id (lo crea Django)   adminID    -> admin
+      idRegistro -> id (lo crea Django)   adminId    -> admin
       accion     -> accion                tipoObjeto -> tipo_objeto
-      objetoID   -> objeto_id             fechaHora  -> fecha_hora
+      objetoId   -> objeto_id             fechaHora  -> fecha_hora
     Agregado: admin_usuario (el nombre de usuario de quien actuó, por si después se borra
     su cuenta: admin pasa a nulo, pero el registro se queda).
 
@@ -1358,11 +1386,12 @@ class Notificacion(models.Model):
     """Aviso dentro de la app para una persona (la campana del menú).
 
     Nombres de la tabla de la Fase 3 -> campos de aquí:
-      idNotificacion -> id (lo crea Django)   usuarioID     -> usuario
+      idNotificacion -> id (lo crea Django)   usuarioId     -> usuario
       tipo           -> tipo                  mensaje       -> mensaje
       leida          -> leida                 fechaCreacion -> fecha_creacion
-    Agregados en esta rama (anotarlos en la Fase 3): cita, conversacion, codigo,
-    solicitud e incidencia.
+      citaId         -> cita                  conversacionId -> conversacion
+      codigoId       -> codigo                solicitudId   -> solicitud
+      incidenciaId   -> incidencia
 
     cita, conversacion, codigo, solicitud e incidencia van en CASCADE: si se borra lo que
     mencionan, el aviso se borra y no queda el nombre de la otra persona. TIPOS_DEL_PANEL
