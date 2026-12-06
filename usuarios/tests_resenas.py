@@ -1,7 +1,4 @@
-"""Pruebas de reseñas y comentarios (RF-10, RF-11, RF-13).
-
-Correr solo estas: python manage.py test usuarios.tests_resenas --noinput
-"""
+"""Reseñas y comentarios (RF-10, RF-11, RF-13)."""
 import re
 from datetime import timedelta
 from io import StringIO
@@ -59,8 +56,7 @@ SPAM = MotivoOcultar.SPAM_FALSA
 
 
 class ResenasBase(TestCase):
-    """Luis es especialista. Ana y Beto tuvieron una cita completada con él.
-    Carla solo tiene una cita confirmada (futura). Marta es otra especialista."""
+    """Ana y Beto tuvieron cita completada con Luis; Carla solo una futura; Marta es otra especialista."""
 
     def setUp(self):
         self.luis = crear_especialista('luis_fisio', 'Luis', 'Pérez')

@@ -1,25 +1,10 @@
-"""Respaldo de la base de datos y de la carpeta privada (RNF-10).
+"""Respaldo de la base y de la carpeta privada (RNF-10).
 
-Uso:
-    python manage.py respaldar                     usa RESPALDOS_DIR del .env (o la carpeta de abajo)
-    python manage.py respaldar --dias 30           borra los respaldos de más de 30 días
-    python manage.py respaldar --destino "E:\\Respaldos Physio"
-
-Qué hace:
-1. Crea una carpeta nueva con la fecha: physio-AAAAMMDD-HHMMSS.
-2. base.sql: copia completa de la base con mysqldump (o mariadb-dump) de MariaDB.
-3. privado.zip: la carpeta privada (DOCUMENTOS_PRIVADOS_ROOT). Los títulos, las cédulas y
-   las imágenes de incidencias van CIFRADOS, tal como están en el disco: sin
-   DOCUMENTOS_CLAVE no sirven. La clave NO se copia al respaldo: guárdala aparte.
-4. LEEME.txt con la fecha y la huella SHA-256 de cada archivo (para saber si se dañó).
-5. Borra los respaldos physio-... de más de --dias días (14 por defecto). Solo carpetas
-   con ese nombre exacto: nunca toca otra cosa de la carpeta de respaldos.
-
-Seguridad:
-- La carpeta de respaldos debe estar FUERA del proyecto (si no, se podría subir a git).
-- La contraseña de MariaDB no va en la línea de comandos (otros programas de la
-  computadora la verían): va en un archivo temporal que se borra al terminar.
-- Si algo falla, se borra la carpeta a medias y el comando termina con error.
+- Los documentos van cifrados tal como están; la clave no se copia al respaldo.
+- LEEME.txt guarda la huella SHA-256 de cada archivo.
+- Solo borra carpetas physio-... viejas, nunca otra cosa.
+- La carpeta de respaldos debe estar fuera del proyecto para no subirla a git.
+- La contraseña de MariaDB va en un archivo temporal, no en la línea de comandos.
 Cómo restaurar: docs/seguridad/respaldos.md.
 """
 import glob
@@ -46,7 +31,7 @@ def carpeta_por_defecto():
 
 
 def buscar_mysqldump():
-    """El programa de respaldo de MariaDB: MYSQLDUMP del .env, el PATH o la instalación."""
+    """mysqldump de MYSQLDUMP del .env, el PATH o la instalación."""
     propio = config('MYSQLDUMP', default='')
     if propio:
         return propio
@@ -71,7 +56,7 @@ def esta_dentro(ruta, carpeta):
 
 
 def valor_de_opcion(texto):
-    """Un valor para el archivo de opciones de MariaDB, entre comillas y escapado."""
+    """Valor entre comillas y escapado para el archivo de opciones de MariaDB."""
     return '"' + str(texto).replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
@@ -114,7 +99,7 @@ class Command(BaseCommand):
             self.respaldar_privado(carpeta)
             self.escribir_leeme(carpeta, ahora)
         except BaseException:
-            shutil.rmtree(carpeta, ignore_errors=True)  # nada a medias
+            shutil.rmtree(carpeta, ignore_errors=True)
             raise
         self.stdout.write(self.style.SUCCESS(f'Respaldo listo: {carpeta}'))
 
@@ -137,14 +122,12 @@ class Command(BaseCommand):
                 programa,
                 f'--defaults-extra-file={opciones}',  # debe ser la primera opción
                 '--single-transaction',               # copia consistente sin bloquear la app
-                # Sin --routines: Django no crea rutinas, y esa opción pide permisos que el
-                # usuario de la app (no root) no tiene. --triggers ya viene por defecto.
+                # Sin --routines: pide permisos que el usuario de la app no tiene.
                 '--default-character-set=utf8mb4',
                 f'--result-file={archivo_sql}',
                 base['NAME'],
             ]
-            # Lista de argumentos sin shell: nada de lo que viene del .env se interpreta
-            # como comando. nosec: bandit avisa de todo subprocess; aquí no hay entrada de usuarios.
+            # Sin shell: nada del .env se interpreta como comando. No hay entrada de usuarios.
             resultado = subprocess.run(  # nosec B603
                 comando, capture_output=True, text=True, timeout=1800)
         finally:

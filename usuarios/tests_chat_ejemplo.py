@@ -1,16 +1,7 @@
-"""El chat con las cuentas de ejemplo (python manage.py datos_ejemplo).
+"""El chat con las cuentas de datos_ejemplo, entrando con usuario y contraseña.
 
-Correr solo estas: python manage.py test usuarios.tests_chat_ejemplo --noinput
-
-Reproduce lo que se ve en el navegador: entrar como ejemplo_ana (con usuario y
-contraseña, no force_login), abrir la lista de chats y cada conversación. Usa la base
-temporal de pruebas: nunca toca tus datos reales.
-
-El error 500 que se vio en modo presentación (DEBUG=False): la conversación carga
-css/chat-conversacion.css, que se agregó DESPUÉS del último "collectstatic". Con el
-almacenamiento con huella de Django, un archivo que falta en staticfiles/staticfiles.json
-hace que {% static %} truene y la página entera da 500. La lista de chats no usa ese CSS,
-por eso sí cargaba. Ver usuarios/estaticos.py.
+Reproduce el 500 con DEBUG=False cuando falta un CSS en el manifiesto de collectstatic
+(ver usuarios/estaticos.py).
 """
 import json
 import shutil
@@ -36,8 +27,7 @@ class ChatConCuentasDeEjemploTests(TestCase):
     def setUp(self):
         cache.clear()
         self.addCleanup(cache.clear)
-        # datos_ejemplo solo corre con DEBUG=True (crea cuentas con contraseña conocida);
-        # las pruebas corren con DEBUG=False, así que se enciende solo para cargarlos.
+        # datos_ejemplo solo corre con DEBUG=True; se enciende solo para cargarlos.
         with override_settings(DEBUG=True):
             call_command('datos_ejemplo', stdout=StringIO())
         self.client.raise_request_exception = False  # un 500 se ve como 500, como en el navegador
@@ -69,8 +59,7 @@ class ChatConCuentasDeEjemploTests(TestCase):
             self.abrir_conversaciones()
 
     def test_modo_presentacion_con_staticfiles_desactualizado(self):
-        """El caso del error: DEBUG=False, almacenamiento con huella y un manifiesto de un
-        collectstatic VIEJO al que le falta css/chat-conversacion.css."""
+        """El caso del error: manifiesto viejo sin css/chat-conversacion.css."""
         carpeta = Path(tempfile.mkdtemp(prefix='physio-estaticos-'))
         self.addCleanup(shutil.rmtree, carpeta, ignore_errors=True)
         rutas = {ruta.replace('\\', '/'): ruta.replace('\\', '/')

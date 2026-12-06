@@ -1,11 +1,4 @@
-"""Pruebas de la evidencia con fotos al reportar a un usuario (RF-18).
-
-Reutiliza lo de Ayuda: forms_ayuda.ImagenesLimpiasField (limpiar_imagen), el modelo
-ImagenIncidencia (carpeta privada) y la vista imagen_incidencia (solo Soporte y el
-administrador). Soporte no ve los chats.
-
-Correr solo estas: python manage.py test usuarios.tests_reporte_evidencia --noinput
-"""
+"""Fotos de evidencia al reportar a un usuario (RF-18), con las mismas reglas que Ayuda."""
 import io
 import os
 import shutil
@@ -49,9 +42,7 @@ def foto(nombre='prueba.jpg', formato='JPEG', **extra):
 
 
 class EvidenciaBase(CarpetaTemporalMixin, TestCase):
-    """Ana (paciente) reporta a Luis (especialista verificado) con el que conversa.
-    Beto es otro paciente, Marta otra especialista; hay Soporte, Marketing y una
-    administradora."""
+    """Ana reporta a Luis; además Beto, Marta, Soporte, Marketing y una administradora."""
 
     def setUp(self):
         self.perfil = crear_especialista('luis', 'Luis', 'Pérez')
@@ -72,8 +63,7 @@ class EvidenciaBase(CarpetaTemporalMixin, TestCase):
 
     def tearDown(self):
         super().tearDown()
-        # CarpetaTemporalMixin solo vacía verificacion/ y fotos/: aquí también incidencias/,
-        # para que los archivos de una prueba no cuenten en la siguiente.
+        # CarpetaTemporalMixin no vacía incidencias/: aquí también.
         shutil.rmtree(os.path.join(self.carpeta, 'incidencias'), ignore_errors=True)
 
     def reportar(self, url=None, imagenes=(), usuario=None, **cambios):

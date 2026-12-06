@@ -1,35 +1,13 @@
-{% comment %}
-  Calendario completo de los próximos 28 días, con los cuatro estados de cada hora:
-  Libre, Elegido, Reservado y No atiende (docs/disenos/Calendario completo (Ver más horarios).png).
-  Lo usan "Reprogramar cita" del paciente y del especialista. "Agendar cita" tiene su
-  propia distribución (includes/calendario_agendar.html) con la misma lista de días.
-  Recibe:
-    calendario:        lista de días armada en la vista con armar_calendario() (ver views.py)
-    tiene_horario:     False si el especialista no ha publicado su horario
-    texto_sin_horario: aviso para ese caso
-    texto_boton:       texto del botón de la tarjeta (por defecto "Agendar cita")
-    guia:              True solo en Agendar cita: la leyenda explica cada estado y la
-                       tarjeta trae los pasos numerados (lo pidió el profesor)
-  Solo fechas, horas y la palabra "Reservado": nunca datos de pacientes ni de otras citas.
-  Ya no lleva el mes con flechas ni la fila de días que se deslizaba: aquí todos los
-  días se ven en lista, uno debajo de otro, y eso era repetir lo mismo.
-  Orden: leyenda (una sola vez), tarjeta "Elige un día y una hora" y la lista de días.
-  La tarjeta se queda pegada arriba mientras se baja (clase tarjeta-cita-fija en el CSS),
-  así que al elegir una hora no hace falta mover la página.
-  Sin JavaScript cada hora libre es un enlace normal (a Confirmar cita, o a
-  "Antes / Ahora" al reprogramar). Con js/calendario.js se puede elegir una hora
-  (Elegido) y la tarjeta muestra el horario y el botón. Sin sesión, la hora pasa por
-  Entrar con ?next= y regresa al mismo horario. La página que lo incluye carga
-  js/calendario.js (con includes/calendario_script.html) y, en {% block estilos %},
-  css/calendario.css (con includes/calendario_estilos.html).
-{% endcomment %}
+{# Calendario completo de 28 días (Libre, Elegido, Reservado, No atiende) para Reprogramar. #}
+{# Recibe calendario, tiene_horario, texto_sin_horario, texto_boton y guia. #}
+{# Nunca datos de pacientes ni de otras citas, solo "Reservado". #}
+{# Sin JavaScript cada hora libre es un enlace normal. #}
 <section class="calendario calendario-completo" id="calendario" data-calendario aria-labelledby="calendario-titulo">
   <h2 class="solo-lector" id="calendario-titulo">Horarios de los próximos 28 días</h2>
   {% if not tiene_horario %}
     <p class="perfil-vacio">{{ texto_sin_horario }}</p>
   {% else %}
     {% include 'includes/calendario_leyenda.html' with explicar=guia %}
-    {# Tarjeta con el horario elegido y el botón: debajo de la leyenda y pegada arriba al bajar #}
     {% include 'includes/barra_cita.html' with nota=True texto_boton=texto_boton fija=True pasos=guia %}
 
     {% include 'includes/calendario_dias.html' %}

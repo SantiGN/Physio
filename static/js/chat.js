@@ -1,30 +1,13 @@
-/*
- * Chat (RF-09): mensajes nuevos sin recargar y contador de caracteres.
- *
- * La plantilla chat/conversacion.html le pasa los datos con atributos data-
- * en la sección [data-chat] (nada fijo aquí):
- *   data-url-nuevos    ruta 'chat_nuevos' de ESTA conversación
- *   data-ultimo        número del último mensaje que ya se ve en la página
- *   data-nombre-otro   nombre de la otra persona (el JSON no trae nombres)
- *
- * Funcionamiento:
- * 1. Cada 1.5 segundos, SOLO mientras la página está visible, pregunta al
- *    servidor por los mensajes con número mayor a data-ultimo.
- * 2. Si hay nuevos, los agrega al final con la misma forma que las burbujas
- *    de la plantilla. Se arman con createElement y textContent: nunca se
- *    inserta HTML, así un mensaje con "<script>" se ve como texto.
- * 3. Si la pestaña se oculta, deja de preguntar; al volver, pregunta de inmediato.
- * 4. Si el servidor responde con error (por ejemplo, la sesión venció), deja
- *    de preguntar. js/sesion.js se encarga de avisar de la sesión.
- * Estas consultas NO renuevan la sesión (usuarios/middleware.py).
- * Sin JavaScript todo funciona: recargar la página muestra los mensajes nuevos.
- */
+/* Chat (RF-09): mensajes nuevos sin recargar y contador de caracteres.
+   Pregunta cada 1.5 s solo con la página visible y deja de preguntar si hay error (la
+   sesión la avisa sesion.js). Los mensajes se arman con createElement y textContent:
+   nunca se inserta HTML. Estas consultas no renuevan la sesión. */
 (function () {
   'use strict';
 
   var INTERVALO_MS = 1500;
 
-  // ----- Contador "900 / 1000" de la caja de texto: solo se ve desde data-desde -----
+  // Contador: solo se ve desde data-desde
   var contador = document.getElementById('contador-mensaje');
   if (contador) {
     var caja = document.getElementById(contador.dataset.campo);
@@ -40,9 +23,8 @@
     }
   }
 
-  // ----- Mensajes nuevos -----
   var seccion = document.querySelector('[data-chat]');
-  if (!seccion) return; // conversación nueva: todavía no hay nada que consultar
+  if (!seccion) return;
   var lista = seccion.querySelector('[data-mensajes]');
   var datos = seccion.dataset;
   var ultimo = parseInt(datos.ultimo, 10) || 0;
@@ -50,7 +32,6 @@
   var detenido = false;
   var consultando = false;
 
-  // Al abrir, la lista baja hasta el último mensaje
   lista.scrollTop = lista.scrollHeight;
 
   function estaAbajo() {
@@ -64,7 +45,7 @@
 
     var texto = document.createElement('p');
     texto.className = 'chat-burbuja-texto';
-    texto.textContent = mensaje.texto; // texto, nunca HTML (el CSS respeta los saltos de línea)
+    texto.textContent = mensaje.texto; // texto, nunca HTML
 
     var pie = document.createElement('p');
     pie.className = 'chat-burbuja-pie';
@@ -112,7 +93,7 @@
     fetch(url, { credentials: 'same-origin', cache: 'no-store',
                  headers: { 'Accept': 'application/json' } })
       .then(function (respuesta) {
-        // Error del servidor, o redirect (la sesión venció y manda a otra página): paramos
+        // Error o redirect (la sesión venció): se deja de preguntar
         if (!respuesta.ok || respuesta.redirected) {
           detener();
           return null;
@@ -124,13 +105,13 @@
         if (json) agregar(json);
         programar();
       })
-      // Sin internet por un momento (o respuesta que no es JSON): se intenta en la siguiente vuelta
+      // Sin internet o respuesta que no es JSON: se intenta en la siguiente vuelta
       .catch(function () { consultando = false; programar(); });
   }
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') {
-      consultar(); // al volver a la pestaña, pregunta de inmediato
+      consultar();
     } else {
       clearTimeout(temporizador);
     }

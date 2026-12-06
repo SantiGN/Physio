@@ -8,7 +8,7 @@
 {% block contenido %}
   <h1>Mi perfil y verificación</h1>
 
-  {# 1. Estado de verificación. Solo lo cambia el administrador. #}
+  {# Solo lo cambia el administrador #}
   {% if perfil.estado_verificacion == 'verificado' %}
     <div class="aviso aviso-verificado" role="status">
       <p><strong>Perfil verificado</strong></p>
@@ -19,7 +19,6 @@
       <p><strong>Tu perfil fue rechazado</strong></p>
       {% if perfil.motivo_rechazo %}
         <p>Esto es lo que debes corregir:</p>
-        {# linebreaksbr respeta los saltos de línea y escapa el HTML (no usamos |safe) #}
         <p>{{ perfil.motivo_rechazo|linebreaksbr }}</p>
       {% else %}
         <p>Revisa que tus datos estén completos y coincidan con tu cédula.</p>
@@ -33,10 +32,9 @@
     </div>
   {% endif %}
 
-  {# 2. Vista previa: siempre disponible, aunque todavía no esté verificado #}
   <div class="acciones acciones-perfil">
     <a class="boton boton-secundario" href="{{ url_vista_previa }}">Ver cómo me ven los pacientes</a>
-    {# El enlace al perfil público solo aparece si de verdad se ve en público #}
+    {# Solo si de verdad se ve en público #}
     {% if url_perfil_publico %}
       <a class="boton boton-contorno-claro" href="{{ url_perfil_publico }}">Ver mi perfil público</a>
     {% endif %}
@@ -45,22 +43,19 @@
     <p class="nota">Ver mi perfil público: estará disponible cuando se verifique tu cuenta.</p>
   {% endif %}
 
-  {# Desde 900 px: foto y datos profesionales a la izquierda; precios y ubicación a la derecha #}
   <div class="mi-perfil-rejilla">
   <div class="mi-perfil-foto">
-  {# 3. Foto de perfil (si no hay, se muestran las iniciales) #}
   <h2 class="subtitulo" id="foto">Foto de perfil</h2>
   <div class="foto-edicion" data-foto-edicion>
-    {# El cuadro: js/foto-perfil.js pone aquí la vista previa antes de guardar #}
+    {# js/foto-perfil.js pone aquí la vista previa antes de guardar #}
     <div class="foto-cuadro" data-foto-cuadro>
       {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
     </div>
     <div class="foto-edicion-acciones">
-      {# multipart/form-data es necesario para poder enviar archivos #}
       <form method="post" action="{% url 'subir_foto' %}" enctype="multipart/form-data"
             class="foto-formulario" data-foto-form data-tiene-foto="{% if perfil.foto %}si{% else %}no{% endif %}" novalidate>
         {% csrf_token %}
-        {# El campo nativo queda fuera de vista; "Cambiar foto" es su etiqueta y se usa con Tab, Enter o Espacio #}
+        {# El campo nativo queda fuera de vista; "Cambiar foto" es su etiqueta y funciona con teclado #}
         <input type="file" name="{{ foto_form.foto.html_name }}" id="{{ foto_form.foto.id_for_label }}"
                class="foto-input" accept="image/jpeg,image/png" data-foto-input
                aria-describedby="{{ foto_form.foto.auto_id }}_helptext">
@@ -80,8 +75,7 @@
   </div>
   </div>
 
-  {# 4. Datos profesionales: el mismo PerfilEspecialistaForm que antes estaba en Mi cuenta #}
-  {# El <form> no tiene caja propia (display: contents): sus dos grupos y el botón son celdas de la rejilla #}
+  {# display: contents: sus grupos y el botón son celdas de la rejilla #}
   <form method="post" class="formulario formulario-compacto" novalidate>
     {% csrf_token %}
     <div class="grupo-formulario mi-perfil-datos">
@@ -95,7 +89,6 @@
 
     <div class="grupo-formulario mi-perfil-lado">
     <h2 class="subtitulo">Precios</h2>
-    {# Mínimo y máximo lado a lado: ocupan una fila en lugar de dos #}
     <div class="fila-campos">
       {% include 'includes/campo.html' with campo=perfil_form.precio_min %}
       {% include 'includes/campo.html' with campo=perfil_form.precio_max %}
@@ -112,8 +105,7 @@
   </form>
   </div>{# /mi-perfil-rejilla #}
 
-  {# 5. Documentos (RF-04). La vista decide qué se muestra: #}
-  {#    verificado -> sin formulario; en revisión -> aviso; si no -> formulario. #}
+  {# Verificado: sin formulario; en revisión: aviso; si no: formulario. #}
   <h2 class="subtitulo" id="documentos">Documentos para la verificación</h2>
   {% if perfil.estado_verificacion == 'verificado' %}
     <p class="nota">Tus documentos ya fueron revisados y tu cuenta está verificada.</p>
@@ -124,7 +116,6 @@
   {% elif documentos_form %}
     <p class="nota">Envía tu número de cédula y fotos claras de tu título y de tu cédula.
       Solo las ve el equipo de administración.</p>
-    {# multipart/form-data es necesario para poder enviar archivos #}
     <form method="post" action="{% url 'enviar_documentos' %}" enctype="multipart/form-data"
           class="formulario formulario-angosto" novalidate>
       {% csrf_token %}
@@ -136,7 +127,6 @@
     </form>
   {% endif %}
 
-  {# 6. Mis reseñas (solo lectura): las mismas que ven los pacientes en tu perfil #}
   <div class="mi-perfil-resenas">
     {% include 'includes/resenas.html' with titulo='Mis reseñas' %}
   </div>

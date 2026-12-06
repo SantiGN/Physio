@@ -1,18 +1,6 @@
-{% comment %}
-  Cuadro del mes del calendario corto (perfil del especialista).
-  Se abre al tocar el título "Horarios del <día>". Es un <dialog>: con showModal()
-  el foco se queda dentro, Esc lo cierra y lo de atrás no se puede tocar.
-  Se cierra también con la X o tocando fuera (js/calendario.js).
-  Sin JavaScript nunca se abre: el título es un enlace a "Ver más horarios".
-
-  Recibe meses (views.meses_del_calendario). Los estados vienen del servidor:
-    libre       se puede elegir (botón)
-    lleno       atiende, pero sin horas libres (borde punteado, como "Reservado")
-    no-atiende  diagonales, como "No atiende"
-    fuera       fuera de los próximos 28 días (sin fondo ni borde)
-  Los días que no se pueden elegir NO son botones. Cada día dice su estado a los
-  lectores de pantalla; a la vista lo distingue la forma, no solo el color.
-{% endcomment %}
+{# Cuadro del mes del perfil en un <dialog> (foco dentro, Esc lo cierra). Sin JavaScript #}
+{# nunca se abre: el título es un enlace a "Ver más horarios". Solo los días libres son #}
+{# botones; cada estado se distingue por forma y texto, no solo color. #}
 <dialog class="dialogo-mes" data-dialogo-mes aria-labelledby="dialogo-mes-titulo">
   <div class="dialogo-mes-caja">
     <div class="dialogo-mes-cabecera">

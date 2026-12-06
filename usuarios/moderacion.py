@@ -1,21 +1,13 @@
 """Acciones del administrador sobre un reporte de usuario escalado (RF-18).
 
-Desde el detalle de un reporte escalado en el panel interno, el administrador elige:
-- Ocultar perfil (solo especialistas): sale de la búsqueda, su perfil público da 404
-  y no se le agenda. Su cuenta sigue activa: puede iniciar sesión.
-- Suspender cuenta: se desactiva y se cancelan sus citas futuras avisando a la otra
-  persona (citas.cancelar_por_suspension).
-- Quitar foto: se borra la foto del disco y vuelven las iniciales.
-- No hacer nada: se cierra el reporte sin cambios.
+- Ocultar perfil (solo especialistas): fuera de la búsqueda y sin citas; puede entrar.
+- Suspender: desactiva la cuenta y cancela sus citas futuras avisando a la otra persona.
+- Quitar foto: se borra del disco.
+- No hacer nada: se cierra sin cambios.
 
-Reglas (las revisa revisar(), también dentro de la transacción de aplicar()):
-- Solo reportes de usuario ESCALADOS. Nunca sobre un administrador.
-- Motivo obligatorio. Se guarda con quién decidió y cuándo (AccionModeracion).
-- La incidencia queda RESUELTA con Incidencia.cambiar_estado, así salen los avisos que
-  ya existen (a quien reportó y a la cuenta de Soporte que la escaló).
-- Ocultar y suspender se revierten desde el panel (revertir()). Quitar la foto no.
-- Ocultar, suspender y quitar foto mandan un correo a la persona afectada con el motivo.
-  El correo NUNCA dice quién reportó ni que hubo un reporte.
+Solo reportes escalados, nunca sobre un administrador, con motivo obligatorio. La
+incidencia queda resuelta con cambiar_estado. Ocultar y suspender se revierten. El
+correo a la persona afectada nunca dice quién reportó ni que hubo un reporte.
 """
 import logging
 
@@ -34,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 Accion = AccionModeracion.Accion
 
-# Cómo se llama cada acción en el registro de auditoría (usuarios/auditoria.py)
 AUDITORIA_DE = {
     Accion.OCULTAR_PERFIL: auditoria.Accion.OCULTAR_PERFIL,
     Accion.SUSPENDER: auditoria.Accion.SUSPENDER,
@@ -46,7 +37,7 @@ AUDITORIA_REVERTIR = {
     Accion.SUSPENDER: auditoria.Accion.REVERTIR_SUSPENSION,
 }
 
-# Lista cerrada: el valor de la dirección (…/accion/<esto>/) -> acción. Otro valor da 404.
+# Lista cerrada: otro valor en la dirección da 404.
 ACCIONES = {
     'ocultar-perfil': Accion.OCULTAR_PERFIL,
     'suspender': Accion.SUSPENDER,
@@ -55,7 +46,6 @@ ACCIONES = {
 }
 DIRECCION_DE = {accion: clave for clave, accion in ACCIONES.items()}
 
-# Textos de la pantalla de confirmación y del panel de acciones
 TEXTOS = {
     Accion.OCULTAR_PERFIL: {
         'boton': 'Ocultar perfil',
@@ -83,7 +73,7 @@ TEXTOS = {
     },
 }
 
-# Texto del correo (qué se hizo y qué significa). No menciona reportes.
+# No menciona reportes.
 MEDIDAS = {
     Accion.OCULTAR_PERFIL: (
         'Ocultamos tu perfil',
@@ -104,8 +94,7 @@ class NoSePuede(Exception):
 
 
 class MotivoModeracionForm(forms.Form):
-    """Solo el motivo, obligatorio. Es el único campo que se acepta del formulario:
-    a quién y qué acción lo decide el servidor."""
+    """Solo el motivo: a quién y qué acción lo decide el servidor."""
 
     motivo = forms.CharField(
         label='Motivo', strip=True, min_length=10, max_length=AccionModeracion.MAX_MOTIVO,
@@ -114,9 +103,9 @@ class MotivoModeracionForm(forms.Form):
                         'min_length': 'Explica el motivo con al menos 10 caracteres.'})
 
 
-# ===== Quitar foto desde el panel (sin reporte): motivo obligatorio =====
+# Quitar foto desde el panel sin reporte
 
-# Lista cerrada de motivos. El texto es lo que lee el especialista en su aviso.
+# El texto es lo que lee el especialista en su aviso.
 OTRO = 'otro'
 MOTIVOS_FOTO = (
     ('ofensiva', 'Lenguaje o imagen ofensiva'),
@@ -129,8 +118,7 @@ MIN_DETALLE_FOTO = 10
 
 
 class MotivoQuitarFotoForm(forms.Form):
-    """Motivo para quitar una foto de perfil. Solo estos dos campos: a quién se le quita
-    lo decide el servidor. El texto libre solo se pide (y solo se usa) con "Otro"."""
+    """Motivo para quitar una foto. A quién se le quita lo decide el servidor."""
 
     motivo = forms.ChoiceField(
         label='Motivo', choices=MOTIVOS_FOTO, widget=forms.RadioSelect,
@@ -148,12 +136,12 @@ class MotivoQuitarFotoForm(forms.Form):
                 self.add_error('detalle', f'Si eliges "Otro", explica el motivo con al menos '
                                           f'{MIN_DETALLE_FOTO} caracteres.')
         else:
-            datos['detalle'] = ''  # con un motivo de la lista no se guarda texto libre
+            datos['detalle'] = ''
         return datos
 
 
 def texto_motivo_foto(motivo, detalle=''):
-    """Lo que lee el especialista: el texto de la lista o, con "Otro", lo que se escribió."""
+    """El texto de la lista o, con "Otro", lo que se escribió."""
     if motivo == OTRO:
         return detalle.strip().rstrip('.')
     return dict(MOTIVOS_FOTO)[motivo]
@@ -169,10 +157,7 @@ def perfil_de(usuario):
 
 
 def revisar(incidencia, accion):
-    """Devuelve (afectado, perfil) o lanza NoSePuede con la razón.
-
-    `incidencia` debe venir ya actualizada (dentro de la transacción, apartada).
-    """
+    """Devuelve (afectado, perfil) o lanza NoSePuede. `incidencia` ya viene apartada."""
     if incidencia.tipo != Incidencia.Tipo.REPORTE_USUARIO:
         raise NoSePuede('Solo se actúa sobre reportes de usuario.')
     if incidencia.estado != Incidencia.Estado.ESCALADA:
@@ -198,7 +183,7 @@ def revisar(incidencia, accion):
 
 
 def opciones(incidencia):
-    """Las cuatro acciones para el panel, cada una con si está disponible y, si no, por qué."""
+    """Las cuatro acciones para el panel, con si están disponibles y por qué no."""
     resultado = []
     for clave, accion in ACCIONES.items():
         try:
@@ -212,11 +197,9 @@ def opciones(incidencia):
 
 
 def aplicar(incidencia_pk, accion, admin, motivo):
-    """Hace la acción, la registra y marca el reporte como resuelto. Devuelve el registro.
+    """Hace la acción, la registra y resuelve el reporte, todo en una transacción.
 
-    Todo en una transacción: si algo falla no queda nada a medias. Aparta (select_for_update)
-    la incidencia: si dos administradores actúan a la vez, el segundo ve el reporte ya resuelto.
-    Quién actúa (admin) debe ser el Administrador: la vista lo comprueba antes.
+    Aparta la incidencia: si dos administradores actúan a la vez, el segundo la ve resuelta.
     """
     with transaction.atomic():
         incidencia = (Incidencia.objects.select_for_update()
@@ -246,21 +229,11 @@ def aplicar(incidencia_pk, accion, admin, motivo):
 
 
 def quitar_foto_de_perfil(perfil_pk, admin, motivo, detalle=''):
-    """Quitar la foto de un perfil desde el panel, sin que haya un reporte
-    (botón del detalle del perfil y acción de la lista, en usuarios/admin.py).
+    """Quita la foto de un perfil desde el panel, sin reporte. True si la quitó.
 
-    Igual que "Quitar foto" de un reporte: el campo queda vacío (el perfil vuelve a
-    mostrar las iniciales) y el archivo se borra de la carpeta privada cuando la base
-    confirma el cambio (on_commit: si algo falla, la foto no se pierde). Queda en el
-    registro de auditoría (quién y cuándo, nunca la imagen ni el motivo: decisión del
-    equipo, la auditoría no cambia), que también se copia al registro de seguridad.
-    Aparta el perfil (select_for_update): si dos administradores la quitan a la vez, el
-    segundo ya no encuentra foto.
-    motivo: una clave de MOTIVOS_FOTO (ya revisada con MotivoQuitarFotoForm); detalle:
-    el texto libre de "Otro". Al especialista le llega el aviso "Foto de perfil
-    retirada" con el motivo y un enlace a Mi perfil, en la misma transacción.
-    Devuelve True si la quitó y False si el perfil ya no tenía foto.
-    La vista revisa antes que `admin` sea el Administrador con el doble factor verificado.
+    El archivo se borra con on_commit para no perderlo si algo falla. Queda en auditoría
+    (sin imagen ni motivo) y el especialista recibe el aviso con el motivo. Aparta el perfil
+    para que dos administradores no la quiten a la vez.
     """
     texto = texto_motivo_foto(motivo, detalle)
     with transaction.atomic():
@@ -278,11 +251,9 @@ def quitar_foto_de_perfil(perfil_pk, admin, motivo, detalle=''):
 
 
 def avisar_por_correo(registro):
-    """Correo a la persona afectada con el motivo. Devuelve True si se mandó.
+    """Correo a la persona afectada con el motivo. True si se mandó.
 
-    No se manda al "no hacer nada", ni si la cuenta ya no existe o no tiene correo.
-    Si el correo falla, no se deshace la acción (queda en el registro de errores).
-    El correo no dice quién reportó ni que hubo un reporte.
+    Si falla no se deshace la acción. Nunca dice quién reportó ni que hubo un reporte.
     """
     afectado = registro.afectado
     if registro.accion == Accion.NADA or afectado is None or not afectado.email:
@@ -294,7 +265,7 @@ def avisar_por_correo(registro):
         send_mail(
             subject=render_to_string('moderacion/correo_asunto.txt', contexto).strip(),
             message=render_to_string('moderacion/correo.txt', contexto),
-            from_email=None,  # usa DEFAULT_FROM_EMAIL
+            from_email=None,
             recipient_list=[afectado.email],
         )
     except Exception:
@@ -304,10 +275,7 @@ def avisar_por_correo(registro):
 
 
 def revertir(registro_pk, admin):
-    """Deshace ocultar perfil o suspender cuenta y lo anota. Devuelve el registro.
-
-    Las citas que se cancelaron al suspender NO se restauran. Quitar la foto no se revierte.
-    """
+    """Deshace ocultar o suspender y lo anota. Las citas canceladas no se restauran."""
     with transaction.atomic():
         registro = (AccionModeracion.objects.select_for_update()
                     .select_related('afectado').get(pk=registro_pk))
@@ -329,8 +297,7 @@ def revertir(registro_pk, admin):
 
 
 def cerrar_suspensiones(usuario, admin):
-    """Si el administrador reactiva la cuenta desde Usuarios, la suspensión que seguía
-    abierta en el registro queda como revertida (quién y cuándo)."""
+    """Al reactivar la cuenta desde Usuarios, la suspensión abierta queda como revertida."""
     return AccionModeracion.objects.filter(
         afectado=usuario, accion=Accion.SUSPENDER, revertida_en__isnull=True,
     ).update(revertida_por=admin, revertida_en=timezone.now())

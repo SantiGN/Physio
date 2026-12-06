@@ -3,8 +3,7 @@
 {% block titulo %}{{ titulo }}{% endblock %}
 
 {% block contenido %}
-  {# Pestañas: cada una es un enlace a su propia dirección. Llevan el origen (?desde=) #}
-  {# para que "Regresar" siga volviendo a la página desde donde se abrió. #}
+  {# Llevan ?desde= para que "Regresar" siga volviendo al origen. #}
   <nav class="pestanas" aria-label="Documentos legales">
     <a class="pestana" href="{% url 'terminos' %}{{ consulta_desde }}"
        {% if pestana == 'terminos' %}aria-current="page"{% endif %}>Términos y condiciones</a>
@@ -15,7 +14,7 @@
   <h1 class="legal-titulo">{{ titulo }}</h1>
   <p class="etiqueta-fecha">Última actualización: {{ ultima_actualizacion }}</p>
 
-  {# Caja blanca con desplazamiento interno; tabindex permite moverla con el teclado #}
+  {# tabindex permite desplazarla con el teclado #}
   <section class="caja-legal" tabindex="0" aria-label="Texto de {{ titulo }}">
     {% for clausula in clausulas %}
       <h2>{{ forloop.counter }}. {{ clausula.titulo }}</h2>
@@ -28,5 +27,5 @@
 
 {% block ayuda %}{% endblock %}
 
-{# Aquí no va el pie oscuro con Ayuda: estos textos se leen a mitad del registro y su pantalla no lleva Ayuda #}
+{# Sin el pie de Ayuda: estos textos se leen a mitad del registro #}
 {% block pie_global %}{% endblock %}

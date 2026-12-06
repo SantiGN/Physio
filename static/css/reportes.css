@@ -1,7 +1,4 @@
-/*
- * Reportar usuario (RF-18): formulario, botón "!" del chat y menú "⋯" del perfil.
- * Archivo propio para no tocar estilos.css ni chat.css. Usa los colores de :root.
- */
+/* Reportar usuario (RF-18): formulario, botón "!" del chat y menú del perfil. */
 
 /* ===== Formulario: motivos (botones de opción) ===== */
 .reporte-motivos { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -19,7 +16,7 @@
   cursor: pointer;
 }
 .reporte-motivo input { width: 20px; height: 20px; margin: 0; accent-color: var(--oscuro); flex-shrink: 0; }
-/* Elegido: borde grueso además del círculo marcado (no solo color) */
+/* Borde grueso además del círculo marcado: no solo color */
 .reporte-motivo:has(input:checked) { border: 3px solid var(--oscuro); font-weight: 600; }
 .reporte-motivo:focus-within { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
 
@@ -41,10 +38,9 @@
 .boton-icono:active { transform: translateY(1px); }
 .boton-icono:focus-visible { outline: 3px solid var(--azul-claro); outline-offset: 2px; }
 
-/* Botón "!" en la cabecera del chat: a la derecha */
 .chat-cabecera .boton-reportar { margin-left: auto; }
 
-/* ===== Menú "⋯" del perfil público (details/summary: funciona sin JavaScript) ===== */
+/* Menú del perfil (details/summary: funciona sin JavaScript) */
 .pantalla-titulo .menu-perfil { margin-left: auto; }
 .menu-perfil { position: relative; }
 .menu-perfil summary::-webkit-details-marker { display: none; }

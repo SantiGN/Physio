@@ -1,12 +1,7 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  "Proponer cambios" (especialista, sobre un código propuesto) y "Enviar otra
-  propuesta" (Marketing, sobre una contrapropuesta). La vista ya revisó que el
-  código sea de esta persona y que se pueda negociar.
-  El formulario empieza con los términos actuales; hay que cambiar al menos uno.
-  POST con token CSRF. Todo el texto se escapa.
-{% endcomment %}
+{# La vista ya revisó que el código sea de esta persona y se pueda negociar. Hay que #}
+{# cambiar al menos un término. #}
 
 {% block titulo %}{{ titulo }}{% endblock %}
 

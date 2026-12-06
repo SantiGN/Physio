@@ -1,8 +1,5 @@
 {% extends 'errores/base_error.html' %}
-{% comment %}
-  Petición inválida (dominio desconocido, formulario demasiado grande...).
-  Se dibuja sin sesión (views.pagina_de_error): no muestra el motivo técnico.
-{% endcomment %}
+{# Se dibuja sin sesión (views.pagina_de_error) y no muestra el motivo técnico. #}
 
 {% block titulo %}Error 400{% endblock %}
 {% block codigo %}400{% endblock %}

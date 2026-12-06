@@ -1,12 +1,6 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Detalle de una incidencia para Soporte: datos, imágenes (por la vista protegida
-  imagen_incidencia), historial de notas y los dos formularios:
-  "Cambiar estado" (en atención / resuelta, con nota) y "Escalar al administrador".
-  Si ya está escalada o resuelta, Soporte solo la consulta.
-  Todo lo que escribió la persona sale escapado (nunca |safe).
-{% endcomment %}
+{# Si está escalada o resuelta, Soporte solo la consulta. Todo sale escapado. #}
 
 {% block titulo %}Incidencia {{ incidencia.folio }}{% endblock %}
 
@@ -34,10 +28,7 @@
     {% endif %}
   </dl>
 
-  {% comment %}
-    Reporte desde un chat: Soporte NO ve los mensajes (CLAUDE.md). Solo sabe que viene
-    de un chat; si hace falta revisarlo, la escala y el Administrador lo consulta.
-  {% endcomment %}
+  {# Soporte no ve los mensajes del chat; si hace falta, la escala al administrador. #}
   {% if incidencia.origen_reporte == 'chat' %}
     <div class="aviso" role="note">
       <p><strong>Viene de un chat.</strong> Soporte no tiene acceso a los mensajes. Si necesitas que se revise la conversación, escala esta incidencia al administrador.</p>

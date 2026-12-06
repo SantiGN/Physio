@@ -1,7 +1,4 @@
-"""Pruebas de "Reportar usuario" (RF-18).
-
-Correr solo estas: python manage.py test usuarios.tests_reportes --noinput
-"""
+"""Pruebas de "Reportar usuario" (RF-18)."""
 import re
 from datetime import timedelta
 
@@ -39,8 +36,7 @@ def datos(motivo=ACOSO, descripcion='Me escribió insultos.'):
 
 
 class ReportesBase(TestCase):
-    """Ana (paciente) conversa con Luis (especialista). Beto es otro paciente,
-    Marta otra especialista; además hay Soporte y una administradora."""
+    """Ana y Luis conversan; además Beto, Marta, Soporte y una administradora."""
 
     def setUp(self):
         self.luis = crear_especialista('luis_fisio', 'Luis', 'Pérez')
@@ -314,8 +310,7 @@ class ConfirmacionTests(ReportesBase):
         self.assertNotIn(folio, respuesta.content.decode())
 
     def test_regresar_usa_una_lista_cerrada(self):
-        """Lo que haya en la sesión solo puede llevar al chat propio, a un perfil
-        público o al inicio. Nunca a una dirección escrita por alguien."""
+        """Lo de la sesión solo lleva al chat propio, a un perfil público o al inicio."""
         ajena = Conversacion.objects.create(paciente=self.beto, especialista=self.marta.usuario)
         pendiente = crear_especialista('pepe', 'Pepe', 'Gil',
                                        estado=PerfilEspecialista.Verificacion.PENDIENTE)

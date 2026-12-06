@@ -1,6 +1,4 @@
-// Botón "Filtros": abre y cierra el panel de filtros.
 // Sin JavaScript el botón no se ve y el panel queda abierto.
-// El panel empieza abierto solo si ya hay filtros activos (data-abierto="1").
 (function () {
   'use strict';
 

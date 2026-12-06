@@ -1,5 +1,4 @@
-// Botón con icono de ojo para mostrar u ocultar la contraseña.
-// El botón empieza oculto: solo aparece si el navegador tiene JavaScript.
+// El botón empieza oculto: solo aparece si hay JavaScript.
 document.querySelectorAll('[data-mostrar-contrasena]').forEach(function (boton) {
   var campo = document.getElementById(boton.dataset.mostrarContrasena);
   if (!campo) return;
@@ -8,7 +7,7 @@ document.querySelectorAll('[data-mostrar-contrasena]').forEach(function (boton) 
 
   boton.hidden = false;
   boton.addEventListener('click', function () {
-    var ahoraVisible = campo.type === 'password'; // estaba oculta: la mostramos
+    var ahoraVisible = campo.type === 'password';
     campo.type = ahoraVisible ? 'text' : 'password';
     iconoMostrar.hidden = ahoraVisible;
     iconoOcultar.hidden = !ahoraVisible;

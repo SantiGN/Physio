@@ -1,8 +1,4 @@
-"""Pruebas de Ayuda (menú, Olvidé mi usuario, incidencias) y del panel de Soporte.
-
-Están en su propio archivo para no chocar con usuarios/tests.py.
-Ejecutar solo estas:  python manage.py test usuarios.tests_ayuda --noinput
-"""
+"""Pruebas de Ayuda y del panel de Soporte."""
 import io
 import os
 import re
@@ -116,8 +112,7 @@ class MenuAyudaTests(AyudaBase):
 # ===== Botón "Regresar" de las pantallas a las que se llega desde Ayuda =====
 
 class RegresarDesdeAyudaTests(AyudaBase):
-    """"Regresar" vuelve a la pantalla de origen. En "Restablecer tu contraseña"
-    el origen viene en ?desde= y solo se aceptan 'ayuda' y 'entrar'."""
+    """"Regresar" vuelve al origen; ?desde= solo acepta 'ayuda' y 'entrar'."""
 
     url_recuperar = reverse('recuperar_contrasena')
 
@@ -316,8 +311,7 @@ class ReportarIncidenciaTests(AyudaBase):
             self.assertRegex(guardada.archivo.name, r'^incidencias/[0-9a-f]{32}\.(jpg|png)$')
             self.assertNotIn('mi-cara', guardada.archivo.name)
         self.assertEqual(len(self.archivos_guardados()), 3)
-        # La foto se re-guardó sin metadatos (EXIF con GPS). En el disco está cifrada:
-        # se abre con el almacén, que la descifra en memoria.
+        # Re-guardada sin EXIF; en el disco está cifrada y el almacén la descifra en memoria.
         archivo = imagenes[0].archivo
         with Image.open(archivo.storage.open(archivo.name)) as abierta:
             self.assertFalse(abierta.getexif())

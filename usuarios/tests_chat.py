@@ -1,7 +1,4 @@
-"""Pruebas del chat (RF-09): conversaciones y mensajes.
-
-Correr solo estas: python manage.py test usuarios.tests_chat --noinput
-"""
+"""Pruebas del chat (RF-09)."""
 import time
 from datetime import timedelta
 from io import StringIO
@@ -48,9 +45,7 @@ def crear_mensaje(conversacion, remitente, texto='Hola', leido=False):
 
 
 class ChatBase(TestCase):
-    """Ana (paciente) ya conversa con Luis (especialista verificado).
-    Beto es otro paciente y Marta otra especialista. Soporte y una administradora
-    (rol admin y superusuaria) no participan."""
+    """Ana y Luis ya conversan; Beto, Marta, Soporte y la administradora no participan."""
 
     def setUp(self):
         self.luis = crear_especialista('luis_fisio', 'Luis', 'Pérez')
@@ -699,8 +694,7 @@ def href_regresar(respuesta):
 
 
 class RegresarDeLaConversacionTests(ChatBase):
-    """Desde "¡Escríbeme!" del perfil, Regresar vuelve a ese perfil; desde la lista
-    del chat (o con cualquier otro ?desde=), a /chat/."""
+    """Desde "¡Escríbeme!" Regresar vuelve al perfil; desde la lista, a /chat/."""
 
     def setUp(self):
         super().setUp()

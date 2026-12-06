@@ -1,8 +1,4 @@
-"""Pruebas del Administrador (todo en el panel interno, con el recuadro "Pendientes"), del admin de django-axes, de la versión
-de los CSS y JS y de los cambios del menú (Chat (N), Marketing).
-
-Correr solo estas: python manage.py test usuarios.tests_admin --noinput
-"""
+"""Pruebas del administrador en el panel, del admin de axes, de la versión de estáticos y del menú."""
 import re
 from html import unescape
 from datetime import timedelta
@@ -30,12 +26,7 @@ VERIFICADO = PerfilEspecialista.Verificacion.VERIFICADO
 
 
 def codigo_negado(usuario, codigo):
-    """Código que recibe `usuario` al abrir una página de la app que no le toca.
-
-    Lo usan también las pruebas de otros archivos (chat, soporte, promociones...).
-    El administrador (es_administrador) no recibe 403 ni 404: la app lo manda a la
-    portada del panel interno (302). A dónde lo manda lo revisa RedireccionAlPanelTests.
-    """
+    """Código que recibe `usuario` en una página que no le toca (el administrador: 302 al panel)."""
     return 302 if usuario.es_administrador else codigo
 
 
@@ -55,8 +46,7 @@ def crear_especialista(usuario, estado=VERIFICADO):
 
 
 class AdminBase(TestCase):
-    """Una administradora "de verdad" (rol admin + staff + superusuaria), una cuenta
-    hecha con createsuperuser (rol paciente por defecto) y una cuenta de cada rol."""
+    """Administradora, cuenta de createsuperuser (rol paciente) y una cuenta de cada rol."""
 
     def setUp(self):
         self.admin = crear_usuario('jefa', Usuario.Rol.ADMIN, is_staff=True, is_superuser=True)
@@ -235,8 +225,7 @@ class RedireccionAlPanelTests(AdminBase):
 
 
 class PendientesPanelTests(AdminBase):
-    """Recuadro "Pendientes" en la portada del panel: cuenta lo que debe y enlaza
-    a la lista ya filtrada."""
+    """Recuadro "Pendientes": cuenta lo que debe y enlaza a la lista filtrada."""
 
     def setUp(self):
         super().setUp()
@@ -370,8 +359,7 @@ class PendientesPanelTests(AdminBase):
 # ===== 2. Admin de django-axes sin date_hierarchy =====
 
 class AxesAdminTests(TestCase):
-    """Las listas de axes abren aunque MariaDB no tenga las tablas de zonas horarias:
-    ya no usan date_hierarchy (que pedía CONVERT_TZ)."""
+    """Las listas de axes abren sin date_hierarchy (que pedía CONVERT_TZ)."""
 
     def setUp(self):
         self.admin = crear_usuario('jefa', Usuario.Rol.ADMIN, is_staff=True, is_superuser=True)
@@ -625,11 +613,7 @@ class RegresarPanelBase(AdminBase):
                                          args=[self.solicitud.pk])
 
     def boton(self, url, origen=None):
-        """La etiqueta <a> del botón "Regresar" de `url` (None si no hay botón).
-
-        origen: la página anterior (encabezado Referer). El servidor ya no lo usa:
-        el "atrás" lo decide js/panel-regresar.js con document.referrer.
-        """
+        """La etiqueta <a> de "Regresar" en `url` (None si no hay). origen: el Referer."""
         extra = {'HTTP_REFERER': origen} if origen is not None else {}
         respuesta = self.client.get(url, **extra)
         self.assertEqual(respuesta.status_code, 200)
@@ -669,8 +653,7 @@ class BotonRegresarTests(RegresarPanelBase):
                 self.assertIsNotNone(self.regresar(url))
 
     def test_datos_para_el_javascript(self):
-        """El JS solo usa "atrás" si la página anterior empieza con data-panel y no
-        es entrar o salir del panel (data-excluir)."""
+        """El JS solo usa "atrás" si la página anterior es del panel y no es entrar ni salir."""
         boton = self.boton(self.detalle_incidencia)
         self.assertIn('data-panel-regresar', boton)
         self.assertIn(f'data-panel="{self.panel}"', boton)
@@ -743,8 +726,7 @@ class BotonRegresarTests(RegresarPanelBase):
 
 
 class RecienEnviadoTests(RegresarPanelBase):
-    """Después de guardar o de una acción, "Regresar" no vuelve al formulario enviado:
-    la página a la que se llega lleva data-recien-enviado (el JS usa el respaldo)."""
+    """Tras guardar, la página lleva data-recien-enviado para no volver al formulario."""
 
     def recien_enviado(self, url):
         boton = self.boton(url)

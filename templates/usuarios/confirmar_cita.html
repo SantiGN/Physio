@@ -1,14 +1,7 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Confirmar cita (RF-08, CU-09). Solo llega aquí un paciente con un horario libre real.
-  Del especialista se muestran solo datos públicos del perfil: nunca correo ni usuario.
-  "Confirmar cita" manda POST (con token CSRF) y el servidor vuelve a revisar todo.
-  "Código de descuento" es opcional (RF-20). Si no vale, la vista vuelve a mostrar
-  esta pantalla con el aviso debajo del campo y no guarda nada.
-  "Aplicar código" (accion=aplicar) solo revisa el código (cuenta como intento) y
-  muestra su beneficio, a quién va dirigido y su vigencia, sin guardar la cita.
-{% endcomment %}
+{# Del especialista solo datos públicos. "Confirmar cita" y "Aplicar código" se revisan #}
+{# en el servidor; aplicar no guarda la cita pero cuenta como intento. #}
 
 {% block titulo %}Confirmar cita{% endblock %}
 
@@ -26,7 +19,6 @@
     <dl class="cita-datos">
       <div><dt>Especialista</dt><dd>{{ usuario.get_full_name }}</dd></div>
       <div><dt>Especialidad</dt><dd>{{ perfil.especialidad }}</dd></div>
-      {# lower: "lunes 30 de noviembre"; |time:"G:i" -> 9:00 (sin cero al inicio) #}
       <div><dt>Día</dt><dd class="cita-dia">{{ fecha|date:"l j \d\e F"|lower }}</dd></div>
       <div><dt>Hora</dt><dd>{{ hora|time:"G:i" }} (dura una hora)</dd></div>
       <div><dt>Consultorio</dt><dd>{{ perfil.direccion }}{% if perfil.ubicacion %}, {{ perfil.ubicacion }}{% endif %}</dd></div>
@@ -46,7 +38,7 @@
       <input type="hidden" name="hora" value="{{ hora_iso }}">
       <div class="formulario">
         {% include 'includes/campo.html' with campo=form.codigo %}
-        {# Va primero: al pulsar Enter en el campo, se aplica el código (no se confirma) #}
+        {# Va primero: al pulsar Enter en el campo, se aplica el código y no se confirma #}
         <button type="submit" name="accion" value="aplicar" class="boton boton-secundario">Aplicar código</button>
         {% if codigo_aplicado %}
           <div class="aviso codigo-aplicado" role="status" id="codigo-aplicado">
@@ -58,7 +50,6 @@
         <button type="submit" class="boton boton-principal">Confirmar cita</button>
       </div>
     </form>
-    {# Cancelar: no guarda nada y vuelve al calendario de este especialista #}
     <a class="boton boton-secundario" href="{{ url_agendar }}">Cancelar</a>
   </div>
   {% endwith %}

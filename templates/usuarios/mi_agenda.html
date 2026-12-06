@@ -1,19 +1,12 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Mi agenda (RF-14, CU-16), según docs/disenos/Mi horario (especialista).png.
-  Solo el especialista, y solo ve sus propios horarios.
-  Si no está verificado, solo se muestra un aviso (RF-14 depende de RF-05).
-  Una tarjeta por día. La que se está editando va ABIERTA y resaltada (azul claro, con
-  "Editando"); las demás van CERRADAS, con el resumen de sus horas o "No atiende".
-  Tocar una tarjeta cerrada es un enlace (?dia=): funciona sin JavaScript.
-{% endcomment %}
+{# Solo los horarios propios; sin verificación solo un aviso (RF-14 depende de RF-05). #}
+{# Las tarjetas se abren con enlaces (?dia=), sin JavaScript. #}
 
 {% block titulo %}Mi agenda{% endblock %}
 
 {% block contenido %}
   <h1>Mi agenda</h1>
-  {# Las solicitudes y citas viven en su propia pestaña del menú #}
   <p class="nota"><a class="enlace-ver-citas" href="{% url 'citas_especialista' %}">Ver mis citas</a></p>
 
   <h2 class="subtitulo">Horario de atención</h2>
@@ -29,17 +22,11 @@
     <p class="nota">Los pacientes ven tus horas libres de los próximos 28 días en tu página
       <a href="{{ url_agendar }}">Agendar cita</a>.</p>
 
-    {% comment %}
-      Una tarjeta por día, de lunes a domingo. Editar y Agregar son ENLACES que
-      abren el formulario en esa tarjeta (?editar= / ?agregar=), así funciona sin
-      JavaScript. Guardar y Eliminar son formularios POST con token CSRF.
-      Todas las horas con |time:"G:i" -> 9:00 (sin cero al inicio).
-    {% endcomment %}
+    {# Editar y Agregar son enlaces (?editar= / ?agregar=) para funcionar sin JavaScript. #}
     <ul class="agenda-dias">
       {% for dia in dias %}
         <li class="agenda-dia" id="dia-{{ dia.numero }}"{% if dia.abierto %} data-abierto{% elif not dia.rangos %} data-sin-atencion{% endif %}>
           {% if not dia.abierto %}
-            {# --- Tarjeta CERRADA: todo es un enlace que la abre --- #}
             <a class="agenda-dia-enlace" href="{{ dia.url_abrir }}">
               <h3>{{ dia.nombre }}</h3>
               {% if dia.rangos %}
@@ -50,7 +37,6 @@
               <span class="solo-lector">Tocar para editar el {{ dia.nombre|lower }}</span>
             </a>
           {% else %}
-            {# --- Tarjeta ABIERTA: resaltada, con "Editando" --- #}
             <div class="agenda-dia-cabecera">
               <h3>{{ dia.nombre }}</h3>
               <span class="insignia">Editando</span>
@@ -99,7 +85,6 @@
               </a>
             {% endif %}
 
-            {# Cerrar la tarjeta (sin guardar nada) #}
             {% if not dia.agregando and not dia.editando %}
               <a class="enlace-cerrar-dia" href="{% url 'mi_agenda' %}#dia-{{ dia.numero }}">
                 Cerrar<span class="solo-lector"> el {{ dia.nombre|lower }}</span>

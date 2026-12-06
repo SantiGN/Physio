@@ -1,22 +1,12 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% comment %}
-  Agendar cita = "Calendario completo" (docs/disenos/Calendario completo (Ver más horarios).png).
-  Pública, sin sesión. Muestra los próximos 28 días con TODOS los horarios y sus cuatro
-  estados: Libre, Elegido, Reservado y No atiende (includes/calendario.html). Del
-  especialista solo se muestran datos públicos y de las horas ocupadas solo la palabra
-  "Reservado": nunca de quién es.
-  NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
-
-  Modo reprogramar (CU-10, reprogramar=True): la misma página, pero para cambiar
-  la hora de una cita del paciente. Título "Reprogramar cita", aviso con la fecha
-  actual y "Regresar" a Mis citas. Cada hora lleva a la pantalla "Antes / Ahora".
-{% endcomment %}
+{# Agendar cita, pública. De las horas ocupadas solo "Reservado", nunca de quién. #}
+{# Nunca mostrar correo ni usuario. Con reprogramar=True cambia la hora de una cita. #}
 
 {% block titulo %}{% if reprogramar %}Reprogramar cita{% else %}Agendar cita{% endif %} · {{ perfil.usuario.get_full_name }}{% endblock %}
 
-{# Agendar cita usa el contenedor ancho en computadora; reprogramar se queda como estaba #}
+{# Reprogramar se queda con el contenedor angosto #}
 {% block clase_body %}{% if not reprogramar %}pagina-ancha pagina-agendar{% endif %}{% endblock %}
 
 {% block estilos %}{% include 'includes/calendario_estilos.html' %}{% endblock %}
@@ -24,7 +14,6 @@
 {% block contenido %}
   {% with usuario=perfil.usuario %}
   <div class="pantalla-titulo">
-    {# Flecha arriba a la izquierda: al perfil del especialista, o a Mis citas al reprogramar #}
     <div class="atras">
       {% if reprogramar %}
         {% include 'includes/regresar.html' with url=url_lista compacto=True %}
@@ -43,7 +32,6 @@
     </div>
   {% endif %}
 
-  {# --- Resumen del especialista (su foto o, si no tiene, las iniciales) --- #}
   <section class="agendar-resumen" aria-label="Especialista">
     {% include 'includes/avatar.html' with perfil=perfil clase='iniciales-chicas' %}
     <div class="agendar-resumen-datos">

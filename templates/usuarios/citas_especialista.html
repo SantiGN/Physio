@@ -1,11 +1,6 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Pestaña "Citas" del especialista (RF-15, CU-17). Solo sus citas.
-  Del paciente se muestra SOLO el nombre (nunca correo ni teléfono).
-  Confirmar, Rechazar, Cancelar y Marcar como completada son formularios POST con
-  token CSRF y regresan aquí. "Reprogramar" es un enlace al calendario de la cita.
-{% endcomment %}
+{# Del paciente solo el nombre, nunca correo ni teléfono. #}
 
 {% block titulo %}Citas{% endblock %}
 
@@ -62,7 +57,7 @@
               Reprogramar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span>
             </a>
           </p>
-          {# Pide confirmar sin JavaScript: <details> abre la pregunta #}
+          {# Pide confirmar sin JavaScript #}
           <details class="cita-cancelar">
             <summary class="boton-chico">Cancelar<span class="solo-lector"> la cita de {{ cita.paciente.get_full_name }}</span></summary>
             <p>¿Seguro que quieres cancelar esta cita? El horario quedará libre.</p>
@@ -78,7 +73,6 @@
     <p class="nota">No tienes citas confirmadas próximas.</p>
   {% endif %}
 
-  {# Confirmadas cuya hora ya terminó: el especialista las marca después de atender #}
   <h2 class="subtitulo">Por marcar como completadas</h2>
   {% if por_completar %}
     <ul class="citas">
@@ -101,7 +95,6 @@
     <p class="nota">No tienes citas por marcar como completadas.</p>
   {% endif %}
 
-  {# Atajo del diseño "Mi agenda": desde las citas se llega al horario de atención #}
   <div class="acciones acciones-perfil">
     <a class="boton boton-secundario" href="{% url 'mi_agenda' %}">Editar mi horario</a>
   </div>

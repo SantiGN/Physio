@@ -1,11 +1,6 @@
-"""Quita el doble factor de una cuenta (si perdió el celular Y sus códigos de respaldo).
+"""Quita el doble factor de una cuenta que perdió el celular y sus códigos de respaldo.
 
-Uso (en la computadora del servidor, con acceso a la base de datos):
-    python manage.py quitar_doble_factor <usuario>
-
-La próxima vez que esa cuenta abra el panel tendrá que activarlo de nuevo con un QR
-nuevo. Queda anotado en el registro de seguridad. Antes de correrlo, confirma en
-persona que quien lo pide es el dueño de la cuenta.
+Confirmar en persona que quien lo pide es el dueño. Queda en el registro de seguridad.
 """
 import logging
 

@@ -1,33 +1,20 @@
-/*
- * Pantalla de UNA conversación del chat (templates/chat/conversacion.html).
- * Solo se carga ahí y todo va bajo body.chat-conversacion: la lista de conversaciones y el
- * resto de la app no cambian. Usa los colores y medidas de estilos.css (:root).
- * Móvil primero (390 px); desde 900 px el contenido mide unos 800 px y va centrado.
- *
- * Idea: la pantalla mide el alto de la ventana y NO se desplaza entera.
- *   barra de arriba (y pestañas)
- *   encabezado del chat ........ siempre visible
- *   mensajes ................... se desplazan solos; con pocos, el cuadro mide lo que ellos
- *   cuadro de escritura + Enviar  siempre visible, abajo
- * Los mensajes abren en el último (js/chat.js baja la lista al cargar y con cada mensaje
- * nuevo; aquí, además, una conversación corta se queda abajo, junto al cuadro).
- */
+/* Pantalla de una conversación (solo bajo body.chat-conversacion).
+   La pantalla mide el alto de la ventana y no se desplaza entera: encabezado arriba,
+   mensajes con su propio desplazamiento y cuadro de escritura abajo, siempre visibles. */
 
-/* ----- La pantalla = el alto de la ventana (dvh: no cuenta las barras del navegador) ----- */
+/* dvh no cuenta las barras del navegador */
 body.chat-conversacion {
   height: 100vh;
   height: 100dvh;
   min-height: 0;
 }
-/* Lo de arriba y de abajo no se encoge: lo que sobra es para los mensajes */
 body.chat-conversacion .barra,
 body.chat-conversacion .barra-rol,
 body.chat-conversacion .pie-enlaces {
   flex: 0 0 auto;
 }
 
-/* El contenido es una columna que llena el espacio que dejan la barra y el pie.
-   min-height: 0 deja que la columna se encoja en vez de empujar la página. */
+/* min-height: 0 deja que la columna se encoja en vez de empujar la página. */
 body.chat-conversacion .contenedor {
   display: flex;
   flex-direction: column;
@@ -37,7 +24,6 @@ body.chat-conversacion .contenedor {
 }
 body.chat-conversacion .contenedor > * { flex: 0 0 auto; }
 
-/* ----- Encabezado del chat (arriba, siempre visible) ----- */
 body.chat-conversacion .chat-cabecera {
   align-items: center;
   margin-bottom: 6px;
@@ -47,25 +33,23 @@ body.chat-conversacion .chat-titulo {
   line-height: 1.3;
 }
 
-/* ----- Mensajes: llenan el alto disponible y se desplazan solos ----- */
 body.chat-conversacion .chat {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;  /* los mensajes quedan abajo */
+  justify-content: flex-end;
   flex: 1 1 0;
   min-height: 120px;          /* en una ventana muy baja la pantalla se desplaza antes de aplastarlos */
   margin-bottom: 8px;
 }
 body.chat-conversacion .chat-nota { flex: 0 0 auto; margin-bottom: 8px; }
 body.chat-conversacion .chat-mensajes {
-  flex: 0 1 auto;      /* con pocos mensajes el cuadro no deja un hueco vacío arriba */
+  flex: 0 1 auto;
   min-height: 0;
   max-height: none;    /* quita el tope de 60 % de chat.css: aquí manda el alto de la ventana */
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* Globos: como máximo 70 % del ancho; los textos largos se parten (también las palabras
-   o direcciones larguísimas sin espacios) */
+/* Se parten también las palabras o direcciones larguísimas sin espacios */
 body.chat-conversacion .chat-burbuja {
   max-width: 70%;
   min-width: 0;
@@ -74,24 +58,19 @@ body.chat-conversacion .chat-burbuja {
 }
 body.chat-conversacion .chat-burbuja-texto { overflow-wrap: anywhere; }
 
-/* ----- Cuadro de escritura + Enviar (abajo, siempre visible) -----
-   Con una línea de texto el campo y el botón miden lo mismo (48 px); si el texto crece,
-   los dos siguen alineados por abajo. El contador (solo cerca del límite) va DENTRO del
-   campo, en su propio renglón debajo del texto: nunca lo tapa.
-   Nada se sale: el cuadro se encoge (min-width: 0). */
+/* Campo y botón alineados por abajo; el contador va dentro del campo en su propio
+   renglón y nunca tapa el texto. min-width: 0 evita que algo se salga. */
 body.chat-conversacion .chat-formulario {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 4px 8px;
-  margin-top: auto;           /* sin mensajes (conversación nueva) también queda abajo */
+  margin-top: auto;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-/* Los errores del formulario ocupan toda la fila, arriba del cuadro */
 body.chat-conversacion .chat-formulario > .error-campo { flex: 1 1 100%; margin: 0; }
 body.chat-conversacion .chat-campo { flex: 1 1 0; min-width: 0; gap: 0; }
-/* Se ve como un solo campo de 48 px como mínimo. Sin contador, la línea de texto queda
-   centrada; con contador: 3 + 26 (una línea) + 16 (contador) + 3 = 48 px */
+/* Mínimo 48 px: 3 + 26 (una línea) + 16 (contador) + 3 */
 body.chat-conversacion .chat-caja {
   display: flex;
   flex-direction: column;
@@ -107,7 +86,7 @@ body.chat-conversacion .chat-caja textarea {
   height: 26px;
   min-height: 26px;
   max-height: 30vh;
-  max-height: 30dvh;          /* nunca tapa la conversación: si el texto crece, se desplaza dentro */
+  max-height: 30dvh;          /* si el texto crece, se desplaza dentro */
   padding: 0;
   background: transparent;
   border-radius: 0;
@@ -115,7 +94,6 @@ body.chat-conversacion .chat-caja textarea {
   resize: none;
   outline: none;              /* el borde de enfoque lo lleva .chat-caja */
 }
-/* Donde el navegador lo permite, el campo crece con el texto */
 @supports (field-sizing: content) {
   body.chat-conversacion .chat-caja textarea { height: auto; field-sizing: content; }
 }
@@ -130,21 +108,20 @@ body.chat-conversacion .chat-enviar {
   padding-right: 14px;
 }
 
-/* ----- Teléfono: el pie legal se oculta para dejar sitio a los mensajes y al cuadro.
-   (Términos, Privacidad y Ayuda siguen en el resto de la app.) ----- */
+/* Teléfono: el pie legal se oculta para dejar sitio (sigue en el resto de la app) */
 @media (max-width: 899px) {
   body.chat-conversacion .pie-enlaces { display: none; }
-  /* Pestañas más juntas: las del paciente caben en una fila y suben la conversación */
+  /* Las pestañas del paciente caben en una fila */
   body.chat-conversacion .barra-rol { gap: 4px; padding-bottom: 6px; }
   body.chat-conversacion .barra-rol-enlace { flex: 1 0 auto; justify-content: center; padding: 0 6px; font-size: 0.8125rem; }
 }
 
-/* Teléfonos angostos (360 px): letra un poco menor para que sigan en una fila */
+/* 360 px: letra un poco menor para que sigan en una fila */
 @media (max-width: 379px) {
   body.chat-conversacion .barra-rol-enlace { padding: 0 4px; font-size: 0.75rem; }
 }
 
-/* ----- Computadora (900 px o más): unos 800 px, centrado ----- */
+/* Computadora (900 px o más): unos 800 px, centrado */
 @media (min-width: 900px) {
   body.chat-conversacion .contenedor {
     max-width: 800px;
@@ -155,7 +132,6 @@ body.chat-conversacion .chat-enviar {
   body.chat-conversacion .chat-mensajes { padding: 16px; gap: 12px; }
   body.chat-conversacion .chat-formulario { gap: 4px 12px; }
   body.chat-conversacion .chat-enviar { padding-left: 24px; padding-right: 24px; }
-  /* El pie sigue visible, pero más bajo para no quitarle alto al chat */
   body.chat-conversacion .pie-enlaces { padding-top: 4px; padding-bottom: 4px; }
   body.chat-conversacion .pie-enlaces a { min-height: 32px; }
 }

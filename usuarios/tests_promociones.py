@@ -1,10 +1,4 @@
-"""Pruebas de las promociones: códigos de descuento (RF-19, RF-20) y rol Marketing.
-
-Correr solo estas: python manage.py test usuarios.tests_promociones --noinput
-
-"Hoy" es el lunes 23 de noviembre de 2026 a las 10:30 (hora de México).
-Luis atiende los lunes de 9:00 a 13:00; las citas de prueba son el lunes 30 a las 9:00.
-"""
+"""Códigos de descuento (RF-19, RF-20) y rol Marketing. "Hoy": lunes 23 de nov. de 2026, 10:30."""
 import re
 from datetime import date, datetime, time, timedelta
 from io import StringIO
@@ -71,8 +65,7 @@ def crear_codigo(especialista, codigo='VERANO-2026', estado=ACEPTADO, desde=-1, 
 
 
 class PromocionesBase(TestCase):
-    """Luis y Marta son especialistas verificados; Pedro está pendiente.
-    Ana y Beto son pacientes. Mónica y Mario son de Marketing. Hay Soporte y admin."""
+    """Luis y Marta verificados, Pedro pendiente, Ana y Beto pacientes, Mónica y Mario de Marketing."""
 
     def setUp(self):
         cache.clear()  # el contador de intentos vive en la caché
@@ -647,8 +640,7 @@ class UsosCuentanSoloCitasActivasTests(PromocionesBase):
 
 
 class ReprogramarConCodigoTests(PromocionesBase):
-    """Cita de Ana el lunes 30 a las 9:00 con un código vigente hasta el domingo 6 de dic.
-    Reprogramar dentro de la vigencia lo conserva; fuera, avisa antes y lo quita."""
+    """Reprogramar dentro de la vigencia conserva el código; fuera, avisa antes y lo quita."""
 
     def setUp(self):
         super().setUp()
@@ -873,8 +865,7 @@ class DirigidoATests(PromocionesBase):
 
 
 class AplicarCodigoTests(PromocionesBase):
-    """Botón "Aplicar código" de Confirmar cita: muestra el beneficio y a quién va
-    dirigido ANTES de confirmar, sin guardar la cita."""
+    """"Aplicar código" muestra el beneficio antes de confirmar, sin guardar la cita."""
 
     def setUp(self):
         super().setUp()

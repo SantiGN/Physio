@@ -1,8 +1,4 @@
-"""Pruebas del registro de auditoría del Administrador (RNF-11), de las consultas del chat
-cada 1.5 segundos y del cambio de nombre de un especialista verificado.
-
-Correr solo estas: python manage.py test usuarios.tests_auditoria --noinput
-"""
+"""Pruebas del registro de auditoría (RNF-11), las consultas del chat y el cambio de nombre."""
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -528,8 +524,7 @@ class ConsultaDelChatTests(TestCase):
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_a_ese_ritmo_ningun_limite_corta_las_consultas(self):
-        # 1 consulta cada 1.5 s son 40 por minuto: más que el límite de 30 mensajes por
-        # minuto, pero ese límite es de ENVIAR mensajes, no de consultar.
+        # El límite de 30 por minuto es de enviar mensajes, no de consultar.
         self.client.force_login(self.paciente)
         for _ in range(80):
             self.assertEqual(self.client.get(self.url, {'despues': 0}).status_code, 200)

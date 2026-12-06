@@ -6,7 +6,6 @@
 {% block contenido %}
   <h1>Mi cuenta</h1>
 
-  {# El estado de verificación y los datos profesionales del especialista están en "Mi perfil y verificación" #}
   <p class="nota">Usuario: <strong>{{ user.username }}</strong></p>
   <p class="nota">Tipo de cuenta: <strong>{{ user.get_rol_display }}</strong></p>
 
@@ -44,7 +43,7 @@
   <h2 class="subtitulo">Seguridad</h2>
   <div class="acciones">
     <a class="boton boton-secundario" href="{% url 'cambiar_contrasena' %}">Cambiar contraseña</a>
-    {% comment %}Cerrar sesión siempre con POST y token CSRF (igual que "Salir" de la barra), nunca con un enlace{% endcomment %}
+    {# Cerrar sesión siempre por POST con CSRF, nunca con un enlace #}
     <form method="post" action="{% url 'salir' %}">
       {% csrf_token %}
       <button type="submit" class="boton boton-principal">Cerrar sesión</button>

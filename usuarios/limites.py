@@ -1,25 +1,10 @@
 """Límites anti-spam en un solo lugar.
 
-Hay dos tipos:
+1. Por IP, con contadores en caché (Entrar, Crear cuenta, Recuperar, Ayuda).
+2. Por cuenta, contando en la base lo que la persona ya guardó: sobrevive a reinicios
+y cambiar de red no sirve. Se revisa dentro de la transacción tras select_for_update.
 
-1. Por IP, con la caché (Entrar, Crear cuenta, Recuperar contraseña, Ayuda):
-   supero_el_limite(). Cada envío del formulario suma 1 al contador de esa IP; el
-   contador se borra solo al terminar la ventana de tiempo. Solo se guarda la IP y un
-   número, nunca lo que se escribió.
-
-2. Por cuenta (chat, reseñas, comentarios, reportes, incidencias y solicitudes de
-   verificación): se CUENTA en la base de datos lo que la persona ya guardó en la
-   ventana de tiempo (cuantos_recientes()). Así el límite sobrevive a un reinicio del
-   servidor y no depende de la IP: cambiar de red no sirve para saltárselo.
-   Cada función que guarda revisa el límite dentro de su transacción, después de
-   "apartar" la cuenta con select_for_update: si llegan muchos envíos a la vez, se
-   revisan uno por uno y ninguno se cuela.
-
-Si cambias un número, cambia solo aquí: los avisos lo toman de estas constantes.
-
-Nota: la caché por defecto de Django vive en la memoria del proceso. Con runserver y
-con waitress (un solo proceso con varios hilos) el límite por IP es exacto; si algún día
-se usan varios procesos, hay que cambiar a una caché compartida.
+La caché vive en la memoria del proceso: con varios procesos habría que compartirla.
 """
 from datetime import timedelta
 
@@ -34,43 +19,31 @@ DIA = 24 * HORA
 
 # ===== Por cuenta (anti-spam) =====
 
-# Chat: mensajes que una persona puede enviar (en todas sus conversaciones)
 MENSAJES_POR_MINUTO = 30
 MENSAJES_POR_DIA = 500
 
-# Reseñas (calificar citas completadas) en 24 horas
 RESENAS_POR_DIA = 5
 
-# Comentarios a reseñas en una hora
 COMENTARIOS_POR_HORA = 10
 
-# Reportes de usuario (RF-18) en el mismo día (hora de México; ver reportes.py)
+# Por día en hora de México (ver reportes.py)
 REPORTES_POR_DIA = 5
 
-# Incidencias de Ayuda enviadas CON sesión, en 24 horas. Sin sesión se aplica el
-# límite por IP (AYUDA_MAX_POR_HORA en settings), que también cuenta para quien tiene sesión.
+# Con sesión. Sin sesión aplica AYUDA_MAX_POR_HORA por IP.
 INCIDENCIAS_POR_DIA = 5
 
-# Envíos de título y cédula (RF-04) en 24 horas. Además, nunca hay dos en revisión a la vez.
+# Además, nunca hay dos en revisión a la vez.
 SOLICITUDES_VERIFICACION_POR_DIA = 3
 
 # ===== Por IP (caché) =====
 
-# Recuperar contraseña: además del límite por IP (RECUPERAR_MAX_POR_HORA en settings),
-# máximo esta cantidad de correos a la MISMA dirección por hora. Así nadie usa la app
-# para llenar de correos a otra persona, aunque cambie de IP.
+# Además del límite por IP: nadie usa la app para llenar de correos a otra persona.
 RECUPERAR_POR_CORREO_POR_HORA = 3
 
-# Los límites por IP que dependen de cuánta gente comparte la conexión (por ejemplo, un
-# salón entero detrás de la misma IP de la escuela) se ajustan desde el .env y viven en
-# config/settings.py:
-#   LIMITE_PETICIONES_POR_MINUTO (todas las páginas, 240), REGISTRO_MAX_POR_HORA (10),
-#   ENTRAR_MAX_POR_IP (20 cada 5 minutos), RECUPERAR_MAX_POR_HORA (5) y
-#   AYUDA_MAX_POR_HORA (5 por formulario de Ayuda: incidencias, "Olvidé mi usuario" y
-#   seguimiento, cada uno con su contador).
-# La espera creciente por usuario en Entrar está en usuarios/espera_login.py.
+# Los límites por IP que dependen de cuánta gente comparte la conexión se ajustan
+# desde el .env (config/settings.py). La espera por usuario está en espera_login.py.
 
-# ===== Avisos amables (se muestran tal cual) =====
+# Avisos (se muestran tal cual)
 
 AVISO_MENSAJES_MINUTO = ('Enviaste muchos mensajes en poco tiempo. Espera un minuto e '
                          'intenta de nuevo.')
@@ -89,12 +62,12 @@ AVISO_SOLICITUDES_VERIFICACION = ('Ya enviaste tus documentos varias veces hoy. 
 
 
 def desde_hace(segundos):
-    """La fecha y hora de hace `segundos` (inicio de la ventana de tiempo)."""
+    """Inicio de la ventana de tiempo."""
     return timezone.now() - timedelta(seconds=segundos)
 
 
 def cuantos_recientes(consulta, campo_fecha, segundos):
-    """Cuántas filas de `consulta` tienen `campo_fecha` dentro de los últimos `segundos`."""
+    """Filas de `consulta` con `campo_fecha` dentro de los últimos `segundos`."""
     return consulta.filter(**{f'{campo_fecha}__gt': desde_hace(segundos)}).count()
 
 
@@ -104,7 +77,7 @@ def supero_el_limite(request, nombre, maximo, segundos):
 
 
 def sumar(clave, segundos):
-    """Suma 1 a un contador (lo crea con vencimiento la primera vez). Devuelve el valor."""
+    """Suma 1 al contador (con vencimiento la primera vez) y devuelve el valor."""
     clave = f'limite:{clave}'
     cache.add(clave, 0, timeout=segundos)
     try:

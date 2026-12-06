@@ -1,8 +1,5 @@
 {% extends 'errores/base_error.html' %}
-{% comment %}
-  Demasiadas peticiones desde la misma conexión (usuarios/middleware.py,
-  LimiteGeneralMiddleware). Se dibuja sin sesión (views.pagina_de_error).
-{% endcomment %}
+{# Se dibuja sin sesión (views.pagina_de_error). #}
 
 {% block titulo %}Error 429{% endblock %}
 {% block codigo %}429{% endblock %}

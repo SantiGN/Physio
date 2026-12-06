@@ -1,41 +1,24 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% comment %}
-  Directorio y búsqueda de especialistas (RF-07). Lo ve cualquiera, con o sin sesión.
-  Se usa en dos rutas: el inicio (/) y /especialistas/. "es_inicio" dice en cuál estamos.
-  NUNCA mostrar aquí correo, nombre de usuario ni teléfono: son datos privados.
-{% endcomment %}
+{# Directorio público (RF-07), en / y en /especialistas/. Nunca mostrar correo, usuario ni teléfono. #}
 
 {% block titulo %}{% if es_inicio %}Inicio{% else %}Buscar especialistas{% endif %}{% endblock %}
 
 {% block clase_body %}pagina-ancha{% endblock %}
 
 {% block contenido %}
-  {% comment %}
-    Diseños: docs/disenos/Inicio.png y "Resultados de búsqueda.png".
-    Todavía no existe la ubicación del usuario: no se muestran distancias.
-    Las tarjetas muestran especialidad, ubicación, promedio de reseñas (si tiene),
-    precio y el próximo horario libre. Con un lugar elegido, el orden es por
-    calificación (views.ordenar_por_calificacion).
-  {% endcomment %}
+  {# Aún no existe la ubicación del usuario: no se muestran distancias. #}
   {% if es_inicio %}
     <h1 class="titulo-inicio">¡Agenda tu cita HOY!</h1>
   {% else %}
     <h1 class="solo-lector">Buscar especialistas</h1>
   {% endif %}
 
-  {# GET: los filtros quedan en la dirección y se pueden compartir o regresar a ellos #}
+  {# GET: los filtros quedan en la dirección y se pueden compartir #}
   <form class="busqueda" method="get" action="{{ url_sin_filtros }}" role="search">
-    {% comment %}
-      Campo con lista de sugerencias propia (static/js/sugerencias.js).
-      Tres grupos: "Especialidades", "Especialistas" (nombres completos de perfiles
-      verificados) y "Lugares" (estados y municipios de perfiles verificados). Van aquí en el HTML,
-      sin rutas JSON. Solo el nombre completo: nunca usuario, correo ni teléfono.
-      La lista empieza oculta (hidden): sin JavaScript es un campo de texto normal.
-      Las etiquetas role/aria-* le dicen a los lectores de pantalla qué es cada parte;
-      los encabezados son role="presentation" y no se pueden elegir.
-    {% endcomment %}
+    {# Sugerencias en el HTML, sin rutas JSON, y solo nombres completos de perfiles #}
+    {# verificados. Empieza oculta: sin JavaScript es un campo de texto normal. #}
     <div class="busqueda-barra">
       <div class="busqueda-campo">
         <label class="solo-lector" for="id_q">Nombre o especialidad</label>
@@ -65,19 +48,14 @@
           </div>
         </div>
       </div>
-      {# Botón redondo con lupa: el texto "Buscar" queda para los lectores de pantalla (CSS: font-size 0) #}
+      {# El texto "Buscar" queda para los lectores de pantalla #}
       <button type="submit" class="busqueda-boton"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Buscar</button>
     </div>
 
-    {% comment %}
-      Filtros en cascada Estado -> Ciudad -> Municipio. Las listas vienen de la vista,
-      ya limitadas por lo elegido, y solo con lugares de perfiles verificados.
-      js/ubicacion.js las vuelve a limitar al cambiar un selector, sin recargar.
-      Sin JavaScript también funciona: al pulsar Buscar, el servidor las limita.
-      Van dentro del panel "Filtros" (se abre solo si ya hay filtros activos).
-    {% endcomment %}
+    {# Filtros en cascada con lugares de perfiles verificados. Sin JavaScript también #}
+    {# funcionan: el servidor limita las listas al buscar. #}
     <div class="busqueda-opciones">
-      {# Sin JavaScript no se ve este botón y el panel queda abierto (js/filtros.js) #}
+      {# Sin JavaScript no se ve este botón y el panel queda abierto #}
       <button type="button" class="boton-filtros" data-filtros-boton aria-expanded="true"
               aria-controls="panel-filtros" hidden>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h9M19 18h1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>
@@ -157,7 +135,6 @@
                 <h3 class="tarjeta-especialista-nombre">{{ usuario.get_full_name }}</h3>
                 <p class="tarjeta-especialista-especialidad">{{ perfil.especialidad }}</p>
                 <p class="tarjeta-especialista-lugar">{{ perfil.ubicacion }}</p>
-                {# Promedio de reseñas visibles (resenas.con_calificacion); sin reseñas no se muestra #}
                 {% if perfil.total_resenas %}
                   <p class="tarjeta-especialista-promedio">{% include 'includes/promedio.html' with promedio=perfil.promedio total=perfil.total_resenas %}</p>
                 {% endif %}
@@ -165,7 +142,7 @@
               </div>
             </div>
             <div class="tarjeta-botones">
-              {# Próximo horario libre (solo fecha y hora). Lleva al calendario, que no pide sesión #}
+              {# Lleva al calendario, que no pide sesión #}
               {% if perfil.proximo_horario %}
                 <a class="boton boton-principal" href="{% url 'agendar_cita' perfil.pk %}">Próximo horario: {{ perfil.proximo_horario }}</a>
               {% endif %}
@@ -181,7 +158,6 @@
 
       {% include 'includes/paginacion_resultados.html' with etiqueta='Páginas de resultados' %}
     {% else %}
-      {# Pantalla con estilo de error (como Página de error): ícono de lupa en lugar del código #}
       <div class="error sin-resultados" role="status">
         <svg class="error-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5"/></svg>
         <p class="error-mensaje">No encontramos especialistas para &ldquo;{{ texto_busqueda|default:"esta búsqueda" }}&rdquo;</p>
@@ -196,7 +172,7 @@
     {% endif %}
   </section>
 
-  {# En el inicio no hay a dónde regresar (el pie de la página ya trae Términos, Privacidad y Ayuda) #}
+  {# En el inicio no hay a dónde regresar #}
   {% if not es_inicio %}
     <div class="perfil-regresar">
       {% include 'includes/regresar.html' with destino='inicio' %}
@@ -205,7 +181,7 @@
 {% endblock %}
 
 {% block scripts %}
-  {% comment %}json_script escribe los lugares como datos seguros (escapa < > &), no como código{% endcomment %}
+  {# json_script escapa < > &: los lugares van como datos, no como código #}
   {{ ubicaciones|json_script:"datos-ubicaciones" }}
   <script src="{% static 'js/sugerencias.js' %}{{ VERSION_ESTATICOS }}"></script>
   <script src="{% static 'js/ubicacion.js' %}{{ VERSION_ESTATICOS }}"></script>

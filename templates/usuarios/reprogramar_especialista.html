@@ -1,12 +1,8 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% comment %}
-  Reprogramar cita, lado del especialista (CU-10). Calendario de SU propio horario
-  con las mismas reglas que "Agendar cita" (28 días, horas libres, bloques de una
-  hora). La cita que se está cambiando no tapa horas para sí misma.
-  Del paciente se muestra SOLO el nombre (nunca correo ni teléfono).
-{% endcomment %}
+{# Mismas reglas que Agendar cita; la cita que se cambia no tapa horas para sí misma. #}
+{# Del paciente solo el nombre. #}
 
 {% block titulo %}Reprogramar cita{% endblock %}
 
@@ -14,7 +10,6 @@
 
 {% block contenido %}
   <div class="pantalla-titulo">
-    {# Flecha arriba a la izquierda: de vuelta a Citas #}
     <div class="atras">{% include 'includes/regresar.html' with url=url_lista compacto=True %}</div>
     <h1>Reprogramar cita</h1>
   </div>

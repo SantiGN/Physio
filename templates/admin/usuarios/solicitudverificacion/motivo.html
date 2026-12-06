@@ -1,10 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% comment %}
-  Pantalla que pide el motivo para "Rechazar" o "Volver a pendiente".
-  La usan las acciones de la lista (en_lista: reenvía las casillas marcadas y la
-  acción elegida) y los botones del detalle (envía al mismo botón).
-  Extiende admin/base_site.html: así también tiene el aviso de sesión por inactividad.
-{% endcomment %}
+{# Motivo para "Rechazar" o "Volver a pendiente", desde la lista (en_lista) o el detalle. #}
 
 {% block breadcrumbs %}
 <div class="breadcrumbs">

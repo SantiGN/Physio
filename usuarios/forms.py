@@ -21,13 +21,12 @@ from .models import (
 USUARIO_MIN = 4
 USUARIO_MAX = 30
 
-# Lo mismo que pide AUTH_PASSWORD_VALIDATORS en config/settings.py (MinimumLengthValidator)
+# Igual que MinimumLengthValidator en config/settings.py
 AYUDA_CONTRASENA = ('Al menos 10 caracteres. Evita contraseñas comunes, solo con números '
                     'o parecidas a tu nombre o tu usuario.')
 
-# Mismo texto en Crear cuenta y en Mi cuenta. No dice "ya existe una cuenta con este
-# correo": así el formulario no confirma tan directo qué correos están registrados.
-# Lo que de verdad frena probar correos es el límite de REGISTRO_MAX_POR_HORA por IP.
+# No dice "ya existe una cuenta con este correo" para no confirmarlo tan directo.
+# Lo que de verdad frena probar correos es REGISTRO_MAX_POR_HORA.
 AVISO_CORREO_NO_DISPONIBLE = ('No puedes usar este correo. Si ya tienes una cuenta, '
                               'inicia sesión o recupera tu contraseña.')
 
@@ -35,15 +34,10 @@ AYUDA_MUNICIPIO = 'En la Ciudad de México, escribe tu alcaldía. Por ejemplo: Z
 
 
 class EspecialidadMixin:
-    """Campo Especialidad como selector: la lista de especialidades.py + "Otra".
+    """Selector de especialidad con "Otra".
 
-    Si elige "Otra", el campo "Escribe tu especialidad" es obligatorio y su texto
-    se guarda en el mismo campo especialidad del modelo (no hace falta migración).
-    El JavaScript solo muestra u oculta la caja de texto: toda la validación
-    se hace aquí, en el servidor, así funciona igual sin JavaScript.
-
-    Se usa en el registro de especialista y en Mi cuenta. Cada formulario
-    llama a preparar_especialidad() en su __init__.
+    El texto de "Otra" se guarda en el mismo campo. Toda la validación es aquí, así funciona
+    igual sin JavaScript.
     """
 
     def preparar_especialidad(self):
@@ -61,8 +55,7 @@ class EspecialidadMixin:
             label='Escribe tu especialidad', max_length=100, required=False,
             help_text='Solo si elegiste "Otra" arriba.',
         )
-        # Rearmamos el diccionario para que "Escribe tu especialidad" quede
-        # justo después de "Especialidad" (y no hasta el final del formulario).
+        # Para que "Escribe tu especialidad" quede justo después de "Especialidad".
         campos = {}
         for nombre, campo in self.fields.items():
             if nombre == 'especialidad':
@@ -71,10 +64,9 @@ class EspecialidadMixin:
             else:
                 campos[nombre] = campo
         self.fields = campos
-        # El JavaScript usa este atributo para saber qué caja mostrar u ocultar
         selector.widget.attrs['data-especialidad'] = self['especialidad_otra'].auto_id
 
-        # Mi cuenta: si lo guardado no está en la lista, preselecciona "Otra" con su texto
+        # Si lo guardado no está en la lista, preselecciona "Otra" con su texto
         guardada = self.initial.get('especialidad')
         if guardada and guardada not in ESPECIALIDADES:
             self.initial['especialidad'] = OTRA
@@ -85,16 +77,14 @@ class EspecialidadMixin:
         if datos.get('especialidad') == OTRA:
             texto = datos.get('especialidad_otra', '')
             if texto:
-                datos['especialidad'] = texto  # se guarda tal cual lo escribió
+                datos['especialidad'] = texto
             elif 'especialidad_otra' not in self.errors:
                 self.add_error('especialidad_otra', 'Escribe tu especialidad.')
         return datos
 
 
 class RegistroBaseForm(forms.ModelForm):
-    """Base del registro (paciente y especialista). La contraseña se pide una sola vez.
-
-    Cada formulario hijo define el rol que se asigna a la cuenta nueva."""
+    """Base del registro de paciente y especialista. Cada hijo define el rol."""
 
     rol = None
 
@@ -110,8 +100,7 @@ class RegistroBaseForm(forms.ModelForm):
             'required': 'Debes aceptar los Términos y condiciones y la Política de privacidad.'
         },
     )
-    # Casilla SEPARADA de la de términos: consentimiento expreso para datos sensibles
-    # (artículo 8 de la Ley de datos personales). Se guarda la fecha en que se aceptó.
+    # Casilla separada de los términos: consentimiento expreso para datos sensibles (art. 8 LFPDPPP).
     datos_sensibles = forms.BooleanField(
         required=True,
         error_messages={
@@ -120,7 +109,6 @@ class RegistroBaseForm(forms.ModelForm):
         },
     )
 
-    # Orden en que se muestran los campos
     field_order = ['email', 'first_name', 'last_name', 'username', 'password', 'terminos',
                    'datos_sensibles']
 
@@ -146,10 +134,8 @@ class RegistroBaseForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # En el modelo nombre y apellido son opcionales; aquí los hacemos obligatorios.
         self.fields['first_name'].required = True
         self.fields['last_name'].required = True
-        # El modelo permite 150 caracteres; en el registro limitamos a 30.
         self.fields['username'].widget.attrs['maxlength'] = USUARIO_MAX
 
     def clean_email(self):
@@ -171,8 +157,6 @@ class RegistroBaseForm(forms.ModelForm):
 
     def _post_clean(self):
         super()._post_clean()
-        # Revisa la contraseña con las reglas de AUTH_PASSWORD_VALIDATORS
-        # (largo mínimo, no muy común, no parecida al usuario, etc.).
         password = self.cleaned_data.get('password')
         if password:
             try:
@@ -180,14 +164,13 @@ class RegistroBaseForm(forms.ModelForm):
             except forms.ValidationError as error:
                 self.add_error('password', error)
         if 'email' in self.errors or 'username' in self.errors:
-            # Crear la cuenta cifra la contraseña (medio segundo, a propósito). Si el
-            # correo o el usuario ya existen, se cifra igual y se tira: así la respuesta
-            # tarda lo mismo y el tiempo no delata que la cuenta existe.
+            # El correo o usuario repetido se cifra igual y se tira: la respuesta tarda lo mismo y
+            # el tiempo no delata que la cuenta existe.
             make_password(password or '')
 
     def save(self, commit=True):
         usuario = super().save(commit=False)
-        usuario.set_password(self.cleaned_data['password'])  # se guarda cifrada
+        usuario.set_password(self.cleaned_data['password'])
         usuario.rol = self.rol
         ahora = timezone.now()
         usuario.terminos_aceptados_en = ahora
@@ -206,13 +189,12 @@ class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
 
     rol = Usuario.Rol.DOCTOR
 
-    especialidad = forms.CharField(label='Especialidad')  # preparar_especialidad() lo cambia
+    especialidad = forms.CharField(label='Especialidad')
     estado = forms.CharField(label='Estado', max_length=100)
     ciudad = forms.CharField(label='Ciudad', max_length=100)
     municipio = forms.CharField(label='Municipio', max_length=100, help_text=AYUDA_MUNICIPIO)
     direccion = forms.CharField(label='Dirección', max_length=255)
 
-    # Ubicación de lo general a lo particular: Estado -> Ciudad -> Municipio
     field_order = [
         'email', 'first_name', 'last_name', 'especialidad', 'estado', 'ciudad', 'municipio',
         'direccion', 'username', 'password', 'telefono', 'terminos', 'datos_sensibles',
@@ -245,7 +227,7 @@ class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
         usuario = super().save(commit=False)
         if not commit:
             return usuario
-        # Usuario y perfil se guardan juntos: si uno falla, no se guarda ninguno.
+        # Usuario y perfil juntos: si uno falla, no se guarda ninguno.
         with transaction.atomic():
             usuario.save()
             PerfilEspecialista.objects.create(
@@ -260,7 +242,7 @@ class RegistroEspecialistaForm(EspecialidadMixin, RegistroBaseForm):
 
 
 class EntrarForm(AuthenticationForm):
-    """Formulario de inicio de sesión de Django con textos propios."""
+    """Inicio de sesión de Django con textos propios."""
 
     error_messages = {
         **AuthenticationForm.error_messages,
@@ -274,12 +256,7 @@ class EntrarForm(AuthenticationForm):
 
         
 class RecuperarContrasenaForm(PasswordResetForm):
-    """Pide el correo para enviar el enlace de recuperación.
-
-    Django busca las cuentas activas con ese correo y llama a send_mail() por cada una
-    (si no hay ninguna, no manda nada y la pantalla dice lo mismo). send_mail() usa
-    enviar_correo() (usuarios/correo.py): si el envío falla, la página no se cae.
-    """
+    """Pide el correo para el enlace de recuperación; la pantalla dice lo mismo exista o no."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -290,7 +267,7 @@ class RecuperarContrasenaForm(PasswordResetForm):
         from django.template import loader
 
         from .correo import enviar_correo
-        # El asunto en una sola línea (un salto de línea lo rechazaría el correo)
+        # Un salto de línea en el asunto lo rechazaría el correo
         asunto = ' '.join(loader.render_to_string(subject_template_name, context).split())
         texto = loader.render_to_string(email_template_name, context)
         html = (loader.render_to_string(html_email_template_name, context)
@@ -299,7 +276,7 @@ class RecuperarContrasenaForm(PasswordResetForm):
 
 
 class NuevaContrasenaForm(SetPasswordForm):
-    """Contraseña nueva con textos en "tú" (los de Django dicen "Su contraseña")."""
+    """Contraseña nueva con textos en "tú"."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -309,10 +286,10 @@ class NuevaContrasenaForm(SetPasswordForm):
         self.fields['new_password2'].help_text = 'Escríbela otra vez, igual que arriba.'
         
 
-# ===== Mi cuenta (RF-03) =====
+# Mi cuenta (RF-03)
 
 class MiCuentaForm(forms.ModelForm):
-    """Datos personales. Rol, is_staff y verificación NO están aquí: solo los cambia el admin."""
+    """Datos personales. Rol, is_staff y verificación solo los cambia el admin."""
 
     class Meta:
         model = Usuario
@@ -334,7 +311,6 @@ class MiCuentaForm(forms.ModelForm):
         self.fields['first_name'].required = True
         self.fields['last_name'].required = True
         es_especialista = self.instance.rol == Usuario.Rol.DOCTOR
-        # El especialista necesita teléfono; el paciente no, y no tiene perfil público
         self.fields['telefono'].required = es_especialista
         if not es_especialista:
             del self.fields['mostrar_telefono']
@@ -387,8 +363,7 @@ class PerfilEspecialistaForm(EspecialidadMixin, forms.ModelForm):
             'trayectoria': 'Opcional. Tu experiencia en pocas líneas.',
         }
         widgets = {
-            # type="date" muestra el selector de fecha del navegador.
-            # El formato %Y-%m-%d es el que ese selector necesita para mostrar el valor guardado.
+            # El selector de fecha necesita el formato %Y-%m-%d para mostrar el valor guardado.
             'fecha_nacimiento': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'precio_min': forms.NumberInput(attrs={'min': 1, 'inputmode': 'numeric'}),
             'precio_max': forms.NumberInput(attrs={'min': 1, 'inputmode': 'numeric'}),
@@ -398,11 +373,9 @@ class PerfilEspecialistaForm(EspecialidadMixin, forms.ModelForm):
 
 
 class DocumentosVerificacionForm(forms.ModelForm):
-    """Número de cédula + fotos del título y de la cédula (RF-04).
+    """Número de cédula y fotos (RF-04). Estado, admin y fechas no vienen del formulario.
 
-    Campos explícitos: el especialista NO puede mandar estado, admin ni fechas.
-    Las fotos pasan por limpiar_imagen(): JPG o PNG real, máximo 5 MB y
-    re-guardadas sin metadatos.
+    Las fotos pasan por limpiar_imagen().
     """
 
     TIPOS_ACEPTADOS = 'image/jpeg,image/png'
@@ -426,7 +399,7 @@ class DocumentosVerificacionForm(forms.ModelForm):
         self.fields['numero_cedula'].widget.attrs.update(
             {'inputmode': 'numeric', 'maxlength': 8, 'autocomplete': 'off'})
         for nombre in ('ruta_titulo', 'ruta_cedula'):
-            # accept solo ayuda a elegir el archivo; la revisión real es en el servidor
+            # accept solo ayuda a elegir; la revisión real es en el servidor
             self.fields[nombre].widget = forms.FileInput(attrs={'accept': self.TIPOS_ACEPTADOS})
             self.fields[nombre].error_messages['required'] = 'Sube la foto.'
 
@@ -446,12 +419,7 @@ class DocumentosVerificacionForm(forms.ModelForm):
 
 
 class FotoPerfilForm(forms.Form):
-    """Foto de perfil del especialista: un solo campo, sin nada más que se pueda cambiar.
-
-    Pasa por limpiar_imagen(): JPG o PNG real (Pillow la abre; un SVG o un PDF se
-    rechazan aunque se llamen .jpg), máximo 5 MB, redibujada sin metadatos y reducida
-    a 800 píxeles por lado. El nombre final lo pone ruta_foto() (aleatorio).
-    """
+    """Foto de perfil: un solo campo; limpiar_imagen() la reduce a 800 px y sin metadatos."""
 
     TIPOS_ACEPTADOS = 'image/jpeg,image/png'
     LADO_MAX = 800
@@ -460,7 +428,7 @@ class FotoPerfilForm(forms.Form):
         label='Elige una foto',
         help_text='JPG o PNG, máximo 5 MB. Si no subes foto, se muestran tus iniciales.',
         error_messages={'required': 'Elige una foto.'},
-        # accept solo ayuda a elegir el archivo; la revisión real es en el servidor
+        # accept solo ayuda a elegir; la revisión real es en el servidor
         widget=forms.FileInput(attrs={'accept': TIPOS_ACEPTADOS}),
     )
 
@@ -468,25 +436,20 @@ class FotoPerfilForm(forms.Form):
         return limpiar_imagen(self.cleaned_data['foto'], max_lado=self.LADO_MAX)
 
 
-# Horas que se pueden elegir en "Mi agenda": horas completas de 6:00 a 22:00.
-# value = '09:00' (lo que viaja en el formulario), texto = '9:00' (lo que se ve).
+# Horas completas de 6:00 a 22:00: value '09:00', texto '9:00'.
 HORAS_AGENDA = [(f'{h:02d}:00', f'{h}:00') for h in range(6, 23)]
 
 
 def hora_desde_texto(texto):
-    """'09:00' -> time(9, 0). Solo recibe valores de HORAS_AGENDA (ya revisados)."""
+    """'09:00' -> time(9, 0). Solo recibe valores ya revisados."""
     return time.fromisoformat(texto)
 
 
 class HorarioAtencionForm(forms.ModelForm):
-    """Agregar o editar un rango en una tarjeta de día de "Mi agenda" (RF-14).
+    """Desde y Hasta de un rango de "Mi agenda" (RF-14).
 
-    Campos explícitos: SOLO Desde y Hasta. El especialista no elige de quién es
-    el horario ni el día: la vista los pone (request.user y el día de la tarjeta,
-    o los del rango que se edita). Si alguien manda dia_semana o especialista en
-    el formulario, se ignoran.
-    Las horas son una lista cerrada (horas completas): otro valor se rechaza.
-    Las reglas (fin después del inicio, sin encimarse) están en HorarioAtencion.clean().
+    El dueño y el día los pone la vista; si llegan en el formulario se ignoran. Las reglas
+    del rango están en HorarioAtencion.clean().
     """
 
     hora_inicio = forms.TypedChoiceField(
@@ -501,20 +464,16 @@ class HorarioAtencionForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance.pk:
-            # Al editar, la lista debe marcar las horas actuales del rango.
-            # La lista usa textos '09:00', y el rango guarda time(9, 0).
+            # La lista usa '09:00' y el rango guarda time(9, 0).
             for nombre in ('hora_inicio', 'hora_fin'):
                 self.initial[nombre] = f'{getattr(self.instance, nombre):%H:%M}'
 
 
 class ResenaForm(forms.ModelForm):
-    """Calificar una cita completada (RF-10).
+    """Calificar una cita completada (RF-10): estrellas, comentario y anónima.
 
-    Campos explícitos: SOLO las estrellas, el comentario y "Publicar sin mi nombre".
-    La cita y el paciente los pone la vista; "visible" y el motivo para ocultar
-    solo los cambia el administrador.
-    Las estrellas son botones de opción (funcionan sin JavaScript) con una
-    lista cerrada del 1 al 5: otro valor se rechaza.
+    La cita, el paciente y la visibilidad no vienen del formulario. Estrellas de 1 a 5,
+    sin JavaScript.
     """
 
     calificacion = forms.TypedChoiceField(
@@ -538,7 +497,7 @@ class ResenaForm(forms.ModelForm):
 
 
 class ComentarioResenaForm(forms.ModelForm):
-    """Comentar una reseña (RF-11). Campo explícito: solo el texto."""
+    """Comentar una reseña (RF-11). Solo el texto."""
 
     comentario = forms.CharField(
         label='Tu comentario', max_length=ComentarioResena.MAX_COMENTARIO,
@@ -552,15 +511,12 @@ class ComentarioResenaForm(forms.ModelForm):
 
 
 AVISO_CODIGO_REPETIDO = 'Ya existe un código igual. Elige otro.'
-MAX_DIAS_VIGENCIA = 366  # "como máximo un año": fin - inicio debe ser menor
+MAX_DIAS_VIGENCIA = 366  # "como máximo un año"
 
 
 def revisar_vigencia(form, datos):
-    """Reglas de fechas de un código. Las usan crear un código, la contrapropuesta
-    del especialista y la nueva propuesta de Marketing:
-    - empieza hoy o después (no hay límite de qué tan lejos),
-    - termina el mismo día o después del inicio,
-    - dura como máximo un año.
+    """Reglas de fechas de un código: empieza hoy o después, termina el mismo día o
+    después y dura como máximo un año.
     """
     inicio, fin = datos.get('vigencia_inicio'), datos.get('vigencia_fin')
     if inicio and inicio < timezone.localdate():
@@ -595,12 +551,9 @@ def campo_dirigido_a():
 
 
 class CodigoDescuentoForm(forms.ModelForm):
-    """Marketing crea un código de descuento (RF-19).
+    """Marketing crea un código (RF-19).
 
-    Campos explícitos: especialista, código, beneficio, dirigido a y vigencia. El
-    estado (siempre "propuesto") y quién lo creó los pone la vista: si alguien
-    manda estado=aceptado en el formulario, se ignora.
-    Solo se elige un especialista verificado con la cuenta activa.
+    El estado y el autor los pone la vista. Solo especialistas verificados y activos.
     """
 
     especialista = forms.ModelChoiceField(
@@ -629,7 +582,7 @@ class CodigoDescuentoForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         campo = self.fields['especialista']
         campo.queryset = especialistas_para_codigos()
-        # "Laura Méndez Ruiz - Fisioterapia deportiva" (nunca el correo ni el usuario)
+        # Nunca el correo ni el usuario
         campo.label_from_instance = lambda u: (
             f'{u.get_full_name() or "Especialista"} - {u.perfil_especialista.especialidad}')
 
@@ -639,7 +592,7 @@ class CodigoDescuentoForm(forms.ModelForm):
             raise forms.ValidationError(
                 f'Usa de {CodigoDescuento.LARGO_MIN} a {CodigoDescuento.LARGO_MAX} letras sin '
                 'acentos, números o guiones.')
-        # La tabla también lo impide (unique=True); aquí damos un aviso claro
+        # La tabla también lo impide; aquí se da un aviso claro
         if CodigoDescuento.objects.filter(codigo=codigo).exists():
             raise forms.ValidationError(AVISO_CODIGO_REPETIDO)
         return codigo
@@ -651,13 +604,9 @@ class CodigoDescuentoForm(forms.ModelForm):
 
 
 class PropuestaForm(forms.Form):
-    """"Proponer cambios" (especialista) y "Enviar otra propuesta" (Marketing).
+    """"Proponer cambios" y "Enviar otra propuesta": beneficio, dirigido a, vigencia y nota.
 
-    Campos explícitos: beneficio, dirigido a, vigencia y una nota. El código, el
-    estado y quién lo propone los pone el servidor (promociones.py). Las fechas
-    siguen las mismas reglas que al crear (revisar_vigencia).
-    base: los términos que se están contestando. Si no cambia ninguno, da error
-    (para aceptarlos tal cual está el botón Aceptar).
+    base: los términos que se contestan; si no cambia ninguno, da error (para eso está Aceptar).
     """
 
     beneficio = campo_beneficio()
@@ -692,10 +641,8 @@ class PropuestaForm(forms.Form):
 
 
 class CodigoCitaForm(forms.Form):
-    """Campo opcional "Código de descuento" de Confirmar cita (RF-20).
-
-    Solo limpia el texto (sin espacios y en mayúsculas). Si el código vale o no lo
-    revisa promociones.revisar_codigo, que también cuenta los intentos fallidos.
+    """Código de descuento de Confirmar cita (RF-20). Solo limpia el texto;
+    si vale lo revisa promociones.revisar_codigo, que cuenta los intentos.
     """
 
     codigo = forms.CharField(
@@ -711,17 +658,14 @@ class CodigoCitaForm(forms.Form):
 
 
 class MensajeForm(forms.Form):
-    """Caja de texto del chat (RF-09). Un solo campo: el texto.
+    """Caja de texto del chat (RF-09).
 
-    Quién escribe y en qué conversación NUNCA vienen del formulario: los pone la
-    vista con request.user y la conversación de la dirección (ya revisada).
-    CharField quita los espacios de los lados (strip): un mensaje vacío o de
-    solo espacios queda vacío y da el error "Escribe un mensaje.".
+    Quién escribe y en qué conversación los pone la vista, nunca el formulario.
     """
 
     texto = forms.CharField(
         label='Mensaje', max_length=Mensaje.MAX_TEXTO,
-        # aria-describedby: el lector de pantalla lee el contador "0 / 1000 caracteres"
+        # El lector de pantalla lee el contador "0 / 1000 caracteres"
         widget=forms.Textarea(attrs={'rows': 2, 'maxlength': Mensaje.MAX_TEXTO,
                                      'placeholder': 'Escribe un mensaje',
                                      'aria-describedby': 'contador-mensaje'}),

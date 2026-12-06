@@ -11,5 +11,4 @@
   <p><a href="{% url 'entrar' %}">Volver a iniciar sesión</a></p>
 {% endblock %}
 
-{# url_regresar la arma la vista: Restablecer tu contraseña con ?desde=ayuda o ?desde=entrar #}
 {% block regresar %}{% include 'includes/regresar.html' with url=url_regresar %}{% endblock %}

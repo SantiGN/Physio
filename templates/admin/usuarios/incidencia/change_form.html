@@ -1,11 +1,6 @@
 {% extends "admin/change_form.html" %}
-{% comment %}
-  Detalle de una incidencia. En un REPORTE DE USUARIO, solo para el Administrador, muestra
-  los datos y la foto de la persona reportada y las acciones (IncidenciaAdmin.change_view):
-  ocultar perfil, suspender cuenta, quitar foto y no hacer nada. Cada botón es un ENLACE a
-  su pantalla de confirmación (GET); lo que cambia algo es el POST de esa pantalla.
-  Todo se muestra escapado (nunca |safe). Una acción no disponible dice por qué, con texto.
-{% endcomment %}
+{# En un reporte de usuario, solo el administrador ve las acciones. Cada botón es un enlace #}
+{# a su confirmación; lo que cambia algo es el POST de esa pantalla. #}
 
 {% block content %}
   {{ block.super }}

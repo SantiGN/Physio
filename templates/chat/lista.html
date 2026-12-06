@@ -1,12 +1,7 @@
 {% extends 'base.html' %}
 
-{% comment %}
-  Lista de conversaciones del chat (RF-09), para pacientes y especialistas.
-  Solo las del usuario, la del mensaje más reciente primero (views_chat.ListaChatView).
-  De la otra persona solo se muestra el nombre (nunca correo, usuario ni teléfono).
-  "Sin leer" lleva número Y texto, y la tarjeta cambia de borde: no solo color.
-  El texto del último mensaje se escapa y se recorta a 60 caracteres.
-{% endcomment %}
+{# Conversaciones del usuario. De la otra persona solo el nombre. "Sin leer" lleva número, #}
+{# texto y borde, no solo color. #}
 
 {% block titulo %}Chat{% endblock %}
 
@@ -25,7 +20,6 @@
           <a class="chat-item{% if c.no_leidos %} chat-item-sin-leer{% endif %}" href="{{ item.url }}">
             <span class="chat-item-fila">
               <span class="chat-item-nombre">{{ item.otro.get_full_name|default:"Usuario de Physio" }}</span>
-              {# Hoy: solo la hora. Otro día: la fecha. #}
               <time class="chat-item-hora" datetime="{{ c.ultima_fecha|date:'c' }}">{% if c.ultima_fecha|date:"Ymd" == hoy|date:"Ymd" %}{{ c.ultima_fecha|time:"G:i" }}{% else %}{{ c.ultima_fecha|date:"d/m/Y" }}{% endif %}</time>
             </span>
             <span class="chat-item-fila">

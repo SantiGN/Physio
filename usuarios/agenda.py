@@ -1,14 +1,7 @@
-"""Cálculo de los horarios libres del calendario público (RF-14).
+"""Horarios libres del calendario público (RF-14).
 
-Reglas (Fase 3):
-- Cada cita dura una hora.
-- Solo se pueden pedir horarios dentro de los próximos 28 días, empezando hoy.
-- Las horas de hoy que ya pasaron no aparecen.
-- Las horas con una cita solicitada o confirmada no aparecen (horas_ocupadas).
-Todo se calcula en la zona horaria de México (settings.TIME_ZONE con USE_TZ = True).
-
-Ejemplo: si el especialista atiende los lunes de 9:00 a 13:00, cada lunes
-aparecen 9:00, 10:00, 11:00 y 12:00 (la de 12:00 termina a las 13:00).
+Cada cita dura una hora; solo se ofrecen los próximos 28 días, sin horas pasadas
+ni horas con una cita solicitada o confirmada. Todo en hora de México.
 """
 
 from datetime import date, datetime, time, timedelta
@@ -21,17 +14,13 @@ DIAS_CALENDARIO = 28
 
 
 def ahora_local():
-    """Fecha y hora actuales en México. Las pruebas la reemplazan por una hora fija."""
+    """Hora actual en México. Las pruebas la reemplazan por una hora fija."""
     return timezone.localtime()
 
 
 def horas_del_rango(hora_inicio, hora_fin):
-    """Parte un rango en bloques de una hora: (9:00, 13:00) -> [9:00, 10:00, 11:00, 12:00].
-
-    Si el último pedazo dura menos de una hora, no se usa: (9:30, 12:00) -> [9:30, 10:30].
-    """
+    """(9:00, 13:00) -> [9:00, 10:00, 11:00, 12:00]. Un pedazo menor a una hora no se usa."""
     horas = []
-    # Usamos una fecha cualquiera solo para poder sumar una hora
     inicio = datetime.combine(date.min, hora_inicio)
     fin = datetime.combine(date.min, hora_fin)
     while inicio + DURACION_CITA <= fin:
@@ -41,24 +30,20 @@ def horas_del_rango(hora_inicio, hora_fin):
 
 
 def inicio_del_dia(fecha):
-    """date(2026, 11, 30) -> 30 de noviembre de 2026 a las 0:00, hora de México."""
+    """date -> medianoche en hora de México."""
     return timezone.make_aware(datetime.combine(fecha, time.min))
 
 
 def fecha_hora_mexico(fecha, hora):
-    """(date, time) del calendario -> fecha y hora con zona horaria de México."""
+    """(date, time) -> fecha y hora con zona de México."""
     return timezone.make_aware(datetime.combine(fecha, hora))
 
 
 def horas_ocupadas(especialista, desde, hasta, sin_contar=None):
-    """Horarios que ya NO están libres: conjunto de (fecha, hora) en hora de México.
+    """Conjunto de (fecha, hora) ocupados por citas solicitadas o confirmadas.
 
-    Son las citas solicitadas o confirmadas del especialista entre esas fechas
-    (las rechazadas, canceladas y completadas liberan la hora). Buscamos por rango
-    de fecha y hora completas (no con __date) porque así no dependemos de las
-    tablas de zonas horarias de MariaDB.
-    sin_contar: número de una cita que NO tapa horas. Al reprogramar, la propia
-    cita no debe taparse a sí misma.
+    Se busca por rango completo y no con __date para no depender de las tablas de zonas
+    horarias de MariaDB. sin_contar: al reprogramar, la propia cita no se tapa a sí misma.
     """
     citas = Cita.objects.filter(
         especialista=especialista,
@@ -77,11 +62,9 @@ def horas_ocupadas(especialista, desde, hasta, sin_contar=None):
 
 
 def se_encima(fecha, hora, ocupadas):
-    """True si una cita de una hora en (fecha, hora) choca con alguna ocupada.
+    """True si una cita en (fecha, hora) se encima con alguna ocupada.
 
-    Normalmente la cita ocupada es a la misma hora. Pero si el especialista
-    cambió su horario (por ejemplo, de 9:00 a 9:30), una cita de 9:00 a 10:00
-    también tapa la hora 9:30.
+    Si el especialista cambió su horario (de 9:00 a 9:30), la cita de 9:00 también tapa la de 9:30.
     """
     if (fecha, hora) in ocupadas:
         return True
@@ -95,24 +78,14 @@ RESERVADO = 'reservado'
 
 
 def calendario_completo(especialista, ahora=None, sin_contar=None):
-    """Los próximos 28 días (empezando hoy) con TODOS sus horarios y su estado.
+    """Próximos 28 días con todos sus horarios: [(fecha, atiende, [(hora, estado)])].
 
-    Devuelve una lista de (fecha, atiende, [(hora, estado), ...]), un renglón por día:
-    - atiende: False si ese día de la semana el especialista no tiene horario
-      (el calendario lo muestra como "No atiende").
-    - estado: LIBRE o RESERVADO (otra cita solicitada o confirmada ocupa esa hora).
-      Del estado "Elegido" se encarga el navegador, no el servidor.
-    Hoy no se incluyen las horas que ya empezaron.
-    Si el especialista no tiene ningún horario, regresa una lista vacía.
-    Solo regresa fechas, horas y la palabra libre/reservado: ningún dato de pacientes.
-    sin_contar: número de una cita que no tapa horas (ver horas_ocupadas). Al
-    reprogramar, la propia cita no debe aparecer como "Reservado".
+    El estado "Elegido" lo maneja el navegador. No devuelve datos de pacientes.
     """
     ahora = ahora or ahora_local()
     hoy = ahora.date()
     ultimo_dia = hoy + timedelta(days=DIAS_CALENDARIO - 1)
 
-    # Una sola consulta: las horas de cada día de la semana (0 = lunes)
     por_dia_semana = {}
     for rango in HorarioAtencion.objects.filter(especialista=especialista):
         por_dia_semana.setdefault(rango.dia_semana, []).extend(
@@ -126,7 +99,6 @@ def calendario_completo(especialista, ahora=None, sin_contar=None):
         fecha = hoy + timedelta(days=numero)
         horas = []
         for hora in sorted(por_dia_semana.get(fecha.weekday(), [])):
-            # Hoy solo cuentan las horas que todavía no empiezan
             if fecha == hoy and hora <= ahora.time():
                 continue
             estado = RESERVADO if se_encima(fecha, hora, ocupadas) else LIBRE
@@ -136,12 +108,7 @@ def calendario_completo(especialista, ahora=None, sin_contar=None):
 
 
 def horarios_libres(especialista, ahora=None, sin_contar=None):
-    """Días de los próximos 28 (empezando hoy) que tienen horas libres.
-
-    Devuelve una lista de (fecha, [horas]) en orden. Los días sin horas libres
-    no se incluyen. Solo regresa fechas y horas: ningún dato de pacientes.
-    sin_contar: número de una cita que no tapa horas (ver horas_ocupadas).
-    """
+    """Días de los próximos 28 con horas libres: [(fecha, [horas])]. Sin datos de pacientes."""
     libres = []
     for fecha, _atiende, horas in calendario_completo(especialista, ahora, sin_contar):
         horas_libres = [hora for hora, estado in horas if estado == LIBRE]

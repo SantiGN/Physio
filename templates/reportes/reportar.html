@@ -1,17 +1,8 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% comment %}
-  Reportar a un usuario (RF-18). Solo con sesión (views_reportes.py).
-  - Motivo: botones de opción de una lista cerrada (funcionan sin JavaScript).
-  - Descripción obligatoria, máximo {{ max_descripcion }} caracteres. El contador lo
-    escribe el servidor y js/ayuda.js lo actualiza al escribir.
-  - Evidencia opcional: hasta 3 fotos JPG o PNG (mismas reglas que Ayuda). El formulario es
-    multipart. Solo las ven Soporte y el Administrador; la persona reportada, nunca.
-  - POST con token CSRF. A quién se reporta lo pone el servidor, no el formulario.
-  - Al enviar se muestra el folio (pantalla de confirmación de Ayuda).
-  De la persona reportada solo se muestra su nombre.
-{% endcomment %}
+{# Reportar a un usuario (RF-18). A quién se reporta lo pone el servidor. Las fotos solo #}
+{# las ven Soporte y el administrador. De la persona reportada solo se muestra su nombre. #}
 
 {% block titulo %}Reportar usuario{% endblock %}
 

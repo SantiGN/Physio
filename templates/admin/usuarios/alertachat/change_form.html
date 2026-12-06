@@ -1,10 +1,6 @@
 {% extends "admin/change_form.html" %}
-{% comment %}
-  Detalle de una alerta de chat (solo lectura). Si está pendiente y quien la ve es el
-  Administrador, muestra "Marcar como revisada": un formulario POST con token CSRF
-  (AlertaChatAdmin.vista_marcar). Va fuera del formulario del admin. No muestra el texto de
-  ningún mensaje: para leerlo, el enlace de arriba lleva a la conversación.
-{% endcomment %}
+{# "Marcar como revisada" va fuera del formulario del admin. No muestra el texto de ningún #}
+{# mensaje: el enlace lleva a la conversación. #}
 
 {% block content %}
   {{ block.super }}

@@ -21,7 +21,6 @@
     {% include 'includes/campo.html' with campo=form.username %}
     {% include 'includes/campo_contrasena.html' with campo=form.password %}
 
-    {# Casilla obligatoria de términos, antes del botón #}
     <div class="campo">
       <div class="casilla">
         {{ form.terminos }}
@@ -33,7 +32,7 @@
       {% for error in form.terminos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
     </div>
 
-    {# Segunda casilla obligatoria, separada: consentimiento para datos sensibles (de salud) #}
+    {# Separada de los términos: consentimiento para datos de salud #}
     <div class="campo">
       <div class="casilla">
         {{ form.datos_sensibles }}

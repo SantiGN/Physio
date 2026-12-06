@@ -1,10 +1,5 @@
-{% comment %}
-  Una cita en "Mis citas". "Elegir otro horario" solo aparece en las rechazadas.
-  "Reprogramar" y "Cancelar cita" solo aparecen en solicitadas o confirmadas
-  que no han pasado (la vista calcula cita.url_reprogramar y cita.se_puede_cancelar).
-  Pedir confirmación sin JavaScript: <details> abre la pregunta y el botón
-  "Sí, cancelar" manda el POST (con token CSRF).
-{% endcomment %}
+{# La vista calcula cita.url_reprogramar y cita.se_puede_cancelar. Cancelar pide #}
+{# confirmación sin JavaScript con <details>. #}
 <li class="cita" id="cita-{{ cita.pk }}">
   <p class="cita-nombre">{{ cita.especialista.get_full_name }}</p>
   <p class="cita-dia">{{ cita.fecha_hora|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora|time:"G:i" }}</p>
@@ -13,7 +8,6 @@
   {% if cita.reprogramada_por == 'especialista' and cita.fecha_hora_anterior %}
     <p class="cita-nota">Reprogramada por el especialista (antes: {{ cita.fecha_hora_anterior|date:"l j \d\e F"|lower }}, {{ cita.fecha_hora_anterior|time:"G:i" }})</p>
   {% endif %}
-  {# Completadas: "Calificar" si no tiene reseña; si ya la tiene, sus estrellas (RF-10) #}
   {% if cita.mi_resena %}
     <p class="cita-calificada">Ya calificaste esta cita {% include 'includes/estrellas.html' with valor=cita.mi_resena.calificacion %}</p>
     {# Si el administrador la ocultó, el autor ve el motivo y cómo pedir una revisión #}
@@ -26,11 +20,10 @@
   {% elif cita.url_calificar %}
     <p class="cita-accion"><a class="boton-chico boton-confirmar" href="{{ cita.url_calificar }}">Calificar</a></p>
   {% endif %}
-  {# Solo en rechazadas; la vista arma la dirección con reverse() (nunca de la URL) #}
+  {# La vista arma la dirección con reverse(), nunca desde la URL #}
   {% if cita.url_otro_horario %}
     <p class="cita-enlace"><a href="{{ cita.url_otro_horario }}">Elegir otro horario</a></p>
   {% endif %}
-  {# "Reprogramar" y "Cancelar cita" en fila; si no caben en el celular, bajan de renglón #}
   {% if cita.url_reprogramar or cita.se_puede_cancelar %}
     <div class="cita-botones">
       {% if cita.url_reprogramar %}

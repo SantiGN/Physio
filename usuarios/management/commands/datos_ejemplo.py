@@ -1,26 +1,9 @@
-"""Crea pacientes y especialistas de ejemplo para desarrollo.
+"""Crea pacientes, especialistas y datos de ejemplo para desarrollo.
 
-Uso:
-    python manage.py datos_ejemplo           crea o actualiza los datos
-    python manage.py datos_ejemplo --borrar  borra solo las cuentas de ejemplo
-
-Solo funciona con DEBUG=True: crea cuentas con una contraseña conocida.
-
-Crea 50 especialistas y 6 pacientes. Todos los datos están ESCRITOS AQUÍ (nada
-al azar), así cualquier persona del equipo obtiene exactamente lo mismo.
-Excepción: las fechas de las citas se calculan desde hoy (las de ejemplo_ana:
-4 futuras y 2 de ayer o antier; las que respaldan las reseñas: hace 9 a 33 días).
-También crea reseñas (dos ocultas por moderación y una sin nombre) y comentarios
-para varios especialistas verificados, y 3 conversaciones de chat de ejemplo_ana
-(con Laura, Carlos y Sofía; las fechas de los mensajes se calculan desde ahora).
-Además crea la cuenta ejemplo_soporte (rol Soporte, para atender reportes) y la cuenta
-ejemplo_marketing (rol Marketing) con 5 códigos de descuento
-(propuesto, contrapropuesta, aceptado, rechazado y vencido, con su historial de
-negociación; su vigencia se calcula desde hoy).
-Por último crea notificaciones de ejemplo para ejemplo_ana (cita confirmada,
-cita completada por calificar, mensaje de Laura y una cita rechazada ya leída) y
-ejemplo_laura (solicitud de Ana, código propuesto y verificación ya leída).
-Al correrlo otra vez no duplica nada: actualiza las cuentas que ya existen.
+Solo con DEBUG=True, porque las cuentas usan una contraseña conocida. Todos los datos
+están escritos aquí (nada al azar) para que el equipo obtenga lo mismo; solo las fechas
+se calculan desde hoy. Al repetirlo no duplica nada. --borrar quita solo las cuentas
+de ejemplo.
 """
 
 import unicodedata
@@ -50,14 +33,12 @@ VERIFICADO = PerfilEspecialista.Verificacion.VERIFICADO
 PENDIENTE = PerfilEspecialista.Verificacion.PENDIENTE
 RECHAZADO = PerfilEspecialista.Verificacion.RECHAZADO
 
-# Motivos para ocultar (moderación) que usan las reseñas de ejemplo
 OFENSIVO = MotivoOcultar.OFENSIVO
 SPAM = MotivoOcultar.SPAM_FALSA
 DATOS_PERSONALES = MotivoOcultar.DATOS_PERSONALES
 
-# ===== Los 5 especialistas originales (no cambiar: el equipo ya los usa) =====
+# Los 5 especialistas originales (no cambiar: el equipo ya los usa)
 
-# usuario, nombre, apellidos, especialidad, ciudad, estado, dirección, teléfono, verificación
 ESPECIALISTAS = [
     ('ejemplo_laura', 'Laura', 'Méndez Ruiz', 'Fisioterapia deportiva',
      'Ciudad de México', 'Ciudad de México', 'Av. Insurgentes Sur 1234, Del Valle',
@@ -76,16 +57,15 @@ ESPECIALISTAS = [
      '55 5678 9012', PENDIENTE),
 ]
 
-# Municipio (alcaldía en la CDMX) de cada original, según la colonia de su dirección
 MUNICIPIOS_ORIGINALES = {
-    'ejemplo_laura': 'Benito Juárez',   # Del Valle
+    'ejemplo_laura': 'Benito Juárez',
     'ejemplo_carlos': 'Coyoacán',
-    'ejemplo_sofia': 'Guadalajara',     # Arcos Vallarta
-    'ejemplo_diego': 'Monterrey',       # Centro
-    'ejemplo_marta': 'Benito Juárez',   # Narvarte
+    'ejemplo_sofia': 'Guadalajara',
+    'ejemplo_diego': 'Monterrey',
+    'ejemplo_marta': 'Benito Juárez',
 }
 
-# Datos del perfil público (RF-06), por usuario. Todo inventado.
+# Todo inventado.
 DETALLES_PERFIL = {
     'ejemplo_laura': {
         'precio_min': 600, 'precio_max': 900,
@@ -127,13 +107,8 @@ DETALLES_PERFIL = {
     },
 }
 
-# ===== 45 especialistas más =====
-
-# Ciudad -> (estado, lada, [(municipio, colonia), ...]).
-# Las direcciones se arman con estas piezas. Cada colonia está en ese municipio
-# de verdad (alcaldías de la CDMX, municipios de las zonas metropolitanas).
-# Varias ciudades tienen más de un municipio para probar los filtros en cascada;
-# en otras el municipio se llama igual que la ciudad (se muestra una sola vez).
+# Cada colonia está de verdad en ese municipio. Algunas ciudades tienen varios
+# municipios para probar los filtros en cascada.
 CIUDADES = {
     'Ciudad de México': ('Ciudad de México', '55', [
         ('Cuauhtémoc', 'Roma Norte'), ('Cuauhtémoc', 'Condesa'),
@@ -164,7 +139,6 @@ CIUDADES = {
 CALLES = ['Av. Juárez', 'Calle Hidalgo', 'Calle Morelos', 'Av. Reforma', 'Calle Allende',
           'Av. Independencia', 'Calle Guerrero', 'Calle 5 de Mayo', 'Av. Revolución']
 
-# Especialidad -> (precio mínimo base, certificación, a qué se dedica)
 PERFIL_POR_ESPECIALIDAD = {
     'Fisioterapia ortopédica y traumatológica': (
         550, 'Diplomado en rehabilitación de fracturas y prótesis.',
@@ -217,7 +191,7 @@ PERFIL_POR_ESPECIALIDAD = {
     'Fisioterapia dermatofuncional y estética': (
         650, 'Certificación en drenaje y recuperación posquirúrgica.',
         'cicatrices, quemaduras y recuperación tras cirugía estética'),
-    # Especialidades escritas a mano con "Otra" (no están en la lista)
+    # Escritas a mano con "Otra" (no están en la lista)
     'Rehabilitación vestibular': (
         650, 'Certificación en rehabilitación vestibular.',
         'mareo, vértigo y problemas de equilibrio'),
@@ -226,14 +200,12 @@ PERFIL_POR_ESPECIALIDAD = {
         'linfedema, retención de líquidos y recuperación posquirúrgica'),
 }
 
-# Las 2 que prueban la opción "Otra"
 ESPECIALIDADES_OTRA = ('Rehabilitación vestibular', 'Drenaje linfático')
 
 ORTO, NEURO, CARDIO, SUELO, ONCO, REUMA, MENTAL, DEPORTIVA, PEDIA, GERIA, LABORAL, \
     COMUNITARIA, MANUAL, ACUATICA, ACUPUNTURA, ELECTRO, DERMA = ESPECIALIDADES
 VESTIBULAR, LINFATICO = ESPECIALIDADES_OTRA
 
-# nombre, apellidos, especialidad, ciudad, verificación, ¿mostrar teléfono?
 NUEVOS = [
     ('Alejandro', 'Gutiérrez Morales', ORTO, 'Ciudad de México', VERIFICADO, True),
     ('Fernanda', 'Castillo Reyes', ORTO, 'Puebla', VERIFICADO, True),
@@ -282,40 +254,27 @@ NUEVOS = [
     ('Pablo', 'Treviño Leal', ACUPUNTURA, 'Oaxaca', RECHAZADO, True),
 ]
 
-# ===== Horarios de atención (RF-14), solo para los VERIFICADOS =====
-# Días: 0 = lunes ... 5 = sábado, 6 = domingo (como HorarioAtencion.DiaSemana).
-# Cada plantilla es una lista de (días, hora de inicio, hora de fin).
+# Horarios (RF-14), solo para los verificados. Cada plantilla: (días, inicio, fin).
 LUNES_A_VIERNES = (0, 1, 2, 3, 4)
 PLANTILLAS_HORARIO = [
-    # Solo mañanas
     [(LUNES_A_VIERNES, 9, 13)],
-    # Solo tardes
     [(LUNES_A_VIERNES, 15, 20)],
-    # Mañana y tarde el mismo día (dos rangos)
     [(LUNES_A_VIERNES, 9, 13), (LUNES_A_VIERNES, 16, 19)],
-    # Mañanas, también el sábado
     [(LUNES_A_VIERNES, 8, 12), ((5,), 9, 14)],
-    # Tardes de martes y jueves, y sábado en la mañana
     [((1, 3), 14, 19), ((5,), 10, 14)],
-    # Lunes, miércoles y viernes todo el día (con descanso a mediodía)
     [((0, 2, 4), 10, 14), ((0, 2, 4), 15, 18)],
 ]
 
 
 def horario_de(posicion):
-    """Rangos (día, inicio, fin) del especialista verificado número `posicion`.
-
-    Se reparten las plantillas en orden (no al azar): siempre da lo mismo.
-    """
+    """Rangos del especialista verificado `posicion`; las plantillas se reparten en orden."""
     plantilla = PLANTILLAS_HORARIO[posicion % len(PLANTILLAS_HORARIO)]
     return [(dia, time(inicio), time(fin))
             for dias, inicio, fin in plantilla for dia in dias]
 
 
-# ===== Citas de ejemplo para ejemplo_ana (RF-08, RF-15) =====
-# Las fechas NO están escritas aquí: se toman del calendario real del especialista
-# a partir de HOY (horas libres), así siempre son futuras y válidas.
-# especialista, en qué día libre de su calendario (0 = el primero), estado
+# Citas de ejemplo_ana: las fechas se toman de horas libres reales desde hoy para que
+# siempre sean futuras y válidas.
 CITAS_DE_ANA = [
     ('ejemplo_laura', 1, Cita.Estado.SOLICITADA),
     ('ejemplo_carlos', 2, Cita.Estado.CONFIRMADA),
@@ -323,45 +282,37 @@ CITAS_DE_ANA = [
     ('ejemplo_diego', 4, Cita.Estado.CANCELADA),
 ]
 
-# Citas que YA PASARON (ayer o antier): una confirmada, para probar "Por marcar
-# como completadas" del especialista, y una completada, para "Anteriores" de Ana.
-# especialista, estado
+# Ya pasadas: una confirmada para "Por marcar como completadas" y una completada.
 CITAS_PASADAS_DE_ANA = [
     ('ejemplo_laura', Cita.Estado.CONFIRMADA),
     ('ejemplo_carlos', Cita.Estado.COMPLETADA),
 ]
 
-# usuario, nombre, apellidos
 PACIENTES = [
     ('ejemplo_ana', 'Ana', 'López García'),
     ('ejemplo_luis', 'Luis', 'Martínez Flores'),
-    # Estos 4 existen para que las reseñas de ejemplo tengan autores distintos
+    # Para que las reseñas de ejemplo tengan autores distintos
     ('ejemplo_maria', 'María', 'Gómez Pérez'),
     ('ejemplo_jose', 'José', 'Ruiz Díaz'),
     ('ejemplo_carmen', 'Carmen', 'Soto Lima'),
     ('ejemplo_pedro', 'Pedro', 'Navarro Cruz'),
 ]
 
-# ===== Reseñas de ejemplo (RF-10, RF-11, RF-13) =====
-# Cada reseña se apoya en una cita COMPLETADA que se crea aquí (hace N días).
-# ejemplo_ana no escribe reseñas: su cita completada queda sin calificar para
-# probar el botón "Calificar" en Mis citas.
-# paciente, especialista, hace cuántos días fue la cita, estrellas, comentario,
-# motivo para ocultarla ('' = visible)
+# Reseñas de ejemplo, cada una sobre una cita completada. ejemplo_ana no escribe
+# reseñas: su cita queda sin calificar para probar "Calificar".
 RESENAS = [
     ('ejemplo_luis', 'ejemplo_laura', 10, 5,
      'Muy profesional. Me explicó cada ejercicio y mi rodilla mejoró mucho.', ''),
     ('ejemplo_maria', 'ejemplo_laura', 18, 4,
      'Buena atención y puntual. El consultorio es algo pequeño.', ''),
     ('ejemplo_jose', 'ejemplo_laura', 25, 5, '', ''),
-    # Oculta por lenguaje ofensivo: en el perfil sale "ocultada por moderación" y su
-    # calificación SÍ cuenta en el promedio de Laura (la opinión era real)
+    # Oculta por lenguaje ofensivo: su calificación sí cuenta (la opinión era real)
     ('ejemplo_carmen', 'ejemplo_laura', 33, 1,
      'Reseña de ejemplo con lenguaje ofensivo que el administrador ocultó.', OFENSIVO),
     ('ejemplo_luis', 'ejemplo_carlos', 12, 5,
      'Excelente trato y mucha paciencia durante la rehabilitación.', ''),
     ('ejemplo_pedro', 'ejemplo_carlos', 20, 4, 'Me ayudó a recuperar movilidad en la mano.', ''),
-    # Oculta por spam o reseña falsa: NO cuenta en el promedio de Carlos
+    # Oculta por spam: no cuenta en el promedio
     ('ejemplo_jose', 'ejemplo_carlos', 30, 1,
      'Reseña de ejemplo que el administrador marcó como falsa.', SPAM),
     ('ejemplo_maria', 'ejemplo_sofia', 9, 5, 'Atendió a mi mamá con mucho cariño y respeto.', ''),
@@ -376,31 +327,23 @@ RESENAS = [
     ('ejemplo_maria', 'ejemplo_daniela', 21, 4, '', ''),
 ]
 
-# Publicadas sin nombre: en el perfil salen como "Paciente de Physio"
 RESENAS_ANONIMAS = {('ejemplo_pedro', 'ejemplo_alejandro')}
 
-# Comentarios: quien comenta, (autor de la reseña, especialista), texto,
-# motivo para ocultarlo ('' = visible)
 # Quien comenta tiene una cita completada con ese especialista y no es el autor.
 COMENTARIOS = [
     ('ejemplo_maria', ('ejemplo_luis', 'ejemplo_laura'),
      'Coincido, a mí también me ayudó con la rodilla.', ''),
     ('ejemplo_luis', ('ejemplo_maria', 'ejemplo_laura'),
      'En las tardes me tocó un consultorio más amplio.', ''),
-    # ejemplo_ana tiene una cita completada con Carlos (CITAS_PASADAS_DE_ANA)
     ('ejemplo_ana', ('ejemplo_luis', 'ejemplo_carlos'), 'Totalmente de acuerdo, muy paciente.', ''),
     ('ejemplo_jose', ('ejemplo_maria', 'ejemplo_sofia'),
      'Comentario de ejemplo con un teléfono que el administrador ocultó.', DATOS_PERSONALES),
 ]
 
-# Pacientes que escriben reseñas: sus citas completadas se rehacen cada vez
 AUTORES_RESENAS = sorted({fila[0] for fila in RESENAS})
 
-# ===== Chat de ejemplo (RF-09) =====
-# Conversaciones de ejemplo_ana con especialistas VERIFICADOS. Cada mensaje:
-# (¿lo escribe Ana?, hace cuántos minutos, ¿ya lo leyó el otro?, texto).
-# Algunos quedan sin leer para ver "N sin leer" en la lista de Ana (Laura) y en
-# la de la especialista (Sofía). Las fechas se calculan desde ahora.
+# Chat de ejemplo_ana con especialistas verificados. Algunos mensajes quedan sin leer
+# para ver "N sin leer".
 HORA = 60
 DIA = 24 * HORA
 CONVERSACIONES_DE_ANA = {
@@ -427,47 +370,36 @@ CONVERSACIONES_DE_ANA = {
 }
 
 
-# ===== Promociones (RF-19, RF-20) =====
-# Una cuenta de Marketing y códigos en todos los estados. Las fechas de vigencia se
-# calculan desde HOY (días antes con número negativo).
-# usuario, nombre, apellidos
+# Promociones: una cuenta de Marketing y códigos en todos los estados.
 MARKETING = ('ejemplo_marketing', 'Mónica', 'Mercado Ruiz')
 
-# Cuenta de Soporte (panel de incidencias y reportes). NO hay cuenta de administrador de
-# ejemplo: el administrador se crea con createsuperuser.
+# No hay administrador de ejemplo: se crea con createsuperuser.
 SOPORTE = ('ejemplo_soporte', 'Sofía', 'Soria Vega')
 
-# código, especialista, beneficio, dirigido a, vigencia desde (días), hasta (días), estado
 PROPUESTO = CodigoDescuento.Estado.PROPUESTO
 ACEPTADO = CodigoDescuento.Estado.ACEPTADO
 CODIGOS = [
-    # Aceptado y vigente: se aplica a la cita solicitada de ejemplo_ana con Laura
     ('LAURA-INVIERNO', 'ejemplo_laura', '15% de descuento en la primera consulta',
      'Primera consulta', -5, 60, ACEPTADO),
-    # Propuesto: Laura lo ve en "Mis promociones" con Aceptar, Rechazar y Proponer cambios
     ('LAURA-PRIMAVERA', 'ejemplo_laura', '2 sesiones por el precio de 1', '',
      30, 120, PROPUESTO),
-    # Carlos propone cambios (ver CONTRAPROPUESTAS): queda en "Contrapropuestas"
     ('CARLOS-VALORACION', 'ejemplo_carlos', 'Valoración inicial sin costo', '',
      0, 45, PROPUESTO),
     ('SOFIA-ADULTOS', 'ejemplo_sofia', '10% de descuento para adultos mayores',
      'Adultos mayores', 0, 90, CodigoDescuento.Estado.RECHAZADO),
-    # Aceptado pero ya vencido: sale en "Vencidos" y no se puede usar
     ('DIEGO-VERANO', 'ejemplo_diego', '20% de descuento en la segunda sesión', '',
      -60, -10, ACEPTADO),
 ]
-# Contrapropuestas del especialista: código -> (cambios, nota). Fechas en días desde hoy.
 CONTRAPROPUESTAS = {
     'CARLOS-VALORACION': (
         {'dirigido_a': 'Primera consulta', 'vigencia_fin': 30},
         'Prefiero que sea solo para la primera consulta y por un mes.'),
 }
-# El que se aplica a la cita solicitada de ejemplo_ana con Laura
 CODIGO_DE_ANA = ('LAURA-INVIERNO', 'ejemplo_laura')
 
 
 def hora_de_atencion(especialista, fecha):
-    """Primera hora de atención del especialista ese día; si no atiende, a las 10:00."""
+    """Primera hora de atención ese día; si no atiende, las 10:00."""
     rango = (HorarioAtencion.objects.filter(especialista=especialista,
                                             dia_semana=fecha.weekday())
              .order_by('hora_inicio').first())
@@ -475,11 +407,7 @@ def hora_de_atencion(especialista, fecha):
 
 
 def hora_pasada(especialista):
-    """Primera hora de atención del especialista ayer o, si ayer no atendía, antier.
-
-    Si no atendía ninguno de los dos días (por ejemplo, domingo y sábado), usa
-    ayer a las 10:00. Así la cita siempre es de ayer o antier y ya terminó.
-    """
+    """Primera hora de atención de ayer o antier, para que la cita ya haya terminado."""
     hoy = timezone.localdate()
     for dias_atras in (1, 2):
         fecha = hoy - timedelta(days=dias_atras)
@@ -492,23 +420,19 @@ def hora_pasada(especialista):
 
 
 def nombre_de_usuario(nombre):
-    """'Miguel Ángel' -> 'ejemplo_miguel_angel' (sin acentos ni espacios)."""
+    """'Miguel Ángel' -> 'ejemplo_miguel_angel'."""
     sin_acentos = unicodedata.normalize('NFD', nombre).encode('ascii', 'ignore').decode()
     return PREFIJO + sin_acentos.lower().replace(' ', '_')
 
 
 def datos_nuevo(i, nombre, apellidos, especialidad, ciudad, verificacion, mostrar):
-    """Arma todos los datos de un especialista nuevo a partir de su posición i.
-
-    Las "variaciones" (número de calle, años, precio...) salen de cuentas con i,
-    no del azar: así siempre dan lo mismo.
-    """
+    """Datos de un especialista nuevo a partir de su posición i (sin azar)."""
     estado, lada, colonias = CIUDADES[ciudad]
     municipio, colonia = colonias[i % len(colonias)]
     precio_base, certificacion, enfoque = PERFIL_POR_ESPECIALIDAD[especialidad]
-    anios = 3 + (i * 7) % 18                     # de 3 a 20 años de experiencia
+    anios = 3 + (i * 7) % 18
     precio_min = precio_base + (i % 4) * 50
-    # Teléfono de 10 dígitos: lada + el resto (que empieza con 2 a 8, nunca con 0)
+    # Lada + resto que empieza con 2 a 8, nunca con 0
     cifras = 10 - len(lada)
     resto = str((2 + i % 7) * 10 ** (cifras - 1) + (i * 7919) % 10 ** (cifras - 1))
     telefono = f'{lada} {resto[:-4]} {resto[-4:]}'
@@ -527,7 +451,6 @@ def datos_nuevo(i, nombre, apellidos, especialidad, ciudad, verificacion, mostra
             'estado_verificacion': verificacion,
             'precio_min': precio_min,
             'precio_max': precio_min + 300 + (i % 3) * 100,
-            # Entre 23 y 26 años al terminar la carrera, más sus años de experiencia
             'fecha_nacimiento': date(2026 - 23 - anios - i % 4, 1 + i % 12, 1 + (i * 3) % 28),
             'credenciales': f'Licenciatura en Fisioterapia. {certificacion}',
             'trayectoria': f'{anios} años de experiencia en {enfoque}.',
@@ -536,7 +459,7 @@ def datos_nuevo(i, nombre, apellidos, especialidad, ciudad, verificacion, mostra
 
 
 def todos_los_especialistas():
-    """Los 50 especialistas en el mismo formato: los 5 originales y los 45 nuevos."""
+    """Los 50 especialistas en el mismo formato."""
     lista = []
     for (usuario, nombre, apellidos, especialidad, ciudad, estado,
          direccion, telefono, verificacion) in ESPECIALISTAS:
@@ -576,12 +499,11 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f'Se borraron {total} cuentas de ejemplo.'))
             return
 
-        # Cifrar una contraseña es lento a propósito. Como todas las cuentas de
-        # ejemplo usan la misma, la ciframos una sola vez y la reusamos.
+        # Cifrar es lento a propósito; todas usan la misma, así que se cifra una vez.
         self.contrasena_cifrada = make_password(CONTRASENA_EJEMPLO)
         especialistas = todos_los_especialistas()
 
-        with transaction.atomic():  # todo o nada
+        with transaction.atomic():
             for usuario, nombre, apellidos in PACIENTES:
                 self._cuenta(usuario, nombre, apellidos, Usuario.Rol.PACIENTE)
 
@@ -590,12 +512,10 @@ class Command(BaseCommand):
                 cuenta = self._cuenta(
                     datos['usuario'], datos['nombre'], datos['apellidos'], Usuario.Rol.DOCTOR,
                     telefono=datos['telefono'], mostrar_telefono=datos['mostrar_telefono'])
-                # update_or_create: si el perfil ya existe lo actualiza (no duplica)
                 PerfilEspecialista.objects.update_or_create(
                     usuario=cuenta, defaults=datos['perfil'])
 
-                # Horario: se borra y se vuelve a crear, así correrlo otra vez no duplica.
-                # Solo los verificados tienen horario (RF-14 depende de RF-05).
+                # Se borra y se vuelve a crear para no duplicar. Solo los verificados tienen horario.
                 HorarioAtencion.objects.filter(especialista=cuenta).delete()
                 if datos['perfil']['estado_verificacion'] == VERIFICADO:
                     HorarioAtencion.objects.bulk_create([
@@ -631,12 +551,9 @@ class Command(BaseCommand):
                           '(algunas sin leer, para ver el número en la campana).')
 
     def _notificaciones(self):
-        """Borra las notificaciones de las cuentas de ejemplo y crea NOTIFICACIONES_EJEMPLO.
+        """Rehace las notificaciones de ejemplo con las funciones reales de la app.
 
-        Hay que borrarlas: al crear los códigos de ejemplo (PropuestaCodigo.anotar)
-        la app ya avisó sola, y en cada corrida se juntarían más. Las crea con las
-        mismas funciones de la app (usuarios/notificaciones.py), así los textos son
-        los reales. Devuelve cuántas creó.
+        Hay que borrarlas porque crear los códigos ya avisa solo y se juntarían en cada corrida.
         """
         Notificacion.objects.filter(usuario__username__startswith=PREFIJO).delete()
         ana = Usuario.objects.get(username='ejemplo_ana')
@@ -653,16 +570,14 @@ class Command(BaseCommand):
         creadas = 0
 
         def ajustar(aviso, minutos, leida):
-            """auto_now_add pone "ahora": la cambiamos a hace N minutos y marcamos si se leyó."""
+            """auto_now_add pone "ahora": se cambia a hace N minutos."""
             nonlocal creadas
             if aviso is None:
-                return  # falta la cita o el mensaje (no debería pasar)
+                return
             Notificacion.objects.filter(pk=aviso.pk).update(
                 fecha_creacion=ahora - timedelta(minutes=minutos), leida=leida)
             creadas += 1
 
-        # Para ejemplo_ana (paciente): lo que hizo el especialista con sus citas
-        # cita de la lista, acción del especialista, hace cuántos minutos, ¿ya la leyó?
         for clave, accion, minutos, leida in [
             (('ejemplo_carlos', Cita.Estado.CONFIRMADA), 'confirmar', 90, False),
             (('ejemplo_carlos', Cita.Estado.COMPLETADA), 'completar', 20 * HORA, False),
@@ -673,7 +588,6 @@ class Command(BaseCommand):
         if mensaje_de_laura:
             ajustar(notificaciones.mensaje_nuevo(mensaje_de_laura), 28, False)
 
-        # Para ejemplo_laura (especialista): la solicitud de Ana, un código y su verificación
         solicitud_de_ana = citas.get(('ejemplo_laura', Cita.Estado.SOLICITADA))
         if solicitud_de_ana:
             ajustar(notificaciones.cita_solicitada(solicitud_de_ana), 25 * HORA, False)
@@ -684,17 +598,12 @@ class Command(BaseCommand):
         return creadas
 
     def _promociones(self):
-        """Crea la cuenta de Marketing y sus códigos (los actualiza si ya existen).
-
-        Después aplica CODIGO_DE_ANA a la cita solicitada de ejemplo_ana con ese
-        especialista (sus citas se rehacen en cada corrida). Devuelve cuántos códigos hay.
-        """
+        """Crea la cuenta de Marketing y sus códigos y aplica CODIGO_DE_ANA a su cita."""
         usuario, nombre, apellidos = MARKETING
         marketing = self._cuenta(usuario, nombre, apellidos, Usuario.Rol.MARKETING)
         hoy = timezone.localdate()
         for codigo, especialista, beneficio, dirigido, desde, hasta, estado in CODIGOS:
             doctor = Usuario.objects.get(username=especialista)
-            # Primero como propuesta inicial; el historial se rehace en cada corrida
             objeto, _ = CodigoDescuento.objects.update_or_create(
                 codigo=codigo,
                 defaults={
@@ -718,8 +627,7 @@ class Command(BaseCommand):
                         'vigencia') else valor
                 contraproponer(objeto, doctor, terminos, nota, hoy)
             elif estado != PROPUESTO:
-                # El especialista lo respondió (cerrar no revisa la vigencia: sirve
-                # también para el que ya venció)
+                # cerrar no revisa la vigencia: sirve también para el que ya venció
                 objeto.cerrar(estado == ACEPTADO, doctor)
         codigo, especialista = CODIGO_DE_ANA
         Cita.objects.filter(
@@ -729,10 +637,7 @@ class Command(BaseCommand):
         return len(CODIGOS)
 
     def _chat_de_ana(self):
-        """Borra las conversaciones de ejemplo_ana y las vuelve a crear (así no se duplican).
-
-        Con cada conversación se borran sus mensajes. Devuelve (conversaciones, mensajes).
-        """
+        """Rehace las conversaciones de ejemplo_ana. Devuelve (conversaciones, mensajes)."""
         ana = Usuario.objects.get(username='ejemplo_ana')
         Conversacion.objects.filter(paciente=ana).delete()
         ahora = timezone.now()
@@ -744,21 +649,16 @@ class Command(BaseCommand):
                 mensaje = Mensaje.objects.create(
                     conversacion=conversacion, remitente=ana if de_ana else especialista,
                     texto=texto, leido=leido)
-                # auto_now_add pone "ahora"; la cambiamos a hace N minutos
                 Mensaje.objects.filter(pk=mensaje.pk).update(
                     fecha_hora=ahora - timedelta(minutes=minutos))
-            # La conversación empezó con su primer mensaje
             primero = ahora - timedelta(minutes=mensajes[0][1])
             Conversacion.objects.filter(pk=conversacion.pk).update(fecha_creacion=primero)
             total_mensajes += len(mensajes)
         return len(CONVERSACIONES_DE_ANA), total_mensajes
 
     def _resenas(self):
-        """Crea las citas completadas, sus reseñas y los comentarios de ejemplo.
+        """Rehace citas completadas, reseñas y comentarios de ejemplo.
 
-        Para no duplicar: primero borra las citas completadas de los autores de
-        reseñas (con ellas se borran sus reseñas y los comentarios de esas reseñas).
-        La fecha de cada reseña es el día siguiente a su cita.
         Devuelve (reseñas, ocultas, comentarios).
         """
         cuentas = {c.username: c for c in Usuario.objects.filter(username__startswith=PREFIJO)}
@@ -776,8 +676,7 @@ class Command(BaseCommand):
                 cita=cita, calificacion=estrellas, comentario=texto,
                 anonima=(paciente, especialista) in RESENAS_ANONIMAS)
             if motivo:
-                resena.ocultar(motivo, admin=None)  # en los datos de ejemplo no hay administrador
-            # auto_now_add pone "ahora"; la cambiamos al día siguiente de la cita
+                resena.ocultar(motivo, admin=None)
             Resena.objects.filter(pk=resena.pk).update(fecha=cita.fecha_hora + timedelta(days=1))
             creadas[(paciente, especialista)] = resena
 
@@ -790,11 +689,7 @@ class Command(BaseCommand):
         return len(creadas), ocultas, len(COMENTARIOS)
 
     def _citas_de_ana(self):
-        """Borra las citas de ejemplo_ana y las vuelve a crear (así no se duplican).
-
-        Cada una va en la primera hora libre del día elegido del calendario del
-        especialista, sin chocar con otra cita de Ana. Devuelve cuántas creó.
-        """
+        """Rehace las citas de ejemplo_ana en la primera hora libre de cada día elegido."""
         ana = Usuario.objects.get(username='ejemplo_ana')
         Cita.objects.filter(paciente=ana).delete()
         creadas = 0
@@ -806,7 +701,7 @@ class Command(BaseCommand):
                  if not paciente_tiene_cita(ana, fecha_hora_mexico(fecha, hora))),
                 None)
             if hueco is None:
-                continue  # sin horas libres (no debería pasar con 28 días de calendario)
+                continue
             Cita.objects.create(paciente=ana, especialista=especialista,
                                 fecha_hora=hueco, estado=estado)
             creadas += 1
@@ -818,7 +713,7 @@ class Command(BaseCommand):
         return creadas
 
     def _cuenta(self, usuario, nombre, apellidos, rol, telefono='', mostrar_telefono=None):
-        """Crea la cuenta o la actualiza si ya existe (así no se duplica)."""
+        """Crea la cuenta o la actualiza si ya existe."""
         cuenta, _ = Usuario.objects.update_or_create(
             username=usuario,
             defaults={
@@ -836,7 +731,7 @@ class Command(BaseCommand):
         return cuenta
 
     def _resumen(self, especialistas):
-        """Imprime cuántos hay por especialidad y por estado (no la lista completa)."""
+        """Cuántos hay por especialidad y por estado."""
         por_especialidad = Counter(d['perfil']['especialidad'] for d in especialistas)
         por_estado = Counter(d['perfil']['estado_verificacion'] for d in especialistas)
 

@@ -1,25 +1,14 @@
-"""Doble factor (TOTP) obligatorio para el panel interno.
+"""Doble factor (TOTP) obligatorio para el panel interno (staff y superusuarios).
 
-Quién lo necesita: las cuentas de staff o superusuario (las que pueden entrar al panel).
-Pacientes, especialistas, Soporte y Marketing NO cambian.
+1. Se entra con usuario y contraseña como siempre.
+2. DobleFactorMiddleware pide activar la app (QR) o escribir el código si esta sesión
+todavía no lo hizo.
+3. Con el código correcto se marca la sesión y se cambia su id. Las fotos privadas
+también exigen la marca para el administrador (verificado()).
 
-Cómo funciona, paso a paso:
-1. La persona entra con usuario y contraseña, como siempre (con axes y los límites).
-2. Al abrir el panel (/panel-interno/...), DobleFactorMiddleware revisa si en ESTA sesión
-   ya escribió su código. Si no:
-   - Si todavía no activó su app de autenticación: la manda a "Activar" (código QR).
-   - Si ya la activó: la manda a "Verificar" (código de 6 dígitos o de respaldo).
-3. Con el código correcto se marca la sesión (CLAVE_SESION) y se cambia el id de la
-   sesión. Al cerrar sesión, o cuando vence por inactividad, se borra la marca.
-También las fotos privadas (documentos, imágenes de incidencias, fotos de perfil sin
-publicar) exigen la marca para entrar como administrador (verificado()).
-
-Códigos de 6 dígitos: TOTP estándar (RFC 6238, cada 30 segundos), compatible con Google
-Authenticator, Microsoft Authenticator, Authy, etc. Se acepta un periodo antes y uno
-después por si el reloj del celular está un poco desfasado. Cada código sirve UNA vez.
-Códigos de respaldo: 10, de un solo uso, por si se pierde el celular.
-Límite: MAX_INTENTOS códigos incorrectos por cuenta cada VENTANA_SEGUNDOS.
-Se apaga solo en las pruebas (settings.DOBLE_FACTOR_ADMIN); sus pruebas lo encienden.
+Códigos de 6 dígitos (RFC 6238), se acepta un periodo de desfase y cada uno sirve una
+sola vez. 10 códigos de respaldo de un solo uso. Límite de intentos por cuenta.
+Se apaga solo en las pruebas (settings.DOBLE_FACTOR_ADMIN).
 """
 import base64
 import hashlib
@@ -40,13 +29,12 @@ from .almacen import cifrar, descifrar
 from .models import CodigoRespaldo, DobleFactor
 from .registro_seguridad import registrar
 
-# Datos guardados en la sesión
 CLAVE_SESION = 'doble_factor_ok'                  # id de la cuenta que ya escribió su código
 CLAVE_SECRETO_PENDIENTE = 'doble_factor_nuevo'   # semilla mientras se activa (aún no en la base)
-CLAVE_CODIGOS_NUEVOS = 'doble_factor_codigos'    # códigos de respaldo para mostrarlos UNA vez
+CLAVE_CODIGOS_NUEVOS = 'doble_factor_codigos'    # se muestran una sola vez
 
 CODIGOS_DE_RESPALDO = 10
-# Sin letras que se confunden (O/0, I/1/L): se dictan y se copian a mano
+# Sin O/0, I/1/L: se dictan y se copian a mano
 ALFABETO_RESPALDO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 MAX_INTENTOS = 5
 VENTANA_SEGUNDOS = 15 * 60
@@ -58,13 +46,13 @@ def activo_en_settings():
 
 
 def lo_necesita(usuario):
-    """True si la cuenta puede entrar al panel interno (staff o superusuario)."""
+    """True si la cuenta puede entrar al panel interno."""
     return bool(usuario and usuario.is_authenticated
                 and (usuario.is_staff or usuario.is_superuser))
 
 
 def verificado(request):
-    """True si en ESTA sesión ya se escribió el código (o si no hace falta)."""
+    """True si en esta sesión ya se escribió el código (o si no hace falta)."""
     if not activo_en_settings():
         return True
     usuario = request.user
@@ -78,28 +66,23 @@ def tiene_doble_factor(usuario):
 
 
 def marcar_verificado(request):
-    """Cambia el id de la sesión (como al iniciar sesión) y anota que ya pasó."""
+    """Cambia el id de la sesión y anota que ya pasó."""
     request.session.cycle_key()
     request.session[CLAVE_SESION] = request.user.pk
 
 
-# ===== Semilla y código QR =====
-
 def nuevo_secreto():
-    return pyotp.random_base32()  # 32 caracteres = 160 bits, lo que pide el RFC
+    return pyotp.random_base32()  # 160 bits, lo que pide el RFC
 
 
 def uri_para_la_app(usuario, secreto):
-    """otpauth://totp/Physio:usuario?secret=...&issuer=Physio (lo que guarda el QR)."""
+    """URI otpauth:// que guarda el QR."""
     return pyotp.TOTP(secreto).provisioning_uri(name=usuario.username,
                                                issuer_name=settings.NOMBRE_APP)
 
 
 def qr_en_linea(texto):
-    """El QR como imagen PNG dentro de la página (data:), sin guardarlo en el disco.
-
-    Se usa en <img src="...">: no hace falta |safe y la CSP ya permite data: en img-src.
-    """
+    """El QR como PNG en data:, sin guardarlo en disco (la CSP permite data: en img-src)."""
     imagen = qrcode.make(texto, box_size=6, border=2)
     salida = io.BytesIO()
     imagen.save(salida, format='PNG')
@@ -107,11 +90,9 @@ def qr_en_linea(texto):
 
 
 def secreto_legible(secreto):
-    """'ABCD EFGH ...' para escribirlo a mano si la cámara no lee el QR."""
+    """La semilla en grupos, para escribirla a mano si la cámara no lee el QR."""
     return ' '.join(secreto[i:i + 4] for i in range(0, len(secreto), 4))
 
-
-# ===== Códigos =====
 
 def solo_digitos(codigo):
     return ''.join(c for c in (codigo or '') if c.isdigit())
@@ -126,9 +107,9 @@ def huella_respaldo(codigo):
 
 
 def paso_valido(secreto, codigo, ultimo_paso, ahora=None):
-    """El periodo de 30 s al que corresponde el código, o None.
+    """El periodo del código, o None.
 
-    Solo acepta periodos POSTERIORES al último usado: el mismo código no sirve dos veces.
+    Solo acepta periodos posteriores al último usado: el mismo código no sirve dos veces.
     """
     codigo = solo_digitos(codigo)
     if len(codigo) != 6:
@@ -142,8 +123,7 @@ def paso_valido(secreto, codigo, ultimo_paso, ahora=None):
 
 
 def generar_codigos_de_respaldo(usuario):
-    """Borra los anteriores y crea CODIGOS_DE_RESPALDO nuevos. Devuelve el texto (solo
-    esta vez: en la base queda la huella)."""
+    """Crea códigos de respaldo nuevos. El texto se devuelve solo esta vez; en la base va la huella."""
     codigos = []
     while len(codigos) < CODIGOS_DE_RESPALDO:
         texto = ''.join(secrets.choice(ALFABETO_RESPALDO) for _ in range(10))
@@ -158,8 +138,7 @@ def generar_codigos_de_respaldo(usuario):
 
 
 def activar(usuario, secreto, codigo):
-    """Guarda la app de autenticación si el código es correcto. Devuelve los códigos de
-    respaldo nuevos, o None si el código no corresponde."""
+    """Guarda la app si el código es correcto y devuelve los códigos de respaldo nuevos."""
     paso = paso_valido(secreto, codigo, ultimo_paso=0)
     if paso is None:
         return None
@@ -173,10 +152,9 @@ def activar(usuario, secreto, codigo):
 
 
 def verificar(usuario, codigo):
-    """'app' (código de 6 dígitos), 'respaldo' (código de un solo uso) o None.
+    """'app', 'respaldo' o None.
 
-    select_for_update: si llegan dos peticiones con el mismo código al mismo tiempo, la
-    segunda espera y ve ultimo_paso ya cambiado, así que no entra dos veces.
+    select_for_update: dos peticiones con el mismo código a la vez no entran las dos.
     """
     with transaction.atomic():
         registro = DobleFactor.objects.select_for_update().filter(usuario=usuario).first()
@@ -207,7 +185,7 @@ def quitar(usuario):
         CodigoRespaldo.objects.filter(usuario=usuario).delete()
 
 
-# ===== Límite de intentos (por cuenta, no por IP) =====
+# Límite de intentos por cuenta, no por IP
 
 def _clave_limite(usuario):
     return f'doble_factor:{usuario.pk}'

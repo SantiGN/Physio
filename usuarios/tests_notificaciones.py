@@ -1,7 +1,4 @@
-"""Pruebas de las notificaciones (RF-12): avisos en la campana y recordatorio por correo.
-
-Correr solo estas: python manage.py test usuarios.tests_notificaciones --noinput
-"""
+"""Notificaciones (RF-12): campana y recordatorio por correo."""
 from datetime import date, datetime
 from io import StringIO
 from unittest import mock
@@ -58,8 +55,7 @@ def crear_cita(paciente, doctor, cuando, estado=Cita.Estado.SOLICITADA):
 
 
 class NotificacionesBase(TestCase):
-    """Ana (paciente) y Luis (especialista verificado). Beto es otro paciente.
-    "Ahora" es el lunes 23 de noviembre a las 10:30."""
+    """Ana, Luis y Beto. "Ahora" es el lunes 23 de noviembre a las 10:30."""
 
     def setUp(self):
         parche = mock.patch('usuarios.agenda.ahora_local', return_value=AHORA)
@@ -576,8 +572,7 @@ class RecordatoriosTests(NotificacionesBase):
         self.assertEqual(notificaciones.enviar_recordatorios(HOY), 2)
 
     def test_si_falla_solo_uno_se_reintenta_solo_a_el(self):
-        """Al paciente le llega; al especialista le falla. En la siguiente corrida
-        solo se le manda al especialista: el paciente no recibe el correo dos veces."""
+        """Si al especialista le falla, en la siguiente corrida solo se le reintenta a él."""
         enviar_de_verdad = mail.send_mail
 
         def falla_para_luis(**datos):
@@ -613,8 +608,7 @@ class RecordatoriosTests(NotificacionesBase):
 # ===== 5. Avisos del Administrador en el panel interno ("Novedades") =====
 
 class NovedadesDelPanelTests(CarpetaTemporalMixin, TestCase):
-    """Dos administradores (jefa y otra), Soporte, un especialista pendiente y
-    cuentas con is_staff que NO son "el Administrador" (no reciben avisos)."""
+    """Dos administradoras, Soporte, un especialista pendiente y staff que no es "el Administrador"."""
 
     def setUp(self):
         self.jefa = crear_usuario('jefa', 'Jefa', 'Admin', Usuario.Rol.ADMIN,

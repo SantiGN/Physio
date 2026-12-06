@@ -1,12 +1,6 @@
 {% extends "admin/change_form.html" %}
-{% comment %}
-  Detalle de una solicitud (solo lectura). Abajo de las fotos, los botones de revisión.
-  Solo aparecen si quien la ve tiene el permiso "change" (urls_revision lo arma
-  SolicitudVerificacionAdmin.change_view) y según el estado:
-  - Pendiente: Aprobar (POST con CSRF) y Rechazar (lleva a la pantalla del motivo).
-  - Aprobada o rechazada: Volver a pendiente (lleva a la pantalla del motivo).
-  Van FUERA del formulario del admin: un formulario no puede ir dentro de otro.
-{% endcomment %}
+{# Botones de revisión según el estado y el permiso "change". Van fuera del formulario del #}
+{# admin: un formulario no puede ir dentro de otro. #}
 
 {% block content %}
   {{ block.super }}

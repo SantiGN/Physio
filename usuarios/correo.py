@@ -1,17 +1,8 @@
 """Enviar correos sin que la página se caiga.
 
-enviar_correo() arma el correo (texto y, si se da, HTML) y lo manda:
-- En otro hilo (CORREO_EN_SEGUNDO_PLANO, encendido fuera de las pruebas): la página
-  responde enseguida, tarde lo que tarde Gmail. Así, en "Restablecer contraseña" y
-  "Olvidé mi usuario" la respuesta tarda lo mismo exista o no la cuenta, y nadie puede
-  adivinar por el tiempo qué correos están registrados.
-- Si el envío falla (sin internet, contraseña de aplicación equivocada, Gmail no
-  responde), NO se lanza el error: se anota "correo_fallido" en el registro de
-  seguridad con el tipo de correo y el nombre del error. Nunca la dirección, el
-  asunto, el contenido ni la contraseña.
-
-El correo se arma ANTES de crear el hilo: el hilo solo habla con el servidor de correo
-y no toca la base de datos.
+En otro hilo, para que la respuesta tarde lo mismo exista o no la cuenta (el tiempo no
+revela qué correos están registrados). Si falla se anota en el registro de seguridad solo
+el tipo y el nombre del error: nunca la dirección, el asunto ni el contenido.
 """
 import logging
 import threading
@@ -29,11 +20,11 @@ def enviar_correo(asunto, texto, para, html=None, tipo='correo'):
         mensaje = EmailMultiAlternatives(subject=asunto, body=texto, to=[para])
         if html:
             mensaje.attach_alternative(html, 'text/html')
-    except Exception as error:  # por ejemplo, un asunto con salto de línea
+    except Exception as error:
         _registrar_falla(tipo, error)
         return
     if getattr(settings, 'CORREO_EN_SEGUNDO_PLANO', False):
-        # daemon: si se apaga el servidor, no se queda esperando a este hilo
+        # daemon: al apagar el servidor no se espera a este hilo
         threading.Thread(target=_mandar, args=(mensaje, tipo), daemon=True,
                          name=f'correo-{tipo}').start()
     else:
@@ -48,16 +39,14 @@ def _mandar(mensaje, tipo):
 
 
 def _registrar_falla(tipo, error):
-    # Solo el nombre de la clase del error (SMTPAuthenticationError, TimeoutError...):
-    # el texto del error podría traer la dirección o datos del servidor.
+    # Solo el nombre de la clase: el texto del error podría traer la dirección.
     registrar('correo_fallido', logging.ERROR, tipo=tipo, error=type(error).__name__)
 
 
 def protocolo_y_dominio():
-    """('https', 'algo.trycloudflare.com') o ('http', '127.0.0.1:8000'), de SITIO_URL.
+    """Esquema y dominio de SITIO_URL.
 
-    Los enlaces de los correos usan esto y NO el encabezado Host de la petición:
-    aunque alguien mande un Host falso, el enlace siempre apunta a Physio.
+    Los enlaces usan esto y no el encabezado Host, para que un Host falso no los cambie.
     """
     partes = urlsplit(settings.SITIO_URL)
     return (partes.scheme or 'http'), partes.netloc

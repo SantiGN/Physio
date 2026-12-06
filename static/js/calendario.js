@@ -1,11 +1,6 @@
-// Calendario de Agendar cita y del perfil público. Mejora la página; NO consulta al servidor.
+// Calendario de Agendar cita y del perfil. No consulta al servidor.
 // Sin este archivo todo funciona: cada hora libre es un enlace a "Confirmar cita".
-// Con este archivo se agrega:
-//   - Elegir una hora (estado "Elegido") y la tarjeta debajo de la leyenda con el botón
-//     "Agendar cita". Elegir NO mueve la página (nada de scrollIntoView ni scrollTo).
-//     En el calendario completo la tarjeta se queda pegada arriba con CSS (sticky).
-//   - Perfil: un día a la vez, con flechas para cambiar de día y para mover las horas,
-//     y el cuadro del mes.
+// Elegir una hora no mueve la página (nada de scrollIntoView ni scrollTo).
 (function () {
   var raiz = document.querySelector('[data-calendario]');
   if (!raiz) return;
@@ -19,12 +14,12 @@
     return Array.prototype.slice.call((dentro || raiz).querySelectorAll(selector));
   }
 
-  // Hace aparecer un botón de flecha (empiezan ocultos: sin JavaScript no sirven)
+  // Empiezan ocultos: sin JavaScript no sirven
   function activar(boton) {
     if (boton) boton.hidden = false;
   }
 
-  // Desplaza una fila de lado; respeta "reducir movimiento" del sistema
+  // Respeta "reducir movimiento" del sistema
   function desplazar(fila, direccion) {
     var suave = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var paso = Math.max(fila.clientWidth * 0.8, 120) * direccion;
@@ -35,7 +30,6 @@
     }
   }
 
-  // Deshabilita la flecha cuando ya no hay más para ese lado
   function revisarExtremos(fila, anterior, siguiente) {
     if (anterior) anterior.disabled = fila.scrollLeft <= 0;
     if (siguiente) siguiente.disabled = fila.scrollLeft + fila.clientWidth >= fila.scrollWidth - 1;
@@ -53,8 +47,6 @@
       });
     });
 
-    // Mientras no haya hora elegida el botón no tiene href (no se puede tocar);
-    // esto es por si acaso
     botonBarra.addEventListener('click', function (evento) {
       if (botonBarra.getAttribute('aria-disabled') === 'true') evento.preventDefault();
     });
@@ -72,8 +64,6 @@
     botonBarra.href = enlace.href; // el servidor vuelve a revisar esta hora
     botonBarra.removeAttribute('aria-disabled');
     botonBarra.removeAttribute('role');
-    // Nada más: no se mueve la página ni ninguna fila. En el calendario completo la
-    // tarjeta ya está a la vista (se queda pegada arriba con CSS, position: sticky).
   }
 
   // ===== Perfil: un día a la vez =====
@@ -118,9 +108,7 @@
       });
   }
 
-  // ===== Perfil: cuadro del mes (<dialog>) =====
-  // Se abre al tocar el título "Horarios del <día>". Los días que se pueden elegir
-  // los decide el servidor (vienen como botones); aquí solo se muestran y se eligen.
+  // Cuadro del mes (<dialog>). Los días que se pueden elegir los decide el servidor.
   function activarCuadroMes(fechaActual, irAFecha) {
     var abrir = raiz.querySelector('[data-abrir-mes]');
     var dialogo = raiz.querySelector('[data-dialogo-mes]');
@@ -139,7 +127,6 @@
       mesVisible = Math.max(0, Math.min(meses.length - 1, nuevo));
       meses.forEach(function (mes, i) { mes.hidden = i !== mesVisible; });
       if (nombreMesDialogo) nombreMesDialogo.textContent = meses[mesVisible].getAttribute('data-nombre') || '';
-      // Con un solo mes no hay flechas; con dos, se apaga la del extremo
       var varios = meses.length > 1;
       mesAnterior.hidden = mesSiguiente.hidden = !varios;
       mesAnterior.disabled = mesVisible === 0;
@@ -160,7 +147,6 @@
         if (es) { boton.setAttribute('aria-current', 'date'); elegido = boton; }
         else { boton.removeAttribute('aria-current'); }
       });
-      // Empieza en el mes del día que se está viendo
       var mesDelDia = 0;
       meses.forEach(function (mes, i) { if (elegido && mes.contains(elegido)) mesDelDia = i; });
       mostrarMes(mesDelDia);
@@ -174,17 +160,17 @@
     }
 
     abrir.addEventListener('click', function (evento) {
-      evento.preventDefault(); // con JavaScript abre el cuadro en vez de ir a Ver más horarios
+      evento.preventDefault();
       abrirCuadro();
     });
-    // Al cerrar (X, Esc o tocando fuera) el foco regresa al título
+    // Al cerrar, el foco regresa al título
     dialogo.addEventListener('close', function () { enfocar(abrir); });
     cerrar.addEventListener('click', cerrarCuadro);
-    // Tocar fuera: el clic cae en el propio <dialog> (su fondo), no en la caja de adentro
+    // Tocar fuera: el clic cae en el propio <dialog>, no en la caja de adentro
     dialogo.addEventListener('click', function (evento) {
       if (evento.target === dialogo) cerrarCuadro();
     });
-    // Si la flecha tocada se apaga, el foco pasa a la otra (no se pierde)
+    // Si la flecha tocada se apaga, el foco pasa a la otra
     mesAnterior.addEventListener('click', function () {
       mostrarMes(mesVisible - 1);
       if (mesAnterior.disabled) enfocar(mesSiguiente);

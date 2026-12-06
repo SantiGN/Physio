@@ -1,11 +1,4 @@
-"""Lista única de especialidades de fisioterapia.
-
-Es el ÚNICO lugar donde se escriben. La usan:
-- el registro de especialista y Mi cuenta (selector + opción "Otra"),
-- el buscador (sugerencias del <datalist>),
-- el comando datos_ejemplo.
-Para agregar o cambiar una especialidad, edita solo esta lista.
-"""
+"""Lista única de especialidades. Es el único lugar donde se escriben."""
 
 ESPECIALIDADES = (
     'Fisioterapia ortopédica y traumatológica',
@@ -27,6 +20,5 @@ ESPECIALIDADES = (
     'Fisioterapia dermatofuncional y estética',
 )
 
-# Valor de la opción "Otra" en el selector. No se guarda nunca en la base:
-# en su lugar se guarda lo que la persona escribió.
+# "Otra" nunca se guarda: en su lugar va lo que la persona escribió.
 OTRA = 'otra'

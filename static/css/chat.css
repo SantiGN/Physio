@@ -1,11 +1,5 @@
-/*
- * Chat (RF-09): lista de conversaciones y conversación.
- * Usa los colores de estilos.css (:root). Móvil primero (390 px).
- * Nada se distingue solo por el color:
- * - Las burbujas propias van a la derecha y dicen "Tú"; las del otro, a la
- *   izquierda con su nombre. Además tienen una esquina distinta.
- * - "Sin leer" lleva número y texto, y la tarjeta un borde izquierdo grueso.
- */
+/* Chat (RF-09). Nada se distingue solo por el color: las burbujas cambian de lado,
+   dicen "Tú" o el nombre y tienen otra esquina; "Sin leer" lleva número, texto y borde. */
 
 /* ===== Lista de conversaciones ===== */
 .chat-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -24,7 +18,6 @@
   overflow-wrap: anywhere;
 }
 .chat-item:active { transform: translateY(1px); }
-/* Con mensajes sin leer: borde izquierdo grueso (además del texto "N sin leer") */
 .chat-item-sin-leer { border-left: 6px solid var(--oscuro); }
 
 .chat-item-fila { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -53,7 +46,6 @@
 .chat { margin-bottom: 12px; }
 .chat-nota { margin-bottom: 8px; }
 
-/* La lista de mensajes se desplaza sola; la caja de texto queda siempre debajo */
 .chat-mensajes {
   list-style: none;
   margin: 0;
@@ -65,7 +57,7 @@
   max-height: 60vh;
   max-height: 60dvh;
   overflow-y: auto;
-  background: rgba(10, 29, 54, 0.25); /* oscuro, transparente sobre el fondo */
+  background: rgba(10, 29, 54, 0.25);
   border: 1px solid var(--azul-medio);
   border-radius: var(--radio);
 }
@@ -79,19 +71,17 @@
   border-radius: var(--radio);
   overflow-wrap: anywhere;
 }
-/* Mías: a la derecha, crema, esquina de abajo a la derecha recta */
 .chat-burbuja-mia {
   align-self: flex-end;
   background: var(--crema);
   border-bottom-right-radius: 2px;
 }
-/* Del otro: a la izquierda, azul claro, esquina de abajo a la izquierda recta */
 .chat-burbuja-otro {
   align-self: flex-start;
   background: var(--azul-claro);
   border-bottom-left-radius: 2px;
 }
-/* pre-line: los mensajes nuevos de chat.js (textContent) respetan los saltos de línea */
+/* pre-line: los mensajes de chat.js (textContent) respetan los saltos de línea */
 .chat-burbuja-texto { margin: 0; white-space: pre-line; }
 .chat-burbuja-pie { margin: 4px 0 0; font-size: 0.75rem; }
 .chat-burbuja-mia .chat-burbuja-pie { text-align: right; }

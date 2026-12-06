@@ -1,44 +1,14 @@
-"""Códigos de descuento (RF-19, RF-20) en un solo lugar.
+"""Códigos de descuento (RF-19, RF-20).
 
-Quién hace qué:
-- Marketing crea el código para un especialista VERIFICADO (panel /marketing/).
-  Nace "propuesto". Marketing solo ve sus códigos y cuántas veces se usaron.
-- El especialista lo acepta o lo rechaza en "Mis promociones" (CodigoDescuento.responder).
-- El paciente lo escribe en "Confirmar cita". Vale SOLO si:
-    1. es de ese mismo especialista,
-    2. está aceptado,
-    3. su vigencia ya empezó hoy, y
-    4. la fecha de la cita está dentro de la vigencia.
-  Si vale, se guarda en la cita (citas.agendar lo vuelve a revisar dentro de la
-  transacción que guarda la cita).
-- La app NO cobra: el beneficio es un texto que ven el paciente y el especialista.
-- Si la cita se reprograma a una fecha fuera de la vigencia, la pantalla de
-  confirmar el cambio lo avisa y, al confirmar, se quita el código de la cita
-  (citas.reprogramar).
-- "Usado en N citas" cuenta solo las citas solicitadas, confirmadas o completadas
-  (contar_usos). Las canceladas y rechazadas no cuentan.
-
-Negociación (contrapropuestas):
-- Propuesto: el especialista puede "Proponer cambios" (beneficio, vigencia,
-  dirigido a y una nota). El código pasa a "contrapropuesta" (contraproponer).
-- Contrapropuesta: Marketing la acepta (queda aceptado con esos cambios), la
-  rechaza (responder_contrapropuesta) o envía otra propuesta, que vuelve a
-  "propuesto" (nueva_propuesta).
-- Aceptado o rechazado: ya no se negocia.
-- Cada paso queda en PropuestaCodigo (quién, cuándo, qué cambió y la nota). Solo
-  lo ven el especialista dueño y la cuenta de Marketing que creó el código.
-- Las fechas siguen las mismas reglas que al crear (forms.revisar_vigencia).
-
-Pestañas (PESTANAS): Propuestos, Contrapropuestas, Aceptados, Rechazados y
-Vencidos. Un rechazado siempre va a Rechazados; los demás, si su vigencia ya
-terminó, van a Vencidos.
-
-Límite de intentos (para que nadie adivine códigos probando muchos):
-- MAX_INTENTOS_FALLIDOS códigos no válidos por cuenta en una hora. Después, ya
-  no se revisa ningún código durante esa hora (aunque sea bueno). Agendar sin
-  código sigue funcionando.
-- El aviso de "no válido" es siempre el mismo, sea cual sea la causa: así no se
-  puede saber si un código existe para otro especialista.
+- Marketing crea el código para un especialista verificado y solo ve sus códigos y
+cuántas veces se usaron.
+- Un paciente lo usa solo si es de ese especialista, está aceptado, su vigencia ya
+empezó y la cita cabe en ella. citas.agendar lo vuelve a revisar en la transacción.
+- Si una cita se reprograma fuera de la vigencia, el código se quita.
+- Negociación: propuesto <-> contrapropuesta hasta aceptado o rechazado (finales). Cada
+paso queda en PropuestaCodigo.
+- Límite de intentos fallidos por cuenta y un aviso siempre igual, para que nadie
+adivine códigos ni sepa si existen para otro especialista.
 """
 import re
 
@@ -53,26 +23,23 @@ from .models import (
 )
 
 MAX_INTENTOS_FALLIDOS = 5
-SEGUNDOS_BLOQUEO = 3600  # una hora
+SEGUNDOS_BLOQUEO = 3600
 AVISO_NO_VALIDO = ('Ese código no es válido para esta cita. Revisa que esté bien escrito, '
                    'que sea de este especialista y que la fecha de la cita esté dentro de '
                    'su vigencia.')
 AVISO_DEMASIADOS_INTENTOS = ('Escribiste muchos códigos no válidos. Intenta de nuevo en una '
                              'hora o confirma tu cita sin código.')
 
-# Letras sin acentos, números y guiones (por ejemplo VERANO-2026)
+# Letras sin acentos, números y guiones (VERANO-2026)
 FORMATO_CODIGO = re.compile(r'^[A-Z0-9-]+$')
 
 
-# Citas que cuentan como un "uso" del código
 ESTADOS_QUE_CUENTAN_USO = (Cita.Estado.SOLICITADA, Cita.Estado.CONFIRMADA,
                            Cita.Estado.COMPLETADA)
 
 
 def contar_usos():
-    """Para .annotate(usos=contar_usos()): en cuántas citas solicitadas, confirmadas
-    o completadas se aplicó cada código. Lo cuenta la base de datos y es solo un
-    número: no trae ningún dato de las citas ni de los pacientes."""
+    """Para .annotate(usos=contar_usos()). Solo un número, sin datos de citas ni pacientes."""
     return Count('citas', filter=Q(citas__estado__in=ESTADOS_QUE_CUENTAN_USO))
 
 
@@ -85,16 +52,12 @@ class DemasiadosIntentos(CodigoNoValido):
 
 
 def normalizar_codigo(texto):
-    """' verano 2026 ' -> 'VERANO2026': sin espacios y en mayúsculas.
-
-    Así "verano-2026" y "VERANO-2026" son el mismo código.
-    """
+    """' verano 2026 ' -> 'VERANO2026': sin espacios y en mayúsculas."""
     return ''.join((texto or '').split()).upper()
 
 
 def especialistas_para_codigos():
-    """Cuentas a las que Marketing puede proponer un código: especialistas
-    verificados con la cuenta activa."""
+    """Especialistas verificados con la cuenta activa."""
     return Usuario.objects.filter(
         rol=Usuario.Rol.DOCTOR, is_active=True,
         perfil_especialista__estado_verificacion=PerfilEspecialista.Verificacion.VERIFICADO,
@@ -102,9 +65,7 @@ def especialistas_para_codigos():
 
 
 def codigo_valido(texto, especialista, fecha_cita):
-    """Devuelve el CodigoDescuento si `texto` vale para una cita con `especialista`
-    el día `fecha_cita`. Si no, lanza CodigoNoValido. No cuenta intentos.
-    """
+    """El CodigoDescuento si `texto` vale para esa cita; si no, CodigoNoValido. No cuenta intentos."""
     texto = normalizar_codigo(texto)
     if not (CodigoDescuento.LARGO_MIN <= len(texto) <= CodigoDescuento.LARGO_MAX
             and FORMATO_CODIGO.match(texto)) or fecha_cita is None:
@@ -115,7 +76,7 @@ def codigo_valido(texto, especialista, fecha_cita):
         especialista=especialista,                  # regla 1
         estado=CodigoDescuento.Estado.ACEPTADO,     # regla 2
         vigencia_inicio__lte=hoy,                   # regla 3
-        vigencia_fin__gte=fecha_cita,               # regla 4 (la cita nunca es antes de hoy)
+        vigencia_fin__gte=fecha_cita,               # la cita nunca es antes de hoy
     ).first()
     if codigo is None or codigo.vigencia_inicio > fecha_cita:
         raise CodigoNoValido(AVISO_NO_VALIDO)
@@ -132,11 +93,9 @@ def intentos_agotados(usuario):
 
 def sumar_intento_fallido(usuario):
     clave = clave_intentos(usuario)
-    cache.add(clave, 0, timeout=SEGUNDOS_BLOQUEO)  # crea el contador solo la primera vez
+    cache.add(clave, 0, timeout=SEGUNDOS_BLOQUEO)
     cache.incr(clave)
 
-
-# ===== Pestañas =====
 
 PESTANAS = [
     ('propuestos', 'Propuestos'),
@@ -149,7 +108,7 @@ PESTANA_INICIAL = 'propuestos'
 
 
 def filtro_pestana(nombre, hoy):
-    """Q de la pestaña. Cada código cae exactamente en UNA pestaña."""
+    """Q de la pestaña. Cada código cae exactamente en una."""
     Estado = CodigoDescuento.Estado
     if nombre == 'rechazados':
         return Q(estado=Estado.RECHAZADO)
@@ -161,21 +120,16 @@ def filtro_pestana(nombre, hoy):
 
 
 def elegir_pestana(valor):
-    """La pestaña de ?pestana=; un valor que no está en la lista da la inicial."""
+    """Un valor desconocido de ?pestana= da la inicial."""
     return valor if valor in dict(PESTANAS) else PESTANA_INICIAL
 
 
-# Ancla de las pestañas (id="codigos" en promociones/pestanas.html). Los enlaces de
-# pestaña y de Anterior/Siguiente la llevan: al cambiar de pestaña la página se
-# queda a la altura de las pestañas en vez de regresar hasta arriba. Sin JavaScript.
+# Los enlaces llevan este ancla para que la página no regrese hasta arriba (sin JavaScript).
 ANCLA_CODIGOS = 'codigos'
 
 
 def pestanas_con_conteo(codigos, actual, url, hoy):
-    """[{'nombre', 'texto', 'cuenta', 'url', 'actual'}] para dibujar las pestañas.
-
-    Los cinco conteos salen en UNA consulta. url: la página, sin ?pestana=.
-    """
+    """Datos para dibujar las pestañas; los cinco conteos salen en una consulta."""
     conteos = codigos.aggregate(**{nombre: Count('pk', filter=filtro_pestana(nombre, hoy))
                                    for nombre, _ in PESTANAS})
     return [{'nombre': nombre, 'texto': texto, 'cuenta': conteos[nombre],
@@ -183,7 +137,7 @@ def pestanas_con_conteo(codigos, actual, url, hoy):
             for nombre, texto in PESTANAS]
 
 
-# ===== Negociación =====
+# Negociación
 
 class NoSePuedeNegociar(Exception):
     """El código ya no está en el estado que hace falta (o venció). El mensaje es el aviso."""
@@ -221,11 +175,9 @@ def _cambiar_terminos(actual, terminos, estado, tipo, autor, nota):
 
 
 def contraproponer(codigo, especialista, terminos, nota, hoy):
-    """"Proponer cambios" del especialista dueño en un código propuesto.
+    """"Proponer cambios" del especialista. Lanza NoSePuedeNegociar.
 
-    terminos ya viene revisado por PropuestaForm. Lanza NoSePuedeNegociar.
-    select_for_update: si Marketing o una segunda pestaña cambian el código al
-    mismo tiempo, esta espera y vuelve a revisar el estado.
+    select_for_update: si Marketing u otra pestaña cambian el código a la vez, se revisa de nuevo.
     """
     with transaction.atomic():
         actual = CodigoDescuento.objects.select_for_update().get(
@@ -237,7 +189,7 @@ def contraproponer(codigo, especialista, terminos, nota, hoy):
 
 
 def nueva_propuesta(codigo, marketing, terminos, nota, hoy):
-    """"Enviar otra propuesta" de Marketing sobre una contrapropuesta: vuelve a "propuesto"."""
+    """"Enviar otra propuesta" de Marketing: vuelve a "propuesto"."""
     with transaction.atomic():
         actual = CodigoDescuento.objects.select_for_update().get(
             pk=codigo.pk, creado_por=marketing)
@@ -248,7 +200,7 @@ def nueva_propuesta(codigo, marketing, terminos, nota, hoy):
 
 
 def responder_contrapropuesta(codigo, marketing, aceptar, hoy):
-    """Marketing acepta (queda aceptado con los cambios del especialista) o rechaza."""
+    """Marketing acepta (con los cambios del especialista) o rechaza."""
     with transaction.atomic():
         actual = CodigoDescuento.objects.select_for_update().get(
             pk=codigo.pk, creado_por=marketing)
@@ -259,10 +211,9 @@ def responder_contrapropuesta(codigo, marketing, aceptar, hoy):
 
 
 def revisar_codigo(usuario, texto, especialista, fecha_cita):
-    """Revisa el código que escribió el paciente y cuenta el intento si falla.
+    """Revisa el código del paciente y cuenta el intento si falla.
 
-    Lanza DemasiadosIntentos (ya no se revisa nada) o CodigoNoValido.
-    Devuelve el CodigoDescuento si vale.
+    Lanza DemasiadosIntentos o CodigoNoValido.
     """
     if intentos_agotados(usuario):
         raise DemasiadosIntentos(AVISO_DEMASIADOS_INTENTOS)

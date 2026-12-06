@@ -1,30 +1,16 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% comment %}
-  Perfil público del especialista (RF-06), según docs/disenos/Perfil del especialista.png.
-  Lo puede ver cualquiera, con o sin sesión.
-  NUNCA mostrar aquí el correo ni el nombre de usuario: son datos privados.
-  Las reseñas (includes/resenas.html) solo muestran las visibles. El menú de tres
-  puntos del diseño tiene "Reportar" (RF-18, views_reportes.py).
-  La foto de perfil sale de includes/avatar.html (si no hay, van las iniciales).
-{% endcomment %}
+{# Perfil público (RF-06), con o sin sesión. Nunca mostrar correo ni usuario. #}
 
 {% block titulo %}{{ perfil.usuario.get_full_name }}{% endblock %}
 
-{# Estilos del menú de tres puntos con "Reportar" (solo si se muestra) #}
-{# y, si hay horario, los de la guía del calendario (explicación de cada estado y pasos) #}
 {% block estilos %}{% if url_reportar and user.pk != perfil.usuario_id %}{% include 'reportes/estilos.html' %}{% endif %}{% if tiene_horario %}{% include 'includes/calendario_estilos.html' %}{% endif %}{% endblock %}
 
 {% block contenido %}
   {% with usuario=perfil.usuario %}
 
-  {% comment %}
-    Vista previa ("Ver cómo me ven los pacientes", solo para el dueño del perfil):
-    es esta misma página con un aviso arriba. Funciona aunque aún no esté verificado.
-    Los botones y las horas se ven pero no hacen nada (un perfil sin verificar no
-    recibe chats ni citas).
-  {% endcomment %}
+  {# Vista previa: la misma página con un aviso; botones y horas no hacen nada. #}
   {% if es_vista_previa %}
     <div class="aviso aviso-vista-previa" role="status">
       <p><strong>Esto es una vista previa</strong></p>
@@ -34,17 +20,10 @@
     </div>
   {% endif %}
 
-  {% comment %}
-    Regresar (flecha de arriba): a la búsqueda con sus filtros si se llegó desde ella; si no, al inicio.
-    En la vista previa, a Mi perfil. regresar_url lo arma la vista con reverse(), nunca es una URL del usuario.
-  {% endcomment %}
+  {# regresar_url lo arma la vista con reverse(), nunca es una URL del usuario. #}
   <div class="pantalla-titulo">
     <div class="atras">{% include 'includes/regresar.html' with destino='inicio' url=regresar_url compacto=True %}</div>
-    {% comment %}
-      Menú de tres puntos del diseño, con "Reportar" (RF-18). <details> abre y cierra sin
-      JavaScript. No sale en la vista previa ni cuando el especialista ve su propio
-      perfil (nadie se reporta a sí mismo). Sin sesión, Reportar pide entrar y regresa.
-    {% endcomment %}
+    {# No sale en la vista previa ni en el propio perfil (nadie se reporta a sí mismo). #}
     {% if url_reportar and user.pk != perfil.usuario_id %}
       <details class="menu-perfil">
         <summary class="boton-icono">
@@ -61,7 +40,6 @@
     {% endif %}
   </div>
 
-  {# --- Cabecera: foto (o iniciales), nombre, especialidad, verificación y precio --- #}
   <section class="perfil-cabecera-nueva">
     {% include 'includes/avatar.html' with perfil=perfil clase='perfil-iniciales' %}
     <div class="perfil-cabecera-datos">
@@ -74,14 +52,14 @@
     </div>
   </section>
 
-  {# --- Botones: "¡Escríbeme!" abre (o prepara) el chat con este especialista; sin sesión pasa por Entrar y regresa ahí --- #}
+  {# Sin sesión pasa por Entrar y regresa al chat #}
   <div class="perfil-acciones">
     {% if es_vista_previa %}
       <span class="boton boton-principal" aria-disabled="true">¡Escríbeme!</span>
     {% elif user.is_authenticated %}
       <a class="boton boton-principal" href="{{ url_chat }}">¡Escríbeme!</a>
     {% else %}
-      {# urlencode codifica la dirección del chat para que viaje completa dentro de next #}
+      {# urlencode para que la dirección viaje completa dentro de next #}
       <a class="boton boton-principal" href="{% url 'entrar' %}?next={{ url_chat|urlencode }}">¡Escríbeme!</a>
     {% endif %}
     <a class="boton boton-secundario" href="{{ perfil.enlace_maps }}" target="_blank" rel="noopener noreferrer">
@@ -89,7 +67,6 @@
     </a>
   </div>
 
-  {# --- Datos generales --- #}
   <section class="perfil-tarjeta">
     <dl class="perfil-datos">
       {% if perfil.edad is not None %}
@@ -109,7 +86,6 @@
   {% if perfil.credenciales %}
     <section class="perfil-tarjeta">
       <h2 class="perfil-titulo">Credenciales</h2>
-      {# linebreaksbr respeta los saltos de línea y escapa el texto (seguro) #}
       <p>{{ perfil.credenciales|linebreaksbr }}</p>
     </section>
   {% endif %}
@@ -121,14 +97,9 @@
     </section>
   {% endif %}
 
-  {# Reseñas visibles con su promedio; "Comentar" solo para quien puede (views.datos_resenas) #}
   {% include 'includes/resenas.html' %}
 
-  {% comment %}
-    Calendario disponible (versión corta): un día a la vez con sus horas en una fila.
-    "Ver más horarios" lleva a Agendar cita (calendario completo, pública, sin sesión).
-    Sin JavaScript se ve el primer día con horas libres, y cada hora libre es un enlace.
-  {% endcomment %}
+  {# Calendario corto. Sin JavaScript se ve el primer día con horas y cada hora es un enlace. #}
   <section class="calendario-corto" id="calendario" data-calendario aria-labelledby="calendario-titulo">
     <h2 class="titulo-seccion" id="calendario-titulo">Calendario disponible</h2>
     {% if not tiene_horario %}
@@ -140,10 +111,7 @@
                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
                aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
-        {% comment %}
-          El título abre el cuadro del mes (includes/calendario_mes.html). Sin JavaScript
-          es un enlace a "Ver más horarios". En la vista previa no hay a dónde ir: solo texto.
-        {% endcomment %}
+        {# Sin JavaScript es un enlace a "Ver más horarios". #}
         <h3 class="calendario-corto-titulo">
           {% if es_vista_previa %}
             <span data-dia-titulo aria-live="polite">Horarios del {{ dia_inicial.fecha|date:"l j"|lower }}</span>
@@ -192,17 +160,13 @@
         </button>
       </div>
 
-      {% comment %}
-        La misma leyenda que Agendar cita (mismo include, mismos textos). Los pasos de la
-        tarjeta sí cambian (pasos_arriba): aquí la fecha y la hora se eligen arriba.
-      {% endcomment %}
+      {# Misma leyenda que Agendar cita; los pasos cambian porque aquí todo se elige arriba. #}
       {% include 'includes/calendario_leyenda.html' with explicar=True %}
-      {# En la vista previa no hay a dónde ir: un perfil sin verificar no tiene página de citas #}
+      {# Un perfil sin verificar no tiene página de citas #}
       {% if es_vista_previa %}
         <p class="calendario-mas"><span aria-disabled="true">Ver más horarios</span></p>
       {% else %}
         <p class="calendario-mas"><a href="{{ url_agendar }}">Ver más horarios</a></p>
-        {# Tarjeta con el horario elegido y el botón, debajo de "Ver más horarios" #}
         {% include 'includes/barra_cita.html' with nota=True pasos=True pasos_arriba=True %}
         {% include 'includes/calendario_mes.html' %}
       {% endif %}
